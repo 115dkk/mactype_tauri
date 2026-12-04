@@ -24,9 +24,6 @@ export function ConsoleFiles() {
   const [filter, setFilter] = useState("");
   const needle = filter.trim().toLocaleLowerCase();
   const visible = profiles.filter((entry) => !needle || entry.name.toLocaleLowerCase().includes(needle) || entry.displayPath.toLocaleLowerCase().includes(needle));
-  /* Table rows are buttons themselves, so the per-profile actions act on the
-     open document from the selected panel's footer. */
-  const openEntry = profiles.find((entry) => entry.path === profile?.path);
   const fontFace = substitutedPreviewFont(scriptUiFont(locale) ?? "Segoe UI", profile?.values.font_substitutes === 0 ? [] : profile?.advanced.fontSubstitutes ?? []);
 
   return (
@@ -59,15 +56,18 @@ export function ConsoleFiles() {
           </div>
         )}
         <div className="console-table" role="table" aria-label={t("profiles.select")}>
-          <div className="console-table-head" role="row"><span role="columnheader">{t("files.columnName")}</span><span role="columnheader">{t("files.columnFile")}</span><span role="columnheader">{t("files.columnState")}</span></div>
+          <div className="console-table-head" role="row"><span role="columnheader">{t("files.columnName")}</span><span role="columnheader">{t("files.columnFile")}</span><span role="columnheader">{t("files.columnState")}</span><span role="columnheader"><span className="sr-only">{t("files.delete")}</span></span></div>
+          {/* The name's button stretches over the whole row, so a click anywhere
+              selects it as before; the delete cell sits above that layer. */}
           {visible.map((entry) => {
             const selected = profile?.path === entry.path;
             return (
-              <button aria-pressed={selected} className="console-table-row" {...model.profiles.runProfileAttributes(entry)} data-selected={selected} disabled={busy !== null} key={entry.path} onClick={() => void model.profiles.chooseProfile(entry.path)} onDoubleClick={() => void model.profiles.editInTuner(entry.path)} role="row" type="button">
-                <strong role="cell">{entry.name}</strong>
+              <div className="console-table-row" {...model.profiles.runProfileAttributes(entry)} data-selected={selected} key={entry.path} role="row">
+                <span role="cell"><button aria-pressed={selected} className="console-table-select" disabled={busy !== null} onClick={() => void model.profiles.chooseProfile(entry.path)} onDoubleClick={() => void model.profiles.editInTuner(entry.path)} type="button">{entry.name}</button></span>
                 <code role="cell" title={entry.path}>{entry.displayPath}</code>
                 <span role="cell"><RunProfileBadge className="console-tag ok" entry={entry} model={model} /></span>
-              </button>
+                <span className="console-table-action" role="cell"><ProfileDeleteAction className="button ghost danger" entry={entry} model={model} variant="console" /></span>
+              </div>
             );
           })}
         </div>
@@ -77,7 +77,6 @@ export function ConsoleFiles() {
         footer={<>
           <button className="button secondary" disabled={!profile || busy !== null} onClick={() => profile && void model.profiles.editInTuner(profile.path)} type="button"><SlidersHorizontal aria-hidden="true" size={14} /> {t("files.editInTuner")}</button>
           <button className="button ghost" disabled={!profile || busy !== null} onClick={() => void model.files.revealCurrentProfile()} type="button"><FolderOpen aria-hidden="true" size={14} /> {t("files.reveal")}</button>
-          <ProfileDeleteAction className="button danger" entry={openEntry} model={model} variant="console" />
           <span className="console-spacer" />
           <button className="button secondary" disabled={!model.document.canSave} onClick={() => void model.document.save()} type="button"><Save aria-hidden="true" size={14} /> {busy === "save" ? t("profiles.saving") : t("profiles.save")}</button>
           <DesignateAction model={model} variant="console" />

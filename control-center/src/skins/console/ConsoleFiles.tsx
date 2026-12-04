@@ -58,12 +58,13 @@ export function ConsoleFiles() {
         <div className="console-table" role="table" aria-label={t("profiles.select")}>
           <div className="console-table-head" role="row"><span role="columnheader">{t("files.columnName")}</span><span role="columnheader">{t("files.columnFile")}</span><span role="columnheader">{t("files.columnState")}</span><span role="columnheader"><span className="sr-only">{t("files.delete")}</span></span></div>
           {/* The name's button stretches over the whole row, so a click anywhere
-              selects it as before; the delete cell sits above that layer. */}
+              selects it as before; the delete cell sits above that layer. The
+              overlay hides the path cell's own tooltip, so the button carries it. */}
           {visible.map((entry) => {
             const selected = profile?.path === entry.path;
             return (
               <div className="console-table-row" {...model.profiles.runProfileAttributes(entry)} data-selected={selected} key={entry.path} role="row">
-                <span role="cell"><button aria-pressed={selected} className="console-table-select" disabled={busy !== null} onClick={() => void model.profiles.chooseProfile(entry.path)} onDoubleClick={() => void model.profiles.editInTuner(entry.path)} type="button">{entry.name}</button></span>
+                <span role="cell"><button aria-pressed={selected} className="console-table-select" disabled={busy !== null} title={entry.path} onClick={() => void model.profiles.chooseProfile(entry.path)} onDoubleClick={() => void model.profiles.editInTuner(entry.path)} type="button">{entry.name}</button></span>
                 <code role="cell" title={entry.path}>{entry.displayPath}</code>
                 <span role="cell"><RunProfileBadge className="console-tag ok" entry={entry} model={model} /></span>
                 <span className="console-table-action" role="cell"><ProfileDeleteAction className="button ghost danger" entry={entry} model={model} variant="console" /></span>

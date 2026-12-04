@@ -11,7 +11,7 @@ A modal `profile-name-dialog` over a `confirmation-backdrop`: a title, one sente
 
 `profile-delete-dialog` shares the box and the action row, and asks one question.
 
-- It is `role="alertdialog"` with only its title and the two actions: no consequence sentence, no aside. The confirm label already says where the file goes.
+- It is `role="alertdialog"` with only its title and the two actions: no consequence sentence, no aside. The title states what will happen, so the answer is a plain OK.
 - Cancel takes the first focus, so Enter alone never deletes anything; Escape cancels.
-- The confirming action is `button danger` with the `Trash2` icon and names the outcome ("Move to Recycle Bin"), not a bare "OK".
-- In Korean the title is the action name ("Recent 프로필 삭제"), never a question.
+- The confirming action is `button danger` with the `Trash2` icon, labelled OK ("확인"); the red and the icon carry the weight.
+- In Korean the title is a statement of what happens ("Recent 프로필을 삭제합니다."), never a bare noun phrase that leaves the reader asking what to do, and never a question.

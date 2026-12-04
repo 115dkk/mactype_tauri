@@ -9,9 +9,9 @@ A modal `profile-name-dialog` over a `confirmation-backdrop`: a title, one sente
 
 ## Delete confirmation
 
-`profile-delete-dialog` shares the box and the action row, and confirms a destructive step.
+`profile-delete-dialog` shares the box and the action row, and asks one question.
 
-- It is `role="alertdialog"`, described by its consequence sentence. Cancel takes the first focus, so Enter alone never deletes anything; Escape cancels.
+- It is `role="alertdialog"` with only its title and the two actions: no consequence sentence, no aside. The confirm label already says where the file goes.
+- Cancel takes the first focus, so Enter alone never deletes anything; Escape cancels.
 - The confirming action is `button danger` with the `Trash2` icon and names the outcome ("Move to Recycle Bin"), not a bare "OK".
-- `profile-delete-dialog-note` carries the warning-bordered aside that only some targets need, such as the open document losing its unsaved changes.
 - In Korean the title is the action name ("Recent 프로필 삭제"), never a question.

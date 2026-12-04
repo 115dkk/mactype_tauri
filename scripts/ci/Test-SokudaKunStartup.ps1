@@ -2,7 +2,6 @@
 param(
     [Parameter(Mandatory)][string] $ApplicationRoot,
     [Parameter(Mandatory)][string] $Probe,
-    [Parameter(Mandatory)][string] $ReportedCore,
     [Parameter(Mandatory)][string] $CurrentCore,
     [Parameter(Mandatory)][ValidateSet('x86', 'x64')][string] $Architecture,
     [Parameter(Mandatory)][string] $OutputRoot
@@ -26,20 +25,17 @@ if (-not $output.StartsWith((Join-Path $root 'artifacts') + [IO.Path]::Directory
 }
 $app = (Resolve-Path -LiteralPath $ApplicationRoot).Path
 $debugger = (Resolve-Path -LiteralPath $Probe).Path
-$reported = (Resolve-Path -LiteralPath $ReportedCore).Path
 $current = (Resolve-Path -LiteralPath $CurrentCore).Path
 $coreName = if ($Architecture -eq 'x86') { 'MacType.dll' } else { 'MacType64.dll' }
 $loaderName = if ($Architecture -eq 'x86') { 'MacLoader.exe' } else { 'MacLoader64.exe' }
-$reportedHash = (Get-FileHash (Join-Path $reported 'MacType.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($reportedHash -ne 'be79ce9c8c2864aa943700d9a073a75fcb72b676278ebb16cd2c42b12158db30') {
-    throw 'Reported artifact does not match the investigated x86 DLL.'
-}
 $profile = Get-Content -LiteralPath (Join-Path $root 'distribution/ini/Default.ini') -Raw
+# The reported renderer (x86 MacType.dll sha256 be79ce9c..., Build and package
+# run 33859821530) left with its artifact's 90-day retention on 2026-12-03 and
+# cannot be rebuilt byte for byte, so only stock and current are compared. The
+# workflow's small-stack fixture still proves the debugger records the
+# STATUS_STACK_OVERFLOW that report was about.
 $cases = @(
     @{ Name = 'stock'; Core = $null; DirectWrite = 0; Aliases = $false },
-    @{ Name = 'reported-dw-off'; Core = $reported; DirectWrite = 0; Aliases = $false },
-    @{ Name = 'reported-dw-on'; Core = $reported; DirectWrite = 1; Aliases = $false },
-    @{ Name = 'reported-aliases'; Core = $reported; DirectWrite = 1; Aliases = $true },
     @{ Name = 'current-dw-off'; Core = $current; DirectWrite = 0; Aliases = $false },
     @{ Name = 'current-dw-on'; Core = $current; DirectWrite = 1; Aliases = $false },
     @{ Name = 'current-aliases'; Core = $current; DirectWrite = 1; Aliases = $true }
@@ -61,7 +57,6 @@ $metadata = [ordered]@{
     debuggerSha256 = (Get-FileHash $debugger -Algorithm SHA256).Hash
     applicationSha256 = (Get-FileHash (Join-Path $app 'SokudaKun.exe') -Algorithm SHA256).Hash
     managedApplicationSha256 = (Get-FileHash (Join-Path $app 'SokudaKun.dll') -Algorithm SHA256).Hash
-    reportedCoreSha256 = (Get-FileHash (Join-Path $reported $coreName) -Algorithm SHA256).Hash
     currentCoreSha256 = (Get-FileHash (Join-Path $current $coreName) -Algorithm SHA256).Hash
 }
 $metadata | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $output 'metadata.json') -Encoding utf8
@@ -125,17 +120,12 @@ try {
             if ($probeExit -ne 0 -or $targets.Count -ne 1 -or -not $observation.targetObserved -or -not $identityValid) {
                 $errors.Add("$($case.Name)/$temperature failed launch/debugger/module identity checks")
             }
-            if ($case.Name -eq 'stock' -or $case.Name.StartsWith('current-') -or $case.DirectWrite -eq 0) {
-                if (-not $observation.healthy) { $errors.Add("$($case.Name)/$temperature did not remain responsive") }
-            }
+            if (-not $observation.healthy) { $errors.Add("$($case.Name)/$temperature did not remain responsive") }
             if ($observation.healthy -and $case.DirectWrite -eq 1 -and -not $ready) {
                 $errors.Add("$($case.Name)/$temperature never armed DirectWrite hooks")
             }
             if ($observation.healthy -and $case.Aliases -and -not $aliasApplied) {
                 $errors.Add("$($case.Name)/$temperature never built the alias collection")
-            }
-            if ($case.Name.StartsWith('reported-') -and -not $observation.healthy -and -not $overflow) {
-                $errors.Add("$($case.Name)/$temperature failed without the reported stack overflow")
             }
             $results | ConvertTo-Json -Depth 12 | Set-Content (Join-Path $output 'results.json') -Encoding utf8
         }
@@ -144,11 +134,8 @@ try {
     $env:LOCALAPPDATA = $previousLocalAppData
     $env:MACTYPE_DIRECTWRITE_DIAGNOSTICS = $previousDiagnostics
 }
-$reproduced = @($results | Where-Object { $_.case.StartsWith('reported-') -and $_.stackOverflow }).Count -gt 0
 $summary = [ordered]@{
-    reportedStackOverflowReproduced = $reproduced
-    comparison = if ($reproduced -and $errors.Count -eq 0) { 'reproduced-and-current-passes' }
-        elseif ($errors.Count -eq 0) { 'baseline-not-reproduced-on-this-runner' } else { 'failed-or-inconclusive' }
+    comparison = if ($errors.Count -eq 0) { 'current-passes' } else { 'failed-or-inconclusive' }
     errors = @($errors)
 }
 $summary | ConvertTo-Json -Depth 5 | Tee-Object -FilePath (Join-Path $output 'summary.json')

@@ -11,6 +11,9 @@ On 2026-09-13, the `mactype-open-core` artifact from fork Actions run
 source commit `c42c42e0ba91228eeb129b451a98c476dd967d65`.
 The reported x86 DLL's SHA-256 is
 `be79ce9c8c2864aa943700d9a073a75fcb72b676278ebb16cd2c42b12158db30`.
+That artifact passed its 90-day retention on 2026-12-03 and can no longer be
+downloaded, and no copy was kept. The SokudaKun startup CI job therefore
+compares only the stock and current renderers.
 
 MSVC disassembly places RVA `0x9fff7` at `test dword ptr [eax],eax` in
 `__chkstk`'s page-probing loop, starting at RVA `0x9ffd0`. This identifies a

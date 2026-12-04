@@ -6,15 +6,19 @@
 use std::fmt;
 use std::fs::{self, File};
 use std::io;
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
 use std::path::{Component, Path, PathBuf};
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FileDispositionInfo, GetFileAttributesW,
     INVALID_FILE_ATTRIBUTES, MOVEFILE_DELAY_UNTIL_REBOOT, MOVEFILE_REPLACE_EXISTING,
     MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACEFILE_WRITE_THROUGH, ReplaceFileW,
     SetFileInformationByHandle,
+};
+use windows_sys::Win32::UI::Shell::{
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NO_CONNECTED_ELEMENTS, FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR,
+    FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
 };
 
 use crate::wide::wide_path;
@@ -169,6 +173,82 @@ pub fn replace_file(source: &Path, destination: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn recycle_path_list(paths: &[&Path]) -> io::Result<Vec<u16>> {
+    let mut encoded = Vec::new();
+    for path in paths {
+        if !path.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("Recycle Bin path must be absolute: {}", path.display()),
+            ));
+        }
+        let units = path.as_os_str().encode_wide().collect::<Vec<_>>();
+        if units.contains(&0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("Recycle Bin path contains a NUL: {}", path.display()),
+            ));
+        }
+        encoded.extend(units);
+        encoded.push(0);
+    }
+    // SHFileOperationW requires an empty final entry, including for an empty list.
+    encoded.push(0);
+    if paths.is_empty() {
+        encoded.push(0);
+    }
+    Ok(encoded)
+}
+
+/// Moves every path to the Recycle Bin in one shell operation, without any UI.
+pub fn move_to_recycle_bin(paths: &[&Path]) -> io::Result<()> {
+    let path_list = recycle_path_list(paths)?;
+    if paths.is_empty() {
+        return Ok(());
+    }
+    // Validate the whole request before the shell can act on any member. The
+    // entries can still change afterward, but a request already missing one of
+    // its paths never becomes a partially completed operation.
+    for path in paths {
+        fs::symlink_metadata(path)?;
+    }
+
+    // FOF_ALLOWUNDO requests recycling. Microsoft does not document it as a
+    // guarantee when recycling is unavailable, so FOF_WANTNUKEWARNING must be
+    // present as the final guard against silent permanent destruction.
+    let flags = FOF_ALLOWUNDO
+        | FOF_NOCONFIRMATION
+        | FOF_NOCONFIRMMKDIR
+        | FOF_NOERRORUI
+        | FOF_NO_CONNECTED_ELEMENTS
+        | FOF_SILENT
+        | FOF_WANTNUKEWARNING;
+    let mut operation = SHFILEOPSTRUCTW {
+        hwnd: null_mut(),
+        wFunc: FO_DELETE,
+        pFrom: path_list.as_ptr(),
+        pTo: null(),
+        fFlags: flags as u16,
+        fAnyOperationsAborted: 0,
+        hNameMappings: null_mut(),
+        lpszProgressTitle: null(),
+    };
+    // SAFETY: `operation` points to a live structure; `pFrom` points to the
+    // double-NUL-terminated buffer above for the duration of the call; every
+    // other pointer is null as permitted for an unowned, title-free delete.
+    let code = unsafe { SHFileOperationW(&mut operation) };
+    // The structure is packed on x86, so read the field by value; formatting
+    // it in place would take an unaligned reference.
+    let aborted = operation.fAnyOperationsAborted;
+    if code != 0 || aborted != 0 {
+        return Err(io::Error::other(format!(
+            "SHFileOperationW failed or aborted with code 0x{:08X} (operations_aborted={aborted})",
+            code as u32
+        )));
+    }
+    Ok(())
+}
+
 /// Replaces `replaced` with `replacement` while retaining the replaced file's
 /// identity, attributes, and ACL. The replacement path no longer exists after
 /// success; with `backup` the previous contents survive there, moved by the
@@ -238,8 +318,8 @@ pub fn mark_open_file_for_deletion(file: &File) -> io::Result<()> {
 mod tests {
     use super::{
         PathChainError, file_attributes, is_reparse_point, mark_open_file_for_deletion,
-        replace_file, replace_file_preserving_attributes, validate_path_chain,
-        validate_path_chain_with,
+        move_to_recycle_bin, recycle_path_list, replace_file, replace_file_preserving_attributes,
+        validate_path_chain, validate_path_chain_with,
     };
     use std::{
         io,
@@ -382,6 +462,41 @@ mod tests {
             validate_path_chain(&dangling.join("child"), Some(directory.path())),
             Err(PathChainError::ReparsePoint(path)) if path == dangling
         ));
+    }
+
+    #[test]
+    fn recycle_path_list_is_double_nul_terminated() {
+        let first = Path::new(r"C:\Profiles\One.ini");
+        let second = Path::new(r"D:\Profiles\Two.ini.bak");
+
+        assert_eq!(
+            recycle_path_list(&[first, second]).unwrap(),
+            "C:\\Profiles\\One.ini\0D:\\Profiles\\Two.ini.bak\0\0"
+                .encode_utf16()
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(recycle_path_list(&[]).unwrap(), [0, 0]);
+    }
+
+    #[test]
+    fn recycle_bin_rejects_relative_paths() {
+        let error = move_to_recycle_bin(&[Path::new(r"Profiles\One.ini")]).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn recycle_bin_reports_a_missing_absolute_path_without_touching_its_parent() {
+        let directory = tempfile::tempdir().unwrap();
+        let marker = directory.path().join("marker.txt");
+        let missing = directory.path().join("missing.ini");
+        std::fs::write(&marker, b"preserved").unwrap();
+
+        let error = move_to_recycle_bin(&[&missing]).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(std::fs::read(&marker).unwrap(), b"preserved");
+        assert!(!missing.exists());
     }
 
     #[test]

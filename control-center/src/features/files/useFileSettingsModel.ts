@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } 
 import type { LegacyProfileCandidate, PreviewRequest, PreviewResult, ProfileEntry, ProfileSnapshot } from "../../app/model";
 import { runtime } from "../../app/runtimeAdapter";
 import { useProfileDocument, type ProfileNameVerdict } from "../profiles/useProfileDocument";
-import { fileName, managedProfileFor, matchesAppliedProfile, sameProfileIdentity } from "../profiles/profileEditorUtils";
+import { fileName, isPersonalProfile, managedProfileFor, matchesAppliedProfile, sameProfileIdentity } from "../profiles/profileEditorUtils";
 import { useI18n } from "../../i18n/i18n";
 
 export const THUMBNAIL_SAMPLE_TEXT = "The quick brown fox jumps over the lazy dog 0123456789";
@@ -38,9 +38,14 @@ function thumbnailRequest(profilePath: string): PreviewRequest {
    operations with their messages. Designating sets the run profile without
    turning the service on; the one start this model offers is the separate,
    labelled start-now action after a designation a stopped service holds. */
+/* Only personal profiles (Profiles\<name>.ini) can be deleted. The run
+   profile keeps its action, disabled with the reason, so the card says why. */
+export type ProfileDeletion = "unavailable" | "run-profile" | "available";
+
 export interface FileSettingsProfiles {
   appliedProfile: string | null;
   chooseProfile: (path: string) => Promise<boolean>;
+  deletion: (entry: ProfileEntry) => ProfileDeletion;
   editInTuner: (path: string) => Promise<void>;
   profiles: readonly ProfileEntry[];
   runProfileAttributes: (entry: ProfileEntry) => { "data-applied": boolean; "data-run-profile": boolean; };
@@ -64,7 +69,11 @@ export interface FileSettingsDocument {
 export interface FileSettingsFiles {
   busy: string | null;
   canDuplicate: boolean;
+  cancelDelete: () => void;
   chooseImport: () => Promise<void>;
+  confirmDelete: () => Promise<void>;
+  deleteTarget: ProfileEntry | null;
+  requestDelete: (entry: ProfileEntry) => void;
   nameDialogOpen: boolean;
   setNameDialogOpen: Dispatch<SetStateAction<boolean>>;
   suggestedProfileName: string;
@@ -96,6 +105,7 @@ export interface FileSettingsModel {
 export function useFileSettingsModel({ onEditInTuner }: FileSettingsModelOptions = {}): FileSettingsModel {
   const { t } = useI18n();
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProfileEntry | null>(null);
   const [detectedLegacy, setLegacy] = useState<LegacyProfileCandidate | null>(null);
   const [thumbnails, setThumbnails] = useState<ReadonlyMap<string, PreviewResult | null>>(() => new Map(thumbnailCache));
   const discoverLegacyProfile = useCallback(async () => {
@@ -108,6 +118,7 @@ export function useFileSettingsModel({ onEditInTuner }: FileSettingsModelOptions
     chooseProfile,
     command: busy,
     busy: documentBusy,
+    deleteProfile,
     recoveryRequired,
     suggestedProfileName,
     profileNameVerdict,
@@ -159,6 +170,20 @@ export function useFileSettingsModel({ onEditInTuner }: FileSettingsModelOptions
     if (await chooseProfile(path)) onEditInTuner?.();
   };
 
+  /* The dialog closes either way: a refusal or failure reports on the page,
+     where the error line sits, rather than behind the backdrop. The deleted
+     profile's thumbnail goes too, so a later Save as under the same name
+     renders afresh. */
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const { path } = deleteTarget;
+    const deleted = await deleteProfile(path);
+    setDeleteTarget(null);
+    if (!deleted) return;
+    thumbnailCache.delete(path);
+    setThumbnails(new Map(thumbnailCache));
+  };
+
   const importFrom = async (path: string) => {
     await replaceDocument("import", () => runtime().importProfile(path), (opened) => {
       setLegacy(null);
@@ -205,6 +230,10 @@ export function useFileSettingsModel({ onEditInTuner }: FileSettingsModelOptions
     profiles: {
       appliedProfile,
       chooseProfile,
+      deletion: (entry: ProfileEntry) => {
+        if (!isPersonalProfile(entry)) return "unavailable";
+        return matchesAppliedProfile(entry, appliedProfile) ? "run-profile" : "available";
+      },
       editInTuner,
       profiles,
       runProfileAttributes: (entry: ProfileEntry) => {
@@ -229,7 +258,11 @@ export function useFileSettingsModel({ onEditInTuner }: FileSettingsModelOptions
     files: {
       busy,
       canDuplicate,
+      cancelDelete: () => setDeleteTarget(null),
       chooseImport,
+      confirmDelete,
+      deleteTarget,
+      requestDelete: setDeleteTarget,
       nameDialogOpen,
       setNameDialogOpen,
       documentBusy,

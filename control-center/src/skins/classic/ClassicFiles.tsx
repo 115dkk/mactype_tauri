@@ -1,7 +1,7 @@
 import { useI18n } from "../../i18n/i18n";
 import { FileInput, FileOutput, FolderOpen, Save, SaveAll, SlidersHorizontal } from "lucide-react";
 import { runtime } from "../../app/runtimeAdapter";
-import { CurrentFileSummary, FileNameDialog, DesignateAction, FileMessages, RunProfileBadge } from "../../features/files/FileParts";
+import { CurrentFileSummary, FileDeleteDialog, FileNameDialog, DesignateAction, FileMessages, ProfileDeleteAction, RunProfileBadge } from "../../features/files/FileParts";
 import { THUMBNAIL_SAMPLE_TEXT, useFileSettingsModel } from "../../features/files/useFileSettingsModel";
 
 interface ClassicFilesProps {
@@ -60,6 +60,7 @@ export function ClassicFiles({ onEditInTuner }: ClassicFilesProps) {
                   <code title={entry.path}>{entry.displayPath}</code>
                 </button>
                 <div className="profile-card-actions">
+                  <ProfileDeleteAction entry={entry} model={model} />
                   <button className="text-action" disabled={busy !== null} onClick={() => void model.profiles.editInTuner(entry.path)} type="button"><SlidersHorizontal aria-hidden="true" size={14} /> {t("files.editInTuner")}</button>
                 </div>
               </li>
@@ -94,6 +95,7 @@ export function ClassicFiles({ onEditInTuner }: ClassicFilesProps) {
       </section>
 
       <FileNameDialog model={model} />
+      <FileDeleteDialog model={model} />
       <FileMessages model={model} />
     </section>
   );

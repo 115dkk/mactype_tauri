@@ -347,6 +347,13 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
     return Promise.resolve(galleryProfiles.duplicate(name));
   },
 
+  deleteProfile(path: string): Promise<ProfileSnapshot | null> {
+    if (new URLSearchParams(window.location.search).has("profile-delete-fail")) {
+      return Promise.reject(new Error("Gallery recycle failed."));
+    }
+    return Promise.resolve().then(() => galleryProfiles.delete(path, currentGalleryExecutionStatus().activeProfile));
+  },
+
   updateProfileSetting(settingId, value): Promise<ProfileSnapshot | null> {
     if (new URLSearchParams(window.location.search).get("profile-fail-setting") === settingId) {
       return Promise.reject(new Error("Gallery profile mutation failed."));

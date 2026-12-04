@@ -1,4 +1,4 @@
-<!-- @dsCard group="Feedback" height=620 subtitle="Save as dialog with a validation message, and the delete confirmation" -->
+<!-- @dsCard group="Feedback" height=480 subtitle="Save as dialog with a validation message, and the delete confirmation" -->
 <!doctype html>
 <html>
 <head><meta charset="utf-8"><title>Dialog</title>
@@ -23,14 +23,9 @@ body { overflow: visible; padding: 0; }
     </form>
   </section>
 </div>
-<div class="confirmation-backdrop" style="position: relative; min-height: 320px">
-  <section aria-describedby="ds-delete-description" aria-labelledby="ds-delete-title" aria-modal="true" class="profile-delete-dialog" role="alertdialog">
+<div class="confirmation-backdrop" style="position: relative; min-height: 180px">
+  <section aria-labelledby="ds-delete-title" aria-modal="true" class="profile-delete-dialog" role="alertdialog">
     <h2 id="ds-delete-title">Delete the Recent profile?</h2>
-    <p id="ds-delete-description">The file moves to the Recycle Bin, where you can restore it.</p>
-    <div class="profile-delete-dialog-note">
-      <p>This profile is open for editing. Once it is deleted, the run profile opens in its place.</p>
-      <p>Its unsaved changes will be lost.</p>
-    </div>
     <div class="profile-delete-dialog-actions">
       <button class="button secondary" type="button">Cancel</button>
       <button class="button danger" type="button">{{icon:Trash2:16}} Move to Recycle Bin</button>

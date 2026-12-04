@@ -71,7 +71,7 @@
   "files.deleteRunProfile": "The run profile cannot be deleted. Set another profile as the run profile first.",
   "files.deleteRunProfileUnknown": "The run profile could not be read, so profiles cannot be deleted right now. Set the run profile again, then retry.",
   "files.deleteConfirmTitle": "Delete the {name} profile?",
-  "files.deleteConfirm": "Move to Recycle Bin",
+  "files.deleteConfirm": "OK",
   "files.deleting": "Deleting",
   "files.deleted": "Moved {name} to the Recycle Bin.",
   "files.fileDetails": "File details",

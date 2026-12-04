@@ -20,9 +20,9 @@ pub use process_candidates::ManualLaunchCandidate;
 use process_candidates::list_manual_launch_candidates_impl;
 #[cfg(test)]
 use runtime::prepare_runtime_at;
-pub(crate) use runtime::record_system_injection_choice;
 pub use runtime::{AppliedProfile, apply_profile};
 use runtime::{active_runtime, active_system_profile_payload, system_injection_paused};
+pub(crate) use runtime::{designated_run_profile_reference, record_system_injection_choice};
 pub use session::{SessionTarget, session_targets};
 use session::{
     launch_registered_targets_impl, launch_with_mactype_impl, register_session_target_impl,
@@ -182,7 +182,10 @@ fn observe_profile(installation: Option<&Path>) -> ProfileObservation {
     project_profile_observation(local, bundled_default)
 }
 
-fn resolve_run_profile_path(installation_root: Option<&Path>, source: &Path) -> Option<PathBuf> {
+pub(crate) fn resolve_run_profile_path(
+    installation_root: Option<&Path>,
+    source: &Path,
+) -> Option<PathBuf> {
     if source.is_absolute() {
         return Some(source.to_path_buf());
     }

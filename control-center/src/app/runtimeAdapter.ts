@@ -68,6 +68,11 @@ export interface ControlCenterRuntimeAdapter {
   listProfiles(): Promise<ReadonlyArray<ProfileEntry>>;
   openProfile(path: string): Promise<ProfileSnapshot>;
   duplicateProfile(name: string): Promise<ProfileSnapshot>;
+  /* Moves a personal profile to the Recycle Bin and resolves to the document
+     open afterwards: the same one, the run profile that replaced a deleted
+     open document, or null when nothing could be opened. The run profile and
+     bundled profiles are refused. */
+  deleteProfile(path: string): Promise<ProfileSnapshot | null>;
   updateProfileSetting(settingId: string, value: number): Promise<ProfileSnapshot | null>;
   updateProfileIndividuals(entries: ReadonlyArray<IndividualSetting>): Promise<ProfileSnapshot | null>;
   updateProfileList(kind: string, entries: ReadonlyArray<string>): Promise<ProfileSnapshot | null>;

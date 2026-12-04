@@ -12,6 +12,12 @@ export function profileNameStem(path: string): string {
    lets the naming dialog explain the refusal before the round trip. */
 export const reservedProfileNameCharacters = /[<>:"/\\|?*]/;
 
+/* Profiles the user made (Save as, import) live in the managed folder and show
+   as Profiles\<name>.ini; only those can be deleted. Bundled ini\ profiles stay. */
+export function isPersonalProfile(entry: { displayPath: string }): boolean {
+  return entry.displayPath.toLocaleLowerCase().startsWith("profiles\\");
+}
+
 export function matchesAppliedProfile(entry: { path: string; displayPath: string }, appliedProfile: string | null): boolean {
   if (!appliedProfile) return false;
   const normalized = appliedProfile.toLocaleLowerCase();

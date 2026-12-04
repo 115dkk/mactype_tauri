@@ -4,10 +4,10 @@ import { operationErrorMessage } from "../../app/operationError";
 import { openPreferredProfile, rememberProfile } from "../../app/profilePreference";
 import { runtime } from "../../app/runtimeAdapter";
 import { settingsSchema } from "../../generated/settings";
-import { fileName, managedProfileFor, matchesAppliedProfile, profileNameStem, reservedProfileNameCharacters } from "../../pages/profiles/profileEditorUtils";
+import { fileName, isPersonalProfile, managedProfileFor, matchesAppliedProfile, profileNameStem, reservedProfileNameCharacters } from "../../pages/profiles/profileEditorUtils";
 import type { I18nValue } from "../../i18n/i18n";
 
-type ProfileCommand = "undo" | "redo" | "discard" | "save" | "save-as" | "designate" | "apply" | "open" | "import" | "export" | "reveal" | "start";
+type ProfileCommand = "undo" | "redo" | "discard" | "save" | "save-as" | "designate" | "apply" | "open" | "import" | "export" | "reveal" | "start" | "delete";
 
 /* What a completed save still owes the service. "designate" follows a save as,
    which leaves a profile the service has never seen; "apply-to-service"
@@ -274,6 +274,24 @@ export function useProfileDocument(t: I18nValue["t"], { page = "profiles", disco
     return saved;
   };
 
+  /* The Tauri side refuses the run profile and anything outside the personal
+     folder, and when the deleted profile was the open document it opens the
+     run profile in its place before the file goes. The result is whatever is
+     open afterwards, so only a changed path replaces the editor state. */
+  const deleteProfile = async (path: string): Promise<boolean> => runCommand("delete", async () => {
+    const openPath = profile?.path ?? null;
+    const current = await runtime().deleteProfile(path);
+    if (current === null) {
+      setProfile(null);
+      setRecoveryRequired(false);
+    } else if (current.path !== openPath) {
+      applySnapshot(current);
+      setRecoveryRequired(false);
+    }
+    setProfiles(await runtime().listProfiles());
+    return t("files.deleted", { name: fileName(path) });
+  }, (caught) => operationErrorMessage(caught, t));
+
   const saveCurrentProfile = async () => {
     if (!profile?.canSave || recoveryRequired || dirtyKeys.length === 0) return;
     const written = { path: profile.path, displayPath: profile.displayPath };
@@ -308,7 +326,7 @@ export function useProfileDocument(t: I18nValue["t"], { page = "profiles", disco
   const managedProfileNames = useMemo(
     () => new Set(
       profiles
-        .filter((entry) => entry.displayPath.toLocaleLowerCase().startsWith("profiles\\"))
+        .filter(isPersonalProfile)
         .map((entry) => profileNameStem(entry.path).toLocaleLowerCase()),
     ),
     [profiles],
@@ -393,6 +411,7 @@ export function useProfileDocument(t: I18nValue["t"], { page = "profiles", disco
     applyProfile,
     canApply,
     chooseProfile,
+    deleteProfile,
     designationEffect,
     offerStart,
     profiles,

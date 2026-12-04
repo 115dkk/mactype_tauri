@@ -73,7 +73,7 @@
   "files.deleteRunProfile": "Não é possível eliminar o perfil de execução. Defina primeiro outro perfil como perfil de execução.",
   "files.deleteRunProfileUnknown": "Não foi possível ler o perfil de execução, por isso não é possível eliminar perfis neste momento. Volte a definir o perfil de execução e tente novamente.",
   "files.deleteConfirmTitle": "Eliminar o perfil {name}?",
-  "files.deleteConfirm": "Mover para a Reciclagem",
+  "files.deleteConfirm": "OK",
   "files.deleting": "A eliminar",
   "files.deleted": "{name} foi movido para a Reciclagem.",
   "files.fileDetails": "Detalhes do ficheiro",

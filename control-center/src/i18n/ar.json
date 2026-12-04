@@ -71,7 +71,7 @@
   "files.deleteRunProfile": "لا يمكن حذف ملف تعريف التشغيل. عيّن ملف تعريف آخر كملف تعريف التشغيل أولًا.",
   "files.deleteRunProfileUnknown": "تعذّرت قراءة ملف تعريف التشغيل، لذا لا يمكن حذف ملفات التعريف الآن. أعد تعيين ملف تعريف التشغيل، ثم أعد المحاولة.",
   "files.deleteConfirmTitle": "هل تريد حذف ملف التعريف {name}؟",
-  "files.deleteConfirm": "نقل إلى سلة المحذوفات",
+  "files.deleteConfirm": "موافق",
   "files.deleting": "جارٍ الحذف",
   "files.deleted": "تم نقل {name} إلى سلة المحذوفات.",
   "files.fileDetails": "تفاصيل الملف",

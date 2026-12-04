@@ -71,7 +71,7 @@
   "files.deleteRunProfile": "実行プロファイルは削除できません。先に別のプロファイルを実行プロファイルに設定してください。",
   "files.deleteRunProfileUnknown": "実行プロファイルを読み取れなかったため、現在はプロファイルを削除できません。実行プロファイルを設定し直してから、もう一度お試しください。",
   "files.deleteConfirmTitle": "{name} プロファイルを削除しますか？",
-  "files.deleteConfirm": "ごみ箱に移動",
+  "files.deleteConfirm": "OK",
   "files.deleting": "削除中",
   "files.deleted": "{name} をごみ箱に移動しました。",
   "files.fileDetails": "ファイルの詳細",

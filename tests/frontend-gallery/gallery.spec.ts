@@ -2610,19 +2610,19 @@ test("settings files move a personal profile to the Recycle Bin after a confirma
   await expect(deleteRecent).toBeEnabled();
 
   await deleteRecent.click();
-  const dialog = page.getByRole("alertdialog", { name: "Recent 프로필 삭제", exact: true });
+  const dialog = page.getByRole("alertdialog", { name: "Recent 프로필을 삭제합니다.", exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "취소", exact: true })).toBeFocused();
   // The question and its two answers, with no explanation under them.
-  await expect(dialog.getByRole("heading", { name: "Recent 프로필 삭제", exact: true })).toBeVisible();
-  await expect(dialog.getByRole("button")).toHaveText(["취소", "휴지통으로 옮기기"]);
+  await expect(dialog.getByRole("heading", { name: "Recent 프로필을 삭제합니다.", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button")).toHaveText(["취소", "확인"]);
   await expect(dialog.locator("p")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(cards).toHaveCount(3);
 
   await deleteRecent.click();
-  await dialog.getByRole("button", { name: "휴지통으로 옮기기", exact: true }).click();
+  await dialog.getByRole("button", { name: "확인", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(cards).toHaveCount(2);
   await expect(cards.filter({ hasText: "Recent" })).toHaveCount(0);
@@ -2651,11 +2651,11 @@ test("settings files open the run profile in place of a deleted open profile", a
   await expect(page.locator(".selected-file-summary code")).toHaveText("Profiles\\Recent.ini");
 
   await page.getByRole("button", { name: "Recent 삭제", exact: true }).click();
-  const dialog = page.getByRole("alertdialog", { name: "Recent 프로필 삭제", exact: true });
+  const dialog = page.getByRole("alertdialog", { name: "Recent 프로필을 삭제합니다.", exact: true });
   // Deleting the open profile asks the same bare question.
-  await expect(dialog.getByRole("heading", { name: "Recent 프로필 삭제", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Recent 프로필을 삭제합니다.", exact: true })).toBeVisible();
   await expect(dialog.locator("p")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "휴지통으로 옮기기", exact: true }).click();
+  await dialog.getByRole("button", { name: "확인", exact: true }).click();
 
   await expect(cards).toHaveCount(2);
   await expect(page.locator(".selected-file-summary code")).toHaveText("ini\\Default.ini");
@@ -2668,7 +2668,7 @@ test("settings files keep a profile whose deletion failed and report it on the p
   await cards.filter({ hasText: "Recent" }).locator(".profile-card-select").click();
 
   await page.getByRole("button", { name: "Recent 삭제", exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "휴지통으로 옮기기", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "확인", exact: true }).click();
 
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(page.locator(".inline-error")).toContainText("Gallery recycle failed.");

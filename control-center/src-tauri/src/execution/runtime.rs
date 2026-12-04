@@ -34,6 +34,28 @@ pub(super) fn runtime_root() -> Result<PathBuf, String> {
     Ok(data_root()?.join("runtime"))
 }
 
+/// The designated run profile's portable reference as active.json records it,
+/// without validating the runtime generation. `Ok(None)` when no profile has
+/// been applied yet.
+pub(crate) fn designated_run_profile_reference() -> Result<Option<PathBuf>, String> {
+    designated_run_profile_reference_from(&runtime_root()?)
+}
+
+pub(super) fn designated_run_profile_reference_from(
+    base: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let pointer = base.join("active.json");
+    match pointer.try_exists() {
+        Ok(false) => return Ok(None),
+        Ok(true) => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    let bytes = read_bounded_file(&pointer, MAX_ACTIVE_RUNTIME_BYTES, "active runtime pointer")?;
+    let active: ActiveRuntime =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    Ok(Some(active.source_profile))
+}
+
 pub(super) fn active_runtime_from(base: &Path) -> Result<ActiveRuntime, String> {
     let bytes = read_bounded_file(
         &base.join("active.json"),
@@ -219,4 +241,65 @@ pub fn apply_profile(
         runtime_root: active.runtime_root.to_string_lossy().into_owned(),
         effect: DesignationEffect::NextStart,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::designated_run_profile_reference_from;
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn test_root(label: &str) -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("mactype-runtime-reference-{label}-{unique}"))
+    }
+
+    #[test]
+    fn designated_reference_is_none_without_an_active_pointer() {
+        let root = test_root("missing");
+        fs::create_dir_all(&root).unwrap();
+
+        assert_eq!(designated_run_profile_reference_from(&root).unwrap(), None);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn designated_reference_reads_the_source_without_validating_the_generation() {
+        let root = test_root("valid");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("active.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "runtimeRoot": root.join("missing-generation"),
+                "sourceProfile": r"Profiles\Run.ini"
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            designated_run_profile_reference_from(&root).unwrap(),
+            Some(Path::new(r"Profiles\Run.ini").to_path_buf())
+        );
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn designated_reference_rejects_malformed_json() {
+        let root = test_root("garbage");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("active.json"), b"not json").unwrap();
+
+        assert!(designated_run_profile_reference_from(&root).is_err());
+
+        fs::remove_dir_all(root).unwrap();
+    }
 }

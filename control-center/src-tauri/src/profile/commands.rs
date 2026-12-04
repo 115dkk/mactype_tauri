@@ -1,6 +1,7 @@
 use super::{
     AdvancedProfile, IndividualSetting, LegacyProfileCandidate, MAX_PROFILE_DIRECTORY_ENTRIES,
     ProfileDocument, ProfileEntry, ProfileLocation, ProfileSnapshot, ProfileState,
+    deletion::delete_profile_with,
     identity::identify_profile,
     legacy::{
         discover_legacy_profile_at, find_default_profile, import_profile_to, user_profile_root,
@@ -167,6 +168,54 @@ pub(super) fn duplicate_profile(
     })
 }
 
+pub(super) fn delete_profile(
+    path: String,
+    state: &ProfileState,
+) -> Result<Option<ProfileSnapshot>, String> {
+    let personal_root =
+        user_profile_root().ok_or_else(|| "LOCALAPPDATA is not available".to_owned())?;
+    let run_profile = execution::designated_run_profile_reference().map_err(|error| {
+        format!(
+            "control-center-run-profile-unknown: the designated run profile could not be read: {error}"
+        )
+    })?;
+    let installation = installation_root();
+    let run_reference = run_profile.as_deref();
+    delete_profile_with(
+        Path::new(&path),
+        &personal_root,
+        run_reference,
+        state,
+        || {
+            run_reference
+                .and_then(|source| {
+                    execution::resolve_run_profile_path(installation.as_deref(), source)
+                })
+                .and_then(|path| ProfileDocument::open(path).ok())
+                .or_else(|| {
+                    find_default_profile()
+                        .ok()
+                        .flatten()
+                        .and_then(|path| ProfileDocument::open(path).ok())
+                })
+        },
+        recycle_profile_files,
+    )
+}
+
+#[cfg(windows)]
+fn recycle_profile_files(paths: &[&Path]) -> Result<(), String> {
+    mactype_service_platform::move_to_recycle_bin(paths).map_err(|error| error.to_string())
+}
+
+#[cfg(not(windows))]
+fn recycle_profile_files(paths: &[&Path]) -> Result<(), String> {
+    for path in paths {
+        fs::remove_file(path).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 pub(super) fn save_profile(state: &ProfileState) -> Result<ProfileSnapshot, String> {
     state.edit(|document| {
         let identity = identify_profile(document.path());
@@ -305,11 +354,35 @@ pub(super) fn ci_verify_profile_workflow(state: &ProfileState) -> Result<(), Str
     if applied.source_profile != format!(r"Profiles\{name}.ini") {
         return Err("applied profile did not retain its portable profile identity".to_owned());
     }
+
+    let protected_error = match delete_profile(path.to_string_lossy().into_owned(), state) {
+        Err(error) => error,
+        Ok(_) => return Err("the designated run profile was deleted".to_owned()),
+    };
+    if !protected_error.starts_with("control-center-run-profile-protected:") || !path.is_file() {
+        return Err("the designated run profile was not protected from deletion".to_owned());
+    }
+
     open_profile(original_path.to_string_lossy().into_owned(), state)?;
-    fs::remove_file(&path).map_err(|error| error.to_string())?;
-    let backup = path.with_extension("ini.bak");
-    if backup.exists() {
-        fs::remove_file(backup).map_err(|error| error.to_string())?;
+    let (original_source, original_encoded) = state.active_payload()?;
+    execution::apply_profile(&installation, &original_source, &original_encoded)?;
+    open_profile(path.to_string_lossy().into_owned(), state)?;
+    let deleted = delete_profile(path.to_string_lossy().into_owned(), state)?
+        .ok_or_else(|| "deleting the open duplicate did not select a replacement".to_owned())?;
+    let expected = fs::canonicalize(&original_path).map_err(|error| error.to_string())?;
+    let returned = fs::canonicalize(&deleted.path).map_err(|error| error.to_string())?;
+    let current = current_profile(state)?
+        .ok_or_else(|| "deleting the open duplicate left no current profile".to_owned())?;
+    let current = fs::canonicalize(&current.path).map_err(|error| error.to_string())?;
+    let same_path = |left: &Path, right: &Path| {
+        left.to_string_lossy()
+            .eq_ignore_ascii_case(&right.to_string_lossy())
+    };
+    if !same_path(&returned, &expected) || !same_path(&current, &expected) {
+        return Err("deleting the open duplicate did not restore the run profile".to_owned());
+    }
+    if path.exists() || path.with_extension("ini.bak").exists() {
+        return Err("deleting the duplicate left the profile or its backup behind".to_owned());
     }
     Ok(())
 }

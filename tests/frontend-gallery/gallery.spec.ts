@@ -2613,8 +2613,10 @@ test("settings files move a personal profile to the Recycle Bin after a confirma
   const dialog = page.getByRole("alertdialog", { name: "Recent 프로필 삭제", exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "취소", exact: true })).toBeFocused();
-  await expect(dialog).toContainText("파일을 휴지통으로 옮깁니다. 휴지통에서 되살릴 수 있습니다.");
-  await expect(dialog.locator(".profile-delete-dialog-note")).toHaveCount(0);
+  // The question and its two answers, with no explanation under them.
+  await expect(dialog.getByRole("heading", { name: "Recent 프로필 삭제", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button")).toHaveText(["취소", "휴지통으로 옮기기"]);
+  await expect(dialog.locator("p")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(cards).toHaveCount(3);
@@ -2650,34 +2652,14 @@ test("settings files open the run profile in place of a deleted open profile", a
 
   await page.getByRole("button", { name: "Recent 삭제", exact: true }).click();
   const dialog = page.getByRole("alertdialog", { name: "Recent 프로필 삭제", exact: true });
-  await expect(dialog.locator(".profile-delete-dialog-note p")).toHaveText(["지금 편집 중인 프로필입니다. 삭제하면 실행 프로필을 대신 엽니다."]);
+  // Deleting the open profile asks the same bare question.
+  await expect(dialog.getByRole("heading", { name: "Recent 프로필 삭제", exact: true })).toBeVisible();
+  await expect(dialog.locator("p")).toHaveCount(0);
   await dialog.getByRole("button", { name: "휴지통으로 옮기기", exact: true }).click();
 
   await expect(cards).toHaveCount(2);
   await expect(page.locator(".selected-file-summary code")).toHaveText("ini\\Default.ini");
   await expect(page.locator('.profile-card[data-selected="true"] .profile-card-title strong')).toHaveText("Default");
-});
-
-test("settings files warn that deleting the open profile drops its unsaved edits", async ({ page }) => {
-  await page.goto("/?view=files&gallery=1&lang=ko", { waitUntil: "networkidle" });
-  await page.locator(".profile-card").filter({ hasText: "Recent" }).locator(".profile-card-select").click();
-  await expect(page.locator(".selected-file-summary code")).toHaveText("Profiles\\Recent.ini");
-
-  await page.getByRole("button", { name: "전체 설정", exact: true }).click();
-  await page.getByRole("button", { name: "포함·제외" }).click();
-  const excludePrograms = page.locator(".list-editor").filter({ hasText: "제외 프로그램" });
-  const entryInput = excludePrograms.getByRole("combobox", { name: "제외 프로그램 · 추가" });
-  await entryInput.fill("notepad.exe");
-  await entryInput.press("Enter");
-  await expect(excludePrograms.locator("li > code").filter({ hasText: "notepad.exe" })).toBeVisible();
-
-  await page.getByRole("button", { name: "프로필", exact: true }).click();
-  await page.getByRole("button", { name: "Recent 삭제", exact: true }).click();
-  const note = page.getByRole("alertdialog", { name: "Recent 프로필 삭제", exact: true }).locator(".profile-delete-dialog-note p");
-  await expect(note).toHaveText([
-    "지금 편집 중인 프로필입니다. 삭제하면 실행 프로필을 대신 엽니다.",
-    "저장하지 않은 변경 내용은 사라집니다.",
-  ]);
 });
 
 test("settings files keep a profile whose deletion failed and report it on the page", async ({ page }) => {

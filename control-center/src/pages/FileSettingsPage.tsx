@@ -1,10 +1,11 @@
-import { AlertTriangle, BadgeCheck, Check, FileInput, FileOutput, FolderOpen, Play, Save, SaveAll, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Check, FileInput, FileOutput, FolderOpen, Play, Save, SaveAll, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { LegacyProfileCandidate, PreviewRequest, PreviewResult } from "../app/model";
+import type { LegacyProfileCandidate, PreviewRequest, PreviewResult, ProfileEntry } from "../app/model";
 import { runtime } from "../app/runtimeAdapter";
+import { ProfileDeleteDialog } from "../components/ProfileDeleteDialog";
 import { ProfileNameDialog } from "../components/ProfileNameDialog";
 import { useProfileDocument } from "../features/profiles/useProfileDocument";
-import { fileName, managedProfileFor, matchesAppliedProfile, sameProfileIdentity } from "./profiles/profileEditorUtils";
+import { fileName, isPersonalProfile, managedProfileFor, matchesAppliedProfile, sameProfileIdentity } from "./profiles/profileEditorUtils";
 import { useI18n } from "../i18n/i18n";
 
 const THUMBNAIL_SAMPLE_TEXT = "The quick brown fox jumps over the lazy dog 0123456789";
@@ -19,6 +20,7 @@ interface FileSettingsPageProps {
 export function FileSettingsPage({ onEditInTuner }: FileSettingsPageProps) {
   const { t } = useI18n();
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProfileEntry | null>(null);
   const [detectedLegacy, setLegacy] = useState<LegacyProfileCandidate | null>(null);
   const [thumbnails, setThumbnails] = useState<ReadonlyMap<string, PreviewResult | null>>(() => new Map(thumbnailCache));
   const discoverLegacyProfile = useCallback(async () => {
@@ -30,6 +32,7 @@ export function FileSettingsPage({ onEditInTuner }: FileSettingsPageProps) {
     appliedProfile,
     chooseProfile,
     command: busy,
+    deleteProfile,
     busy: documentBusy,
     designateProfile: designate,
     dirtyCount,
@@ -80,6 +83,18 @@ export function FileSettingsPage({ onEditInTuner }: FileSettingsPageProps) {
 
   const editInTuner = async (path: string) => {
     if (await chooseProfile(path)) onEditInTuner?.();
+  };
+
+  /* The dialog closes either way: a refusal or failure reports on the page,
+     where the error line sits, rather than behind the backdrop. */
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const { path } = deleteTarget;
+    const deleted = await deleteProfile(path);
+    setDeleteTarget(null);
+    if (!deleted) return;
+    thumbnailCache.delete(path);
+    setThumbnails(new Map(thumbnailCache));
   };
 
   const importFrom = async (path: string) => {
@@ -164,6 +179,9 @@ export function FileSettingsPage({ onEditInTuner }: FileSettingsPageProps) {
                   <code title={entry.path}>{entry.displayPath}</code>
                 </button>
                 <div className="profile-card-actions">
+                  {isPersonalProfile(entry) && (
+                    <button aria-label={t("files.deleteNamed", { name: entry.name })} className="text-action danger" disabled={busy !== null || applied} onClick={() => setDeleteTarget(entry)} title={applied ? t("files.deleteRunProfile") : undefined} type="button"><Trash2 aria-hidden="true" size={14} /> {t("files.delete")}</button>
+                  )}
                   <button className="text-action" disabled={busy !== null} onClick={() => void editInTuner(entry.path)} type="button"><SlidersHorizontal aria-hidden="true" size={14} /> {t("files.editInTuner")}</button>
                 </div>
               </li>
@@ -200,6 +218,8 @@ export function FileSettingsPage({ onEditInTuner }: FileSettingsPageProps) {
       {nameDialogOpen && <ProfileNameDialog busy={documentBusy} initialName={suggestedProfileName} onCancel={() => setNameDialogOpen(false)} onSubmit={(name) => void duplicate(name).then((saved) => {
         if (saved) setNameDialogOpen(false);
       })} verdict={profileNameVerdict} />}
+
+      {deleteTarget && <ProfileDeleteDialog busy={busy === "delete"} name={deleteTarget.name} onCancel={() => setDeleteTarget(null)} onConfirm={() => void confirmDelete()} open={profile?.path === deleteTarget.path} unsaved={profile?.path === deleteTarget.path && dirtyCount > 0} />}
 
       {message && (
         <p aria-live="polite" className="success-message" data-operation="file-settings">

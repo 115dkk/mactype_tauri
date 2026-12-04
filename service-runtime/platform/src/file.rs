@@ -237,10 +237,13 @@ pub fn move_to_recycle_bin(paths: &[&Path]) -> io::Result<()> {
     // double-NUL-terminated buffer above for the duration of the call; every
     // other pointer is null as permitted for an unowned, title-free delete.
     let code = unsafe { SHFileOperationW(&mut operation) };
-    if code != 0 || operation.fAnyOperationsAborted != 0 {
+    // The structure is packed on x86, so read the field by value; formatting
+    // it in place would take an unaligned reference.
+    let aborted = operation.fAnyOperationsAborted;
+    if code != 0 || aborted != 0 {
         return Err(io::Error::other(format!(
-            "SHFileOperationW failed or aborted with code 0x{:08X} (operations_aborted={})",
-            code as u32, operation.fAnyOperationsAborted
+            "SHFileOperationW failed or aborted with code 0x{:08X} (operations_aborted={aborted})",
+            code as u32
         )));
     }
     Ok(())

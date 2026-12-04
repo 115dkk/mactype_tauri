@@ -92,8 +92,7 @@ export function ProfileDeleteAction({ entry, model, className = "text-action dan
 export function FileDeleteDialog({ model }: PartProps) {
   const { deleteTarget, busy } = model.files;
   if (!deleteTarget) return null;
-  const open = model.document.profile?.path === deleteTarget.path;
-  return <ProfileDeleteDialog busy={busy === "delete"} name={deleteTarget.name} onCancel={model.files.cancelDelete} onConfirm={() => void model.files.confirmDelete()} open={open} unsaved={open && model.document.dirtyCount > 0} />;
+  return <ProfileDeleteDialog busy={busy === "delete"} name={deleteTarget.name} onCancel={model.files.cancelDelete} onConfirm={() => void model.files.confirmDelete()} />;
 }
 
 export function FileNameDialog({ model }: PartProps) {

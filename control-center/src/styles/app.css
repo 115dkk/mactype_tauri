@@ -474,8 +474,6 @@ html[data-skin="classic"] .profile-page[data-mode="guided"] .settings-workspace[
 .profile-name-dialog-message { color: var(--color-destructive); overflow-wrap: anywhere; }
 .profile-name-dialog-actions, .profile-delete-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .profile-delete-dialog h2 { overflow-wrap: anywhere; }
-.profile-delete-dialog > p { color: var(--color-muted); }
-.profile-delete-dialog-note { display: grid; gap: var(--space-1); padding: var(--space-3); border-inline-start: 3px solid var(--color-warning); background: var(--color-surface-subtle); }
 .service-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .system-injection-control { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); padding: var(--space-4); border-top: 1px solid var(--color-border); background: var(--color-surface-subtle); }
 .system-injection-state { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }

@@ -305,8 +305,6 @@ html[data-skin="console"] .console-workspace[data-preview-docked="true"] .previe
 html[data-skin="console"] .console-workspace[data-preview-docked="true"] .preview-panel { padding-inline-start: 0; border-inline-start: 1px solid var(--color-border); }
 
 html[data-skin="console"] .profile-name-dialog, html[data-skin="console"] .profile-delete-dialog { border-color: var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-surface-subtle); box-shadow: var(--shadow-window); }
-/* The dialog already sits on the subtle fill, so the note steps back to the surface. */
-html[data-skin="console"] .profile-delete-dialog-note { background: var(--color-surface); }
 html[data-skin="console"] .button[data-dirty="true"] { border-color: var(--color-primary); color: color-mix(in srgb, var(--color-primary) 85%, var(--color-foreground)); }
 html[data-skin="console"] .console-page:has(> .console-page-notice > *) { grid-template-rows: 40px auto minmax(0, 1fr) var(--statusbar-height); }
 html[data-skin="console"] .console-page-notice:empty { display: none; }

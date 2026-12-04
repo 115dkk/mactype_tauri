@@ -5,16 +5,13 @@ import { useI18n } from "../i18n/i18n";
 interface ProfileDeleteDialogProps {
   busy: boolean;
   name: string;
-  /* The profile is the document open in the editor, which the run profile
-     replaces once the file goes. */
-  open: boolean;
-  /* The open document carries edits that were never saved. */
-  unsaved: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-export function ProfileDeleteDialog({ busy, name, open, unsaved, onCancel, onConfirm }: ProfileDeleteDialogProps) {
+/* The question and its two answers, nothing else: the confirm button already
+   says where the file goes. */
+export function ProfileDeleteDialog({ busy, name, onCancel, onConfirm }: ProfileDeleteDialogProps) {
   const { t } = useI18n();
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -50,7 +47,6 @@ export function ProfileDeleteDialog({ busy, name, open, unsaved, onCancel, onCon
   return (
     <div className="confirmation-backdrop">
       <section
-        aria-describedby="profile-delete-dialog-description"
         aria-labelledby="profile-delete-dialog-title"
         aria-modal="true"
         className="profile-delete-dialog"
@@ -58,14 +54,6 @@ export function ProfileDeleteDialog({ busy, name, open, unsaved, onCancel, onCon
         role="alertdialog"
       >
         <h2 id="profile-delete-dialog-title">{t("files.deleteConfirmTitle", { name })}</h2>
-        <p id="profile-delete-dialog-description">{t("files.deleteConfirmDescription")}</p>
-        {/* Separate elements, not a joining space: CJK sentences end in a full-width stop and take no space after it. */}
-        {open && (
-          <div className="profile-delete-dialog-note">
-            <p>{t("files.deleteConfirmOpen")}</p>
-            {unsaved && <p>{t("files.deleteConfirmUnsaved")}</p>}
-          </div>
-        )}
         <div className="profile-delete-dialog-actions">
           <button className="button secondary" disabled={busy} onClick={onCancel} ref={cancelRef} type="button">{t("common.cancel")}</button>
           <button className="button danger" disabled={busy} onClick={onConfirm} type="button"><Trash2 aria-hidden="true" size={16} /> {busy ? t("files.deleting") : t("files.deleteConfirm")}</button>

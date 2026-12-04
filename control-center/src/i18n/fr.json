@@ -71,7 +71,7 @@
   "files.deleteRunProfile": "Le profil d’exécution ne peut pas être supprimé. Définissez d’abord un autre profil comme profil d’exécution.",
   "files.deleteRunProfileUnknown": "Impossible de lire le profil d’exécution. Les profils ne peuvent donc pas être supprimés pour le moment. Définissez à nouveau le profil d’exécution, puis réessayez.",
   "files.deleteConfirmTitle": "Supprimer le profil {name} ?",
-  "files.deleteConfirm": "Déplacer dans la Corbeille",
+  "files.deleteConfirm": "OK",
   "files.deleting": "Suppression",
   "files.deleted": "{name} a été déplacé dans la Corbeille.",
   "files.fileDetails": "Détails du fichier",

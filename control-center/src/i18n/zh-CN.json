@@ -71,7 +71,7 @@
   "files.deleteRunProfile": "无法删除运行配置文件。请先将其他配置文件设为运行配置文件。",
   "files.deleteRunProfileUnknown": "无法读取运行配置文件，因此暂时无法删除配置文件。请重新设置运行配置文件后重试。",
   "files.deleteConfirmTitle": "要删除 {name} 配置文件吗？",
-  "files.deleteConfirm": "移至回收站",
+  "files.deleteConfirm": "确定",
   "files.deleting": "正在删除",
   "files.deleted": "已将 {name} 移至回收站。",
   "files.fileDetails": "文件详情",

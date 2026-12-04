@@ -71,7 +71,7 @@
   "files.deleteRunProfile": "Das Ausführungsprofil kann nicht gelöscht werden. Legen Sie zuerst ein anderes Profil als Ausführungsprofil fest.",
   "files.deleteRunProfileUnknown": "Das Ausführungsprofil konnte nicht gelesen werden. Daher können derzeit keine Profile gelöscht werden. Legen Sie das Ausführungsprofil erneut fest und versuchen Sie es noch einmal.",
   "files.deleteConfirmTitle": "Profil {name} löschen?",
-  "files.deleteConfirm": "In den Papierkorb verschieben",
+  "files.deleteConfirm": "OK",
   "files.deleting": "Wird gelöscht",
   "files.deleted": "{name} wurde in den Papierkorb verschoben.",
   "files.fileDetails": "Dateidetails",

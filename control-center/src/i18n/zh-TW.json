@@ -71,7 +71,7 @@
   "files.deleteRunProfile": "無法刪除執行設定檔。請先將其他設定檔設為執行設定檔。",
   "files.deleteRunProfileUnknown": "無法讀取執行設定檔，因此暫時無法刪除設定檔。請重新設定執行設定檔後再試一次。",
   "files.deleteConfirmTitle": "要刪除 {name} 設定檔嗎？",
-  "files.deleteConfirm": "移至資源回收筒",
+  "files.deleteConfirm": "確定",
   "files.deleting": "正在刪除",
   "files.deleted": "已將 {name} 移至資源回收筒。",
   "files.fileDetails": "檔案詳細資料",

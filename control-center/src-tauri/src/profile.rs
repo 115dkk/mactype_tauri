@@ -9,6 +9,7 @@ use tauri::State;
 
 mod codec;
 mod commands;
+mod deletion;
 mod document;
 mod identity;
 mod legacy;
@@ -307,6 +308,14 @@ pub(crate) fn duplicate_profile(
     state: State<'_, ProfileState>,
 ) -> Result<ProfileSnapshot, String> {
     commands::duplicate_profile(name, state.inner())
+}
+
+#[tauri::command]
+pub(crate) fn delete_profile(
+    path: String,
+    state: State<'_, ProfileState>,
+) -> Result<Option<ProfileSnapshot>, String> {
+    commands::delete_profile(path, state.inner())
 }
 
 #[tauri::command]

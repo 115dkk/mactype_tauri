@@ -41,6 +41,17 @@ impl ProfileState {
         Ok(guard.as_ref().map(ProfileDocument::snapshot))
     }
 
+    pub(super) fn with_slot<T>(
+        &self,
+        operation: impl FnOnce(&mut Option<ProfileDocument>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut guard = self
+            .0
+            .lock()
+            .map_err(|_| "profile lock is poisoned".to_owned())?;
+        operation(&mut guard)
+    }
+
     pub(super) fn edit<T>(
         &self,
         operation: impl FnOnce(&mut ProfileDocument) -> Result<T, String>,

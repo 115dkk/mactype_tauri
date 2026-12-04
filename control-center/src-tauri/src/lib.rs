@@ -89,6 +89,7 @@ pub fn run() {
             profile::export_profile,
             profile::reveal_profile_file,
             profile::duplicate_profile,
+            profile::delete_profile,
             profile::save_profile,
             preview::render_profile_preview,
             preview::set_native_preview,

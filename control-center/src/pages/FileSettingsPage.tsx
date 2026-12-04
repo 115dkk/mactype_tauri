@@ -219,7 +219,7 @@ export function FileSettingsPage({ onEditInTuner }: FileSettingsPageProps) {
         if (saved) setNameDialogOpen(false);
       })} verdict={profileNameVerdict} />}
 
-      {deleteTarget && <ProfileDeleteDialog busy={busy === "delete"} name={deleteTarget.name} onCancel={() => setDeleteTarget(null)} onConfirm={() => void confirmDelete()} open={profile?.path === deleteTarget.path} unsaved={profile?.path === deleteTarget.path && dirtyCount > 0} />}
+      {deleteTarget && <ProfileDeleteDialog busy={busy === "delete"} name={deleteTarget.name} onCancel={() => setDeleteTarget(null)} onConfirm={() => void confirmDelete()} />}
 
       {message && (
         <p aria-live="polite" className="success-message" data-operation="file-settings">

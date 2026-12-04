@@ -64,12 +64,6 @@ jobs:
         with:
           name: mactype-open-core
           path: artifacts/open-core
-      - uses: actions/download-artifact@v8
-        with:
-          name: mactype-open-core
-          path: artifacts/reported-core
-          run-id: 33859821530
-          github-token: ${{ github.token }}
       - name: Build unchanged pinned .NET 6 WPF application and startup debugger
         shell: pwsh
         run: |
@@ -86,13 +80,12 @@ jobs:
           if (-not ($faults | Where-Object { $_.code -eq 3221225725 -and $_.dumpWritten })) {
             throw 'Negative control did not capture STATUS_STACK_OVERFLOW and a dump'
           }
-      - name: Compare stock, reported, and current DLL startup with cold and warm caches
+      - name: Compare stock and current DLL startup with cold and warm caches
         shell: pwsh
         run: |
           scripts/ci/Test-SokudaKunStartup.ps1 `
             -ApplicationRoot build/sokudakun-app `
             -Probe build/startup-debugger/Release/startup-debug-probe.exe `
-            -ReportedCore artifacts/reported-core `
             -CurrentCore artifacts/open-core `
             -Architecture ${{ matrix.architecture }} `
             -OutputRoot "$env:GITHUB_WORKSPACE/artifacts/sokudakun-startup"

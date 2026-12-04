@@ -3057,11 +3057,10 @@ test("settings files do not claim the already applied legacy profile is differen
   await expect(page.locator(".legacy-import-banner")).toHaveCount(0);
 });
 
-/* Deleting a personal profile. Card skins put the action on each personal
-   profile's card or row; Console's table rows are buttons themselves, so its
-   action sits in the selected panel and acts on the open document. Every
-   locator goes by role and accessible name, or by the data attributes all four
-   skins put on a profile choice, so a skin that lost the action fails here. */
+/* Deleting a personal profile. Every skin puts the action on each personal
+   profile's card or row, whichever profile is open. Every locator goes by role
+   and accessible name, or by the data attributes all four skins put on a
+   profile choice, so a skin that lost the action fails here. */
 const recentDeletedMessage = "Recent.ini을(를) 휴지통으로 옮겼습니다.";
 
 test.describe("settings files delete personal profiles", () => {
@@ -3074,12 +3073,9 @@ test.describe("settings files delete personal profiles", () => {
       await expect(profileChoice(page, "Recent")).toHaveCount(1);
 
       const deleteActions = page.getByRole("button", { name: / 삭제$/ });
-      if (skin === "console") {
-        // Default, a bundled profile, is open, so the selected panel offers no deletion yet.
-        await expect(deleteActions).toHaveCount(0);
-        await selectProfileChoice(page, "Recent");
-      }
-      // Only the personal profile offers deletion: the one delete action on the page is Recent's.
+      // Only the personal profile offers deletion, even while Default is the open
+      // document: the one delete action on the page is Recent's.
+      await expect(profileChoice(page, "Default")).toHaveAttribute("data-selected", "true");
       await expect(deleteActions).toHaveCount(1);
       await expect(deleteActions.first()).toHaveAccessibleName("Recent 삭제");
       const deleteRecent = page.getByRole("button", { name: "Recent 삭제", exact: true });

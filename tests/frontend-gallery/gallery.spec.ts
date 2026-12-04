@@ -3057,6 +3057,136 @@ test("settings files do not claim the already applied legacy profile is differen
   await expect(page.locator(".legacy-import-banner")).toHaveCount(0);
 });
 
+/* Deleting a personal profile. Card skins put the action on each personal
+   profile's card or row; Console's table rows are buttons themselves, so its
+   action sits in the selected panel and acts on the open document. Every
+   locator goes by role and accessible name, or by the data attributes all four
+   skins put on a profile choice, so a skin that lost the action fails here. */
+const recentDeletedMessage = "Recent.ini을(를) 휴지통으로 옮겼습니다.";
+const deleteOpenNote = "지금 편집 중인 프로필입니다. 삭제하면 실행 프로필을 대신 엽니다.";
+const deleteUnsavedNote = "저장하지 않은 변경 내용은 사라집니다.";
+
+test.describe("settings files delete personal profiles", () => {
+  test.describe.configure({ mode: "parallel" });
+  for (const skin of gallerySkins) {
+    test(`settings files move a personal profile to the Recycle Bin after a confirmation that starts on Cancel ${skin}`, async ({ page }) => {
+      await page.goto(`/?view=files&gallery=1&lang=ko&skin=${skin}`, { waitUntil: "networkidle" });
+      const choices = page.locator("[data-applied][data-selected]");
+      await expect(choices).toHaveCount(3);
+      await expect(profileChoice(page, "Recent")).toHaveCount(1);
+
+      const deleteActions = page.getByRole("button", { name: / 삭제$/ });
+      if (skin === "console") {
+        // Default, a bundled profile, is open, so the selected panel offers no deletion yet.
+        await expect(deleteActions).toHaveCount(0);
+        await selectProfileChoice(page, "Recent");
+      }
+      // Only the personal profile offers deletion: the one delete action on the page is Recent's.
+      await expect(deleteActions).toHaveCount(1);
+      await expect(deleteActions.first()).toHaveAccessibleName("Recent 삭제");
+      const deleteRecent = page.getByRole("button", { name: "Recent 삭제", exact: true });
+      await expect(deleteRecent).toBeEnabled();
+
+      await deleteRecent.click();
+      const dialog = page.getByRole("alertdialog", { name: "Recent 프로필 삭제", exact: true });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "취소", exact: true })).toBeFocused();
+      await expect(dialog).toContainText("파일을 휴지통으로 옮깁니다. 휴지통에서 되살릴 수 있습니다.");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(deleteRecent).toBeFocused();
+      await expect(choices).toHaveCount(3);
+
+      await deleteRecent.click();
+      await dialog.getByRole("button", { name: "휴지통으로 옮기기", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(choices).toHaveCount(2);
+      await expect(profileChoice(page, "Recent")).toHaveCount(0);
+      await expect(page.locator('[data-operation="file-settings"]')).toContainText(recentDeletedMessage);
+      await expect(profileChoice(page, "Default")).toHaveAttribute("data-selected", "true");
+      await expect(deleteActions).toHaveCount(0);
+      expect(await overflowingElements(page)).toEqual([]);
+    });
+
+    test(`settings files keep the run profile's delete action disabled and say why ${skin}`, async ({ page }) => {
+      await page.goto(`/?view=files&gallery=1&lang=ko&skin=${skin}`, { waitUntil: "networkidle" });
+      const deleteRecent = page.getByRole("button", { name: "Recent 삭제", exact: true });
+      const recent = await selectProfileChoice(page, "Recent");
+      await expect(recent).toHaveAttribute("data-applied", "false");
+      await expect(deleteRecent).toBeEnabled();
+      await expect(deleteRecent).not.toHaveAttribute("title");
+
+      await page.getByRole("button", { name: "실행 프로필로 지정", exact: true }).click();
+      await expect(recent).toHaveAttribute("data-applied", "true");
+      await expect(recent).toContainText("실행 프로필");
+      await expect(deleteRecent).toBeDisabled();
+      await expect(deleteRecent).toHaveAttribute("title", "실행 프로필은 삭제할 수 없습니다. 다른 프로필을 먼저 실행 프로필로 지정하세요.");
+    });
+
+    test(`settings files open the run profile in place of a deleted open profile ${skin}`, async ({ page }) => {
+      await page.goto(`/?view=files&gallery=1&lang=ko&skin=${skin}`, { waitUntil: "networkidle" });
+      const choices = page.locator("[data-applied][data-selected]");
+      const deleteRecent = page.getByRole("button", { name: "Recent 삭제", exact: true });
+      const dialog = page.getByRole("alertdialog", { name: "Recent 프로필 삭제", exact: true });
+      const note = dialog.locator(".profile-delete-dialog-note p");
+      if (skin !== "console") {
+        // While another profile is open the dialog carries no note.
+        await deleteRecent.click();
+        await expect(dialog).toBeVisible();
+        await expect(note).toHaveCount(0);
+        await dialog.getByRole("button", { name: "취소", exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+
+      await selectProfileChoice(page, "Recent");
+      await deleteRecent.click();
+      await expect(note).toHaveText([deleteOpenNote]);
+      await dialog.getByRole("button", { name: "휴지통으로 옮기기", exact: true }).click();
+
+      await expect(dialog).toHaveCount(0);
+      await expect(choices).toHaveCount(2);
+      await expect(profileChoice(page, "Default")).toHaveAttribute("data-selected", "true");
+      await expect(page.locator('[data-operation="file-settings"]')).toContainText(recentDeletedMessage);
+    });
+  }
+
+  for (const skin of ["classic", "console"] as const) {
+    test(`settings files warn that deleting the open profile drops its unsaved edits ${skin}`, async ({ page }) => {
+      await page.goto(`/?view=files&gallery=1&lang=ko&skin=${skin}`, { waitUntil: "networkidle" });
+      await selectProfileChoice(page, "Recent");
+
+      await page.locator('[data-nav="guided"]').click();
+      await page.locator("main").getByRole("button", { name: "LCD 배열과 색조" }).click();
+      const slider = page.locator('.setting-row input[type="range"]').first();
+      await slider.focus();
+      await slider.press("ArrowRight");
+      await page.locator('[data-nav="files"]').click();
+      await expect(profileChoice(page, "Recent")).toHaveAttribute("data-selected", "true");
+
+      await page.getByRole("button", { name: "Recent 삭제", exact: true }).click();
+      const note = page.getByRole("alertdialog", { name: "Recent 프로필 삭제", exact: true }).locator(".profile-delete-dialog-note p");
+      await expect(note).toHaveText([deleteOpenNote, deleteUnsavedNote]);
+    });
+  }
+
+  for (const skin of ["classic", "fluent"] as const) {
+    test(`settings files keep a profile whose deletion failed and report it on the page ${skin}`, async ({ page }) => {
+      await page.goto(`/?view=files&gallery=1&lang=ko&profile-delete-fail=1&skin=${skin}`, { waitUntil: "networkidle" });
+      const choices = page.locator("[data-applied][data-selected]");
+      await selectProfileChoice(page, "Recent");
+
+      await page.getByRole("button", { name: "Recent 삭제", exact: true }).click();
+      const dialog = page.getByRole("alertdialog", { name: "Recent 프로필 삭제", exact: true });
+      await dialog.getByRole("button", { name: "휴지통으로 옮기기", exact: true }).click();
+
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator(".inline-error")).toContainText("Gallery recycle failed.");
+      await expect(choices).toHaveCount(3);
+      await expect(profileChoice(page, "Recent")).toHaveAttribute("data-selected", "true");
+    });
+  }
+});
+
 test("settings files present profile cards with thumbnails, apply ownership, and a tuner hand-off", async ({ page }, testInfo) => {
   await page.goto("/?view=files&gallery=1&lang=ko", { waitUntil: "networkidle" });
 

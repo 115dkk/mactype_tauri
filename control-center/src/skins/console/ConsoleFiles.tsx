@@ -1,6 +1,6 @@
 import { FileInput, FileOutput, FolderOpen, Save, SaveAll, Search, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
-import { CurrentFileSummary, FileNameDialog, DesignateAction, FileMessages, RunProfileBadge } from "../../features/files/FileParts";
+import { CurrentFileSummary, FileDeleteDialog, FileNameDialog, DesignateAction, FileMessages, ProfileDeleteAction, RunProfileBadge } from "../../features/files/FileParts";
 import { useFileSettingsModel } from "../../features/files/useFileSettingsModel";
 import { SpecimenBoard } from "../../features/preview/SpecimenBoard";
 import { substitutedPreviewFont } from "../../features/preview/previewFonts";
@@ -24,6 +24,9 @@ export function ConsoleFiles() {
   const [filter, setFilter] = useState("");
   const needle = filter.trim().toLocaleLowerCase();
   const visible = profiles.filter((entry) => !needle || entry.name.toLocaleLowerCase().includes(needle) || entry.displayPath.toLocaleLowerCase().includes(needle));
+  /* Table rows are buttons themselves, so the per-profile actions act on the
+     open document from the selected panel's footer. */
+  const openEntry = profiles.find((entry) => entry.path === profile?.path);
   const fontFace = substitutedPreviewFont(scriptUiFont(locale) ?? "Segoe UI", profile?.values.font_substitutes === 0 ? [] : profile?.advanced.fontSubstitutes ?? []);
 
   return (
@@ -74,6 +77,7 @@ export function ConsoleFiles() {
         footer={<>
           <button className="button secondary" disabled={!profile || busy !== null} onClick={() => profile && void model.profiles.editInTuner(profile.path)} type="button"><SlidersHorizontal aria-hidden="true" size={14} /> {t("files.editInTuner")}</button>
           <button className="button ghost" disabled={!profile || busy !== null} onClick={() => void model.files.revealCurrentProfile()} type="button"><FolderOpen aria-hidden="true" size={14} /> {t("files.reveal")}</button>
+          <ProfileDeleteAction className="button danger" entry={openEntry} model={model} variant="console" />
           <span className="console-spacer" />
           <button className="button secondary" disabled={!model.document.canSave} onClick={() => void model.document.save()} type="button"><Save aria-hidden="true" size={14} /> {busy === "save" ? t("profiles.saving") : t("profiles.save")}</button>
           <DesignateAction model={model} variant="console" />
@@ -95,6 +99,7 @@ export function ConsoleFiles() {
         </div>
       </ConsolePanel>
       <FileNameDialog model={model} />
+      <FileDeleteDialog model={model} />
     </ConsoleFrame>
   );
 }

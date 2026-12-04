@@ -127,6 +127,7 @@ export const tauriRuntimeAdapter: ControlCenterRuntimeAdapter = {
   listProfiles: () => invoke<ProfileEntry[]>("list_profiles"),
   openProfile: (path: string) => invoke<ProfileSnapshot>("open_profile", { path }),
   duplicateProfile: (name: string) => invoke<ProfileSnapshot>("duplicate_profile", { name }),
+  deleteProfile: (path: string) => invoke<ProfileSnapshot | null>("delete_profile", { path }),
   updateProfileSetting: (settingId: string, value: number) => invoke<ProfileSnapshot>("update_profile_setting", { settingId, value }),
   updateProfileIndividuals: (entries: ReadonlyArray<IndividualSetting>) => invoke<ProfileSnapshot>("update_profile_individuals", { entries }),
   updateProfileList: (kind: string, entries: ReadonlyArray<string>) => invoke<ProfileSnapshot>("update_profile_list", { kind, entries }),

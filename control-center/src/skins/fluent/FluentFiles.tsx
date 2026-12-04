@@ -1,7 +1,7 @@
 import { Copy, Download, FileInput, FileText, FolderOpen, Save } from "lucide-react";
 import type { ShellProps } from "../../app/shell";
 import { runtime } from "../../app/runtimeAdapter";
-import { CurrentFileSummary, FileNameDialog, DesignateAction, FileMessages, RunProfileBadge } from "../../features/files/FileParts";
+import { CurrentFileSummary, FileDeleteDialog, FileNameDialog, DesignateAction, FileMessages, ProfileDeleteAction, RunProfileBadge } from "../../features/files/FileParts";
 import { THUMBNAIL_SAMPLE_TEXT, useFileSettingsModel } from "../../features/files/useFileSettingsModel";
 import { useI18n } from "../../i18n/i18n";
 import { FluentCard, FluentCards, FluentPage, FluentSection } from "./FluentParts";
@@ -46,7 +46,7 @@ export function FluentFiles({ shell }: { shell: ShellProps }) {
                   <span className="fluent-pcard-name"><strong>{entry.name}</strong><RunProfileBadge className="fluent-badge" entry={entry} model={model} /></span>
                   <code title={entry.path}>{entry.displayPath}</code>
                 </button>
-                <div className="fluent-pcard-foot"><button className="text-action fluent-link" disabled={busy !== null} onClick={() => void model.profiles.editInTuner(entry.path)} type="button">{t("files.editInTuner")}</button></div>
+                <div className="fluent-pcard-foot"><ProfileDeleteAction entry={entry} model={model} variant="fluent" /><button className="text-action fluent-link" disabled={busy !== null} onClick={() => void model.profiles.editInTuner(entry.path)} type="button">{t("files.editInTuner")}</button></div>
               </li>
             );
           })}
@@ -81,6 +81,7 @@ export function FluentFiles({ shell }: { shell: ShellProps }) {
       </FluentSection>
 
       <FileNameDialog model={model} />
+      <FileDeleteDialog model={model} />
       <FileMessages model={model} variant="fluent" />
     </FluentPage>
   );

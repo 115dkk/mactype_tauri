@@ -1,6 +1,7 @@
+import { ProfileDeleteDialog } from "../../components/ProfileDeleteDialog";
 import { ProfileNameDialog } from "../../components/ProfileNameDialog";
 import { useI18n } from "../../i18n/i18n";
-import { AlertTriangle, BadgeCheck, Check, Play } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Check, Play, Trash2 } from "lucide-react";
 import type { ProfileEntry } from "../../app/model";
 import type { FileSettingsModel } from "./useFileSettingsModel";
 
@@ -69,6 +70,30 @@ export function FileMessages({ model, className = "success-message", variant = "
     </Tag>}
     {error && <Tag className="inline-error"><AlertTriangle aria-hidden="true" size={variant === "console" ? 14 : 15} /> {error}</Tag>}
   </>;
+}
+
+/* Each skin places this beside its own "Edit in Tuner"; the rules stay here.
+   Classic and Console pair their text actions with icons, Fluent and
+   Cupertino do not, so the icon follows the skin's sibling action. */
+export function ProfileDeleteAction({ entry, model, className = "text-action danger", variant = "classic" }: ActionProps & { entry: ProfileEntry | null | undefined }) {
+  const { t } = useI18n();
+  if (!entry) return null;
+  const deletion = model.profiles.deletion(entry);
+  if (deletion === "unavailable") return null;
+  const runProfile = deletion === "run-profile";
+  const icon = variant === "classic" || variant === "console" ? 14 : null;
+  return (
+    <button aria-label={t("files.deleteNamed", { name: entry.name })} className={className} disabled={model.files.busy !== null || runProfile} onClick={() => model.files.requestDelete(entry)} title={runProfile ? t("files.deleteRunProfile") : undefined} type="button">
+      {icon !== null && <><Trash2 aria-hidden="true" size={icon} /> </>}{t("files.delete")}
+    </button>
+  );
+}
+
+export function FileDeleteDialog({ model }: PartProps) {
+  const { deleteTarget, busy } = model.files;
+  if (!deleteTarget) return null;
+  const open = model.document.profile?.path === deleteTarget.path;
+  return <ProfileDeleteDialog busy={busy === "delete"} name={deleteTarget.name} onCancel={model.files.cancelDelete} onConfirm={() => void model.files.confirmDelete()} open={open} unsaved={open && model.document.dirtyCount > 0} />;
 }
 
 export function FileNameDialog({ model }: PartProps) {

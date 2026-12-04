@@ -207,6 +207,11 @@ html[data-skin="cupertino"] .cupertino-thumb { display: block; width: 84px; heig
 html[data-skin="cupertino"][data-theme="dark"] .cupertino-thumb { outline-color: rgba(255, 255, 255, 0.1); }
 html[data-skin="cupertino"] .cupertino-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left center; }
 html[data-skin="cupertino"] .cupertino-thumb > span { display: block; padding: 6px 8px; color: var(--color-muted); font-size: 9px; white-space: nowrap; }
+/* Delete leads the trailing cluster with extra room before the edit button. */
+html[data-skin="cupertino"] .cupertino-profile-row .cupertino-row-value > .button.danger { margin-inline-end: 8px; }
+/* The path ellipsizes like the other skins' cards (its title carries it whole)
+   instead of running under the buttons when long labels narrow the column. */
+html[data-skin="cupertino"] .cupertino-profile-row .cupertino-row-desc code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Tuner: three rounded groups side by side. */
 html[data-skin="cupertino"] .cupertino-three { display: grid; flex: 1 1 auto; grid-template-columns: var(--settings-index-width) minmax(0, 1fr); min-height: 0; gap: 14px; }
@@ -277,12 +282,15 @@ html[data-skin="cupertino"] .event-row { border-bottom-color: var(--cupertino-se
   html[data-skin="cupertino"] .cupertino-page, html[data-skin="cupertino"] .cupertino-page[data-wide="true"], html[data-skin="cupertino"] .cupertino-page[data-fill="true"] { height: auto; min-height: 0; padding: 8px 16px 24px; overflow: visible; }
   html[data-skin="cupertino"] .cupertino-hd { flex-direction: column; align-items: stretch; }
   html[data-skin="cupertino"] .cupertino-row, html[data-skin="cupertino"] .cupertino-row[data-leading="true"] { grid-template-columns: minmax(0, 1fr); }
-  html[data-skin="cupertino"] .cupertino-profile-row { grid-template-columns: auto auto minmax(0, 1fr); }
+  /* The trailing buttons take their own line under the name, as every other
+     row's value does here, so the file path keeps the row's width. */
+  html[data-skin="cupertino"] .cupertino-row.cupertino-profile-row[data-leading="true"] { grid-template-columns: auto auto minmax(0, 1fr); }
+  html[data-skin="cupertino"] .cupertino-profile-row > .cupertino-row-value { grid-column: 2 / -1; }
   html[data-skin="cupertino"] .cupertino-row-value { justify-content: flex-start; }
   html[data-skin="cupertino"] .cupertino-toolbar { flex-wrap: wrap; }
   html[data-skin="cupertino"] .cupertino-three { display: block; }
   html[data-skin="cupertino"] .cupertino-workspace { display: block; }
 }
 
-html[data-skin="cupertino"] .profile-name-dialog { border-color: var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-surface); box-shadow: var(--shadow-window); }
+html[data-skin="cupertino"] .profile-name-dialog, html[data-skin="cupertino"] .profile-delete-dialog { border-color: var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-surface); box-shadow: var(--shadow-window); }
 html[data-skin="cupertino"] .button[data-dirty="true"] { border-color: var(--color-primary); color: color-mix(in srgb, var(--color-primary) 85%, var(--color-foreground)); }

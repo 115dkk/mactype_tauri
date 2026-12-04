@@ -1,7 +1,7 @@
 import { FileInput, FolderOpen } from "lucide-react";
 import type { ShellProps } from "../../app/shell";
 import { runtime } from "../../app/runtimeAdapter";
-import { CurrentFileSummary, FileNameDialog, DesignateAction, FileMessages, RunProfileBadge } from "../../features/files/FileParts";
+import { CurrentFileSummary, FileDeleteDialog, FileNameDialog, DesignateAction, FileMessages, ProfileDeleteAction, RunProfileBadge } from "../../features/files/FileParts";
 import { THUMBNAIL_SAMPLE_TEXT, useFileSettingsModel } from "../../features/files/useFileSettingsModel";
 import { useI18n } from "../../i18n/i18n";
 import { CupertinoGroup, CupertinoPage, CupertinoRow, CupertinoSection, CupertinoToolbar } from "./CupertinoParts";
@@ -50,7 +50,7 @@ export function CupertinoFiles({ shell }: { shell: ShellProps }) {
                 <div className="cupertino-row-title">{entry.name}<RunProfileBadge className="cupertino-badge" entry={entry} model={model} /></div>
                 <div className="cupertino-row-desc"><code title={entry.path}>{entry.displayPath}</code></div>
               </div>
-              <div className="cupertino-row-value"><button className="button secondary" disabled={busy !== null} onClick={() => void model.profiles.editInTuner(entry.path)} type="button">{t("files.editInTuner")}</button></div>
+              <div className="cupertino-row-value"><ProfileDeleteAction className="button danger" entry={entry} model={model} variant="cupertino" /><button className="button secondary" disabled={busy !== null} onClick={() => void model.profiles.editInTuner(entry.path)} type="button">{t("files.editInTuner")}</button></div>
             </div>
           );
         })}
@@ -74,6 +74,7 @@ export function CupertinoFiles({ shell }: { shell: ShellProps }) {
       </CupertinoToolbar>
 
       <FileNameDialog model={model} />
+      <FileDeleteDialog model={model} />
       <FileMessages model={model} variant="cupertino" />
     </CupertinoPage>
   );

@@ -7,6 +7,8 @@ const CODED_ERROR_MESSAGES = [
   ["control-center-installation-untrusted:", "execution.servicePackageUntrustedDescription"],
   ["control-center-default-profile-missing:", "execution.defaultProfileMissing"],
   ["control-center-default-profile-invalid:", "execution.defaultProfileInvalid"],
+  ["control-center-run-profile-protected:", "files.deleteRunProfile"],
+  ["control-center-run-profile-unknown:", "files.deleteRunProfileUnknown"],
 ] as const satisfies ReadonlyArray<readonly [string, MessageKey]>;
 
 export function operationErrorMessage(

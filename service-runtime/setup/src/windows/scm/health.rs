@@ -1,10 +1,22 @@
+use std::io;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use mactype_service_contract::{HealthReport, HealthState, effective_health_pipe_name};
 use mactype_service_platform::NamedPipeClient;
+use windows_sys::Win32::Foundation::ERROR_PIPE_NOT_CONNECTED;
 
 use crate::SetupError;
+
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+/// The service disconnects every client as soon as its report is written, so a
+/// client that was scheduled late can lose the pipe before it has asked who
+/// serves it. That says nothing about the service: no identity was accepted,
+/// and the next poll opens a new connection.
+fn server_already_disconnected(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(ERROR_PIPE_NOT_CONNECTED as i32)
+}
 
 fn health_server_matches_expected(expected_service_pid: u32, server_pid: u32) -> bool {
     expected_service_pid != 0 && server_pid != 0 && expected_service_pid == server_pid
@@ -31,7 +43,15 @@ pub(super) fn wait_for_ready_health(
         // The pipe is absent until the service publishes it; every open
         // failure is a reason to keep polling rather than an error.
         if let Ok(client) = NamedPipeClient::open_read(pipe_name) {
-            let server_pid = client.server_process_id().map_err(SetupError::Io)?;
+            let server_pid = match client.server_process_id() {
+                Ok(server_pid) => server_pid,
+                Err(error) if server_already_disconnected(&error) => {
+                    drop(client);
+                    thread::sleep(POLL_INTERVAL);
+                    continue;
+                }
+                Err(error) => return Err(SetupError::Io(error)),
+            };
             if !health_server_matches_expected(expected_service_pid, server_pid) {
                 return Err(SetupError::Runtime(format!(
                     "health pipe server PID {server_pid} does not match SCM service PID {expected_service_pid}"
@@ -60,7 +80,7 @@ pub(super) fn wait_for_ready_health(
                 }
             }
         }
-        thread::sleep(Duration::from_millis(100));
+        thread::sleep(POLL_INTERVAL);
     }
     Err(SetupError::Runtime(
         "service did not publish Ready health before timeout".to_owned(),
@@ -69,9 +89,35 @@ pub(super) fn wait_for_ready_health(
 
 #[cfg(test)]
 mod tests {
-    use mactype_service_contract::HealthReport;
+    use std::io;
 
-    use super::{health_report_matches_expected_profile, health_server_matches_expected};
+    use mactype_service_contract::HealthReport;
+    use mactype_service_platform::{
+        ConnectOutcome, NamedPipeClient, NamedPipeServer, SecurityDescriptor,
+    };
+    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
+
+    use super::{
+        health_report_matches_expected_profile, health_server_matches_expected,
+        server_already_disconnected,
+    };
+
+    #[test]
+    fn a_pipe_the_service_already_dropped_is_polled_again() {
+        let name = format!(r"\\.\pipe\mactype-setup-health-drop-{}", std::process::id());
+        let descriptor = SecurityDescriptor::from_sddl("D:P(A;;GA;;;WD)").unwrap();
+        let server = NamedPipeServer::create(&name, &descriptor, 1024).unwrap();
+        let client = NamedPipeClient::open_read(&name).unwrap();
+        assert_eq!(server.connect().unwrap(), ConnectOutcome::Connected);
+        server.write_message(b"report").unwrap();
+        server.disconnect();
+
+        let error = client.server_process_id().unwrap_err();
+        assert!(server_already_disconnected(&error), "{error:?}");
+        assert!(!server_already_disconnected(&io::Error::from_raw_os_error(
+            ERROR_ACCESS_DENIED as i32
+        )));
+    }
 
     #[test]
     fn ready_health_is_accepted_only_from_the_verified_service_process() {

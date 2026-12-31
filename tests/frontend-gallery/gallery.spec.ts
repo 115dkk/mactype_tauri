@@ -299,7 +299,7 @@ const galleryRoot = path.resolve(__dirname, "../../artifacts/frontend-gallery");
    reads that size rather than restating it. */
 const defaultWindow = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, "../../control-center/src-tauri/tauri.conf.json"), "utf8"),
-).app.windows[0] as { width: number; height: number };
+).app.windows[0] as { width: number; height: number; minWidth: number; minHeight: number };
 
 async function overflowingElements(page: import("@playwright/test").Page) {
   return page.evaluate(() => {
@@ -354,6 +354,7 @@ const executionStateGallery = [
   { id: "legacy-migration-running", query: "system-service=migration-available&legacy=migration-available&legacy-state=running", expected: "Legacy MacTray was detected." },
   { id: "legacy-migration-stopped", query: "system-service=migration-available&legacy=migration-available&legacy-state=stopped", expected: "Legacy MacTray was detected." },
   { id: "legacy-transition", query: "system-service=migration-available&legacy=migration-available&legacy-state=start-pending", expected: "A legacy MacTray service must be resolved first" },
+  { id: "legacy-restart-pending", query: "system-service=ready&service-runtime=stopped&legacy=migration-available&legacy-restart-pending=1", expected: "Restart Windows to finish switching" },
   { id: "legacy-foreign", query: "system-service=migration-available&legacy=foreign", expected: "A foreign legacy MacTray service was detected" },
   { id: "legacy-uncertain", query: "system-service=migration-available&legacy=inaccessible", expected: "Legacy MacTray service status could not be verified" },
   { id: "mactray-current-session", query: "system-service=migration-available&legacy-tray=trusted-current", expected: "Existing MacTray is running" },
@@ -541,8 +542,22 @@ test("copy review gallery captures the Korean migration explanation", async ({ p
   const dialog = page.getByRole("dialog", { name: "레거시 MacTray를 마이그레이션할까요?" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Control Center");
+  await expect(dialog).toContainText("Windows를 다시 시작할 때까지 레거시 서비스를 그대로 실행하고, 다시 시작한 뒤부터 새 서비스를 사용합니다.");
+  await expect(dialog).toContainText("지금 전환하면 열려 있는 프로그램에서 기존 MacType을 바로 제거합니다. 이때 파일 탐색기 같은 프로그램이 예기치 않게 종료될 수 있습니다.");
+  await expect(dialog.getByRole("button")).toHaveText(["취소", "지금 전환", "다시 시작할 때 전환"]);
   await page.screenshot({
     path: path.join(galleryRoot, `${testInfo.project.name}-copy-review-migration-ko.png`),
+    fullPage: true,
+  });
+});
+
+test("copy review gallery captures the Korean pending restart", async ({ page }, testInfo) => {
+  await page.goto("/?view=execution&gallery=1&lang=ko&system-service=ready&service-runtime=stopped&legacy=migration-available&legacy-restart-pending=1", { waitUntil: "networkidle" });
+  const notice = page.locator('[data-service-summary] [data-kind="restart-pending"]');
+  await expect(notice).toContainText("Windows를 다시 시작하면 전환이 끝납니다");
+  await expect(notice).toContainText("'종료'가 아닌 '다시 시작'을 선택하세요.");
+  await page.screenshot({
+    path: path.join(galleryRoot, `${testInfo.project.name}-copy-review-restart-pending-ko.png`),
     fullPage: true,
   });
 });
@@ -1761,7 +1776,7 @@ test("a verified legacy service funnels activation through Migrate until it is r
   await expect(legacy.getByRole("button", { name: "Migrate" })).toBeEnabled();
 
   await legacy.getByRole("button", { name: "Migrate" }).click();
-  await page.getByRole("dialog", { name: "Migrate legacy MacTray?" }).getByRole("button", { name: "Continue migration" }).click();
+  await page.getByRole("dialog", { name: "Migrate legacy MacTray?" }).getByRole("button", { name: "Switch now" }).click();
   await expect(page.getByText("Migration to the new service completed.", { exact: true })).toBeVisible();
 
   await expect(legacy).toContainText("Stopped");
@@ -1773,23 +1788,155 @@ test("a verified legacy service funnels activation through Migrate until it is r
   await expect(page.locator('[data-service-backend="legacy-mactray"]')).toHaveCount(0);
 });
 
-test("internal migration failures show only the localized diagnostics instruction", async ({ page }) => {
-  for (const locale of [
-    { lang: "en", title: "Migrate legacy MacTray?", continue: "Continue migration", message: "Migration failed. Check the diagnostics log for details." },
-    { lang: "ko", title: "레거시 MacTray를 마이그레이션할까요?", continue: "마이그레이션 계속", message: "마이그레이션에 실패했습니다. 자세한 내용은 진단 로그를 확인하세요." },
-  ]) {
-    await page.goto(`/?view=execution&gallery=1&lang=${locale.lang}&system-service=migration-available&legacy=migration-available&service-fail=migrate-from-legacy`, { waitUntil: "networkidle" });
-    await openServiceDetails(page);
-    const legacy = page.locator('[data-service-backend="legacy-mactray"]');
-    await legacy.getByRole("button", { name: locale.lang === "ko" ? "마이그레이션" : "Migrate" }).click();
-    await page.getByRole("dialog", { name: locale.title }).getByRole("button", { name: locale.continue }).click();
-    await expect(page.getByText(locale.message, { exact: true })).toBeVisible();
-    await expect(page.getByText(/control-center-internal-operation-failed|broker exit code|strict Ready/)).toHaveCount(0);
+for (const action of ["migrate-from-legacy", "migrate-from-legacy-on-restart"] as const) {
+  test(`internal ${action} failures show only the localized diagnostics instruction`, async ({ page }) => {
+    for (const locale of [
+      { lang: "en", title: "Migrate legacy MacTray?", migrate: "Migrate", now: "Switch now", restart: "Switch at next restart", message: "Migration failed. Check the diagnostics log for details." },
+      { lang: "ko", title: "레거시 MacTray를 마이그레이션할까요?", migrate: "마이그레이션", now: "지금 전환", restart: "다시 시작할 때 전환", message: "마이그레이션에 실패했습니다. 자세한 내용은 진단 로그를 확인하세요." },
+    ]) {
+      await page.goto(`/?view=execution&gallery=1&lang=${locale.lang}&system-service=migration-available&legacy=migration-available&service-fail=${action}`, { waitUntil: "networkidle" });
+      await openServiceDetails(page);
+      const legacy = page.locator('[data-service-backend="legacy-mactray"]');
+      await legacy.getByRole("button", { name: locale.migrate }).click();
+      await page.getByRole("dialog", { name: locale.title }).getByRole("button", { name: action === "migrate-from-legacy" ? locale.now : locale.restart }).click();
+      await expect(page.getByText(locale.message, { exact: true })).toBeVisible();
+      await expect(page.locator('[data-kind="restart-pending"]')).toHaveCount(0);
+      await expect(page.getByText(/control-center-internal-operation-failed|broker exit code|strict Ready/)).toHaveCount(0);
+    }
+  });
+}
+
+const switchNowConsequence = "Switching now removes the old MacType from programs that are already open. File Explorer or another program may close unexpectedly.";
+
+test("a running legacy service switches at the next restart by default", async ({ page }) => {
+  await page.goto("/?view=execution&gallery=1&lang=en&system-service=migration-available&legacy=migration-available", { waitUntil: "networkidle" });
+  const summary = page.locator("[data-service-summary]");
+  const migrationTrigger = summary.getByRole("button", { name: "Migrate" });
+  await migrationTrigger.click();
+
+  const dialog = page.getByRole("dialog", { name: "Migrate legacy MacTray?" });
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  const switchNow = dialog.getByRole("button", { name: "Switch now" });
+  const switchOnRestart = dialog.getByRole("button", { name: "Switch at next restart" });
+  await expect(dialog.getByRole("button")).toHaveText(["Cancel", "Switch now", "Switch at next restart"]);
+  await expect(switchOnRestart).toHaveClass("button primary");
+  await expect(switchNow).toHaveClass("button secondary");
+  await expect(switchNow).toHaveAccessibleDescription(switchNowConsequence);
+  await expect(dialog.getByText(switchNowConsequence)).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("listitem")).toHaveCount(4);
+  await expect(dialog).toContainText("Keeps the legacy service running until Windows restarts, then uses the new service from that restart on.");
+  await expect(dialog).not.toContainText("Stops the legacy service");
+
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(switchOnRestart).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(switchNow).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(migrationTrigger).toBeFocused();
+
+  await migrationTrigger.click();
+  await switchOnRestart.click();
+  await expect(page.getByText("The new service is installed. Restart Windows to finish switching.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Migration to the new service completed.", { exact: true })).toHaveCount(0);
+  await expect(summary.locator("[data-prominent-exception]")).toHaveAttribute("data-kind", "restart-pending");
+  await expect(migrationTrigger).toHaveCount(0);
+  await expect(summary.getByRole("button", { name: "Switch now" })).toBeFocused();
+});
+
+test("a pending restart offers only the immediate switch", async ({ page }) => {
+  await page.goto("/?view=execution&gallery=1&lang=en&system-service=ready&service-runtime=stopped&legacy=migration-available&legacy-restart-pending=1", { waitUntil: "networkidle" });
+  await openServiceDetails(page);
+  const pendingDescription = "The legacy MacTray service keeps working until then. Choose Restart, not Shut down: with fast startup on, shutting down does not complete the switch.";
+  const summary = page.locator("[data-service-summary]");
+  await expect(summary).toContainText("Restart Windows to finish switching");
+  await expect(summary).toContainText(pendingDescription);
+  await expect(summary.getByRole("button")).toHaveText(["Switch now"]);
+  const switchTrigger = summary.getByRole("button", { name: "Switch now" });
+  await expect(switchTrigger).toHaveClass("button secondary");
+
+  const openService = page.locator('[data-service-backend="open-source"]');
+  await expect(openService).toContainText("Restart Windows to finish switching");
+  await expect(openService).toContainText(pendingDescription);
+  await expect(openService).not.toContainText("must be resolved first");
+  await expect(openService.locator(".system-injection-action")).toBeDisabled();
+  await expect(openService.locator(".service-actions").getByRole("button", { name: "Start service" })).toBeDisabled();
+  const legacy = page.locator('[data-service-backend="legacy-mactray"]');
+  await expect(legacy).toContainText("Running");
+  await expect(page.getByRole("button", { name: "Migrate", exact: true })).toHaveCount(0);
+
+  const detailTrigger = legacy.getByRole("button", { name: "Switch now" });
+  await detailTrigger.click();
+  const dialog = page.getByRole("dialog", { name: "Migrate legacy MacTray?" });
+  await expect(dialog.getByRole("button")).toHaveText(["Cancel", "Switch now"]);
+  await expect(dialog).toContainText(switchNowConsequence);
+  await expect(dialog).toContainText("Stops the legacy service");
+  await expect(dialog).not.toContainText("Keeps the legacy service running");
+  await page.keyboard.press("Escape");
+  await expect(detailTrigger).toBeFocused();
+
+  await switchTrigger.click();
+  await dialog.getByRole("button", { name: "Switch now" }).click();
+  await expect(page.getByText("Migration to the new service completed.", { exact: true })).toBeVisible();
+  await expect(page.locator('[data-kind="restart-pending"]')).toHaveCount(0);
+  await expect(legacy).toContainText("Stopped");
+});
+
+test("designating a run profile while a restart is pending does not offer to start the new service", async ({ page }) => {
+  await page.goto("/?view=files&gallery=1&lang=en&system-service=ready&service-runtime=stopped&legacy=migration-available&legacy-restart-pending=1", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Set as run profile", exact: true }).click();
+  await expect(page.getByText(/is now the run profile\. The service will use it when it starts\./)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start the service now" })).toHaveCount(0);
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`legacy switch dialog and pending restart are captured in ${theme}`, async ({ page }, testInfo) => {
+    for (const lang of ["en", "ko"]) {
+      await page.goto(`/?view=execution&gallery=1&lang=${lang}&theme=${theme}&system-service=migration-available&legacy=migration-available`, { waitUntil: "networkidle" });
+      await page.locator("[data-service-summary]").getByRole("button").click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.screenshot({ path: path.join(galleryRoot, `${testInfo.project.name}-legacy-switch-dialog-${theme}-${lang}.png`) });
+      await page.getByRole("dialog").getByRole("button").last().click();
+      await expect(page.locator('[data-kind="restart-pending"]')).toBeVisible();
+      await page.locator('details[data-kind="system"] > summary').click();
+      expect(await overflowingElements(page)).toEqual([]);
+      await page.screenshot({ path: path.join(galleryRoot, `${testInfo.project.name}-legacy-restart-pending-${theme}-${lang}.png`), fullPage: true });
+    }
+  });
+}
+
+test("legacy switch choices fit the dialog in every locale", async ({ page }) => {
+  for (const locale of galleryLocales) {
+    await page.goto(`/?view=execution&gallery=1&lang=${locale.id}&system-service=migration-available&legacy=migration-available`, { waitUntil: "networkidle" });
+    await page.locator("[data-service-summary]").getByRole("button").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button")).toHaveCount(3);
+    expect(await dialog.evaluate((element) => element.scrollWidth > element.clientWidth), locale.id).toBe(false);
+    expect(await overflowingElements(page), locale.id).toEqual([]);
   }
 });
 
-test("legacy migration explains concrete actions and rollback before it can continue", async ({ page }) => {
-  await page.goto("/?view=execution&gallery=1&lang=en&system-service=migration-available&legacy=migration-available", { waitUntil: "networkidle" });
+test("the legacy switch dialog stays inside the smallest window when opened from the page end", async ({ page }) => {
+  const { minWidth, minHeight } = defaultWindow;
+  await page.setViewportSize({ width: minWidth, height: minHeight });
+  for (const query of ["system-service=migration-available&legacy=migration-available", "system-service=ready&service-runtime=stopped&legacy=migration-available&legacy-restart-pending=1"]) {
+    await page.goto(`/?view=execution&gallery=1&lang=en&${query}`, { waitUntil: "networkidle" });
+    await openServiceDetails(page);
+    await page.locator(".legacy-service-controls").getByRole("button").first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole("heading").click({ trial: true });
+    await dialog.getByText(switchNowConsequence).click({ trial: true });
+    await page.getByRole("button", { name: "Close window" }).click({ trial: true });
+  }
+});
+
+test("stopped legacy migration explains concrete actions and rollback before it can continue", async ({ page }) => {
+  await page.goto("/?view=execution&gallery=1&lang=en&system-service=migration-available&legacy=migration-available&legacy-state=stopped", { waitUntil: "networkidle" });
 
   const migrationTrigger = page.locator("[data-service-summary]").getByRole("button", { name: "Migrate" });
   await migrationTrigger.click();
@@ -1798,6 +1945,8 @@ test("legacy migration explains concrete actions and rollback before it can cont
   const cancel = dialog.getByRole("button", { name: "Cancel" });
   const continueMigration = dialog.getByRole("button", { name: "Continue migration" });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button")).toHaveText(["Cancel", "Continue migration"]);
+  await expect(dialog.locator(".migration-confirmation-note")).toHaveCount(0);
   await expect(cancel).toBeFocused();
   await expect(dialog).toContainText("Checks whether another MacType mode must be turned off first");
   await expect(dialog).toContainText("Backs up the current settings and profile before switching");

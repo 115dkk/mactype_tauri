@@ -14,18 +14,7 @@
 #include <string>
 #include <thread>
 
-namespace {
-
-std::wstring argument_value(int argc, wchar_t** argv, const wchar_t* name) {
-  for (int index = 1; index + 1 < argc; ++index) {
-    if (_wcsicmp(argv[index], name) == 0) return argv[index + 1];
-  }
-  return {};
-}
-
-}  // namespace
-
-int wmain(int argc, wchar_t** argv) {
+extern "C" int mactype_run_preview_host(const wchar_t* install_root, bool plain) noexcept {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
   if (_setmode(_fileno(stdin), _O_BINARY) == -1 || _setmode(_fileno(stdout), _O_BINARY) == -1) {
@@ -33,20 +22,8 @@ int wmain(int argc, wchar_t** argv) {
     return 2;
   }
 
-  const std::wstring engine_value = argument_value(argc, argv, L"--engine");
-  mactype::Engine engine = mactype::Engine::mactype;
-  if (!engine_value.empty()) {
-    if (_wcsicmp(engine_value.c_str(), L"mactype") == 0) {
-      engine = mactype::Engine::mactype;
-    } else if (_wcsicmp(engine_value.c_str(), L"plain") == 0) {
-      engine = mactype::Engine::plain;
-    } else {
-      std::cerr << "unsupported engine\n";
-      return 2;
-    }
-  }
-
-  mactype::PreviewRuntime runtime(argument_value(argc, argv, L"--install-root"), engine);
+  mactype::PreviewRuntime runtime(install_root,
+                                  plain ? mactype::Engine::plain : mactype::Engine::mactype);
   std::string initialization_error;
   if (!runtime.initialize(initialization_error)) {
     std::cerr << "preview initialization failed: " << initialization_error << '\n';

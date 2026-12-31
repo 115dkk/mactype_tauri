@@ -1,0 +1,11 @@
+[package]
+name = "mactype-preview-host"
+version = "0.1.0"
+description = "Renders MacType previews over the standard streams of a child process"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-or-later"
+publish = false
+
+[build-dependencies]
+cc = "1.2"

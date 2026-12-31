@@ -495,10 +495,8 @@ $($rootCleanupEntry.Value)
     $productOutputRoot = Join-Path $temporaryRoot 'product-output'
     New-Item -ItemType Directory -Path $productCoreRoot, $productPayloadRoot, $productOutputRoot -Force | Out-Null
     $productApp = Join-Path $productFixtureRoot 'MacType Control Center.exe'
-    $productPreview = Join-Path $productFixtureRoot 'mactype-preview.exe'
     foreach ($path in @(
         $productApp,
-        $productPreview,
         (Join-Path $productCoreRoot 'MacType.dll'),
         (Join-Path $productCoreRoot 'MacType64.dll'),
         (Join-Path $productCoreRoot 'MacType.Core.dll'),
@@ -521,7 +519,6 @@ $($rootCleanupEntry.Value)
         "/DSourceRoot=$sourceRoot",
         "/DOutputRoot=$productOutputRoot",
         "/DAppExe=$productApp",
-        "/DPreviewExe=$productPreview",
         "/DCoreRoot=$productCoreRoot",
         "/DServiceRuntimeRoot=$productServiceRoot",
         (Join-Path $sourceRoot 'installer\mactype-control-center.iss')

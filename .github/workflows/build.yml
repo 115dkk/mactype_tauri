@@ -313,7 +313,7 @@ jobs:
       - name: Install frontend dependencies
         working-directory: control-center
         run: pnpm install --frozen-lockfile
-      - name: Build preview helper, frontend, and Tauri program
+      - name: Test the preview host and build the Tauri program
         shell: pwsh
         run: .github/scripts/Build-ControlCenter.ps1 -Configuration Release -SkipInstall
       - name: Build distinct immutable service payloads and a test-only failing upgrade
@@ -338,7 +338,7 @@ jobs:
         run: scripts/ci/Test-SingleInstanceWindows.ps1 -Executable control-center/src-tauri/target/release/mactype-control-center.exe -TimeoutSeconds 90
       - name: Smoke-test every Tauri window state
         shell: pwsh
-        run: scripts/ci/Test-TauriWindows.ps1 -Executable control-center/src-tauri/target/release/mactype-control-center.exe -PreviewHelper build/preview-helper/Release/mactype-preview.exe -InstallationRoot artifacts/open-core
+        run: scripts/ci/Test-TauriWindows.ps1 -Executable control-center/src-tauri/target/release/mactype-control-center.exe -InstallationRoot artifacts/open-core
       - name: Smoke-test hidden tray startup
         shell: pwsh
         run: scripts/ci/Test-TrayWindows.ps1 -Executable control-center/src-tauri/target/release/mactype-control-center.exe
@@ -353,7 +353,6 @@ jobs:
             /DSourceRoot="${{ github.workspace }}" `
             /DOutputRoot="${{ github.workspace }}\artifacts\installer-baseline" `
             /DAppExe="${{ github.workspace }}\artifacts\application\MacType Control Center.exe" `
-            /DPreviewExe="${{ github.workspace }}\build\preview-helper\Release\mactype-preview.exe" `
             /DCoreRoot="${{ github.workspace }}\artifacts\open-core" `
             /DServiceRuntimeRoot="${{ github.workspace }}\artifacts\service-runtime-baseline" `
             installer\mactype-control-center.iss
@@ -362,7 +361,6 @@ jobs:
             /DSourceRoot="${{ github.workspace }}" `
             /DOutputRoot="${{ github.workspace }}\artifacts\installer-failing-upgrade" `
             /DAppExe="${{ github.workspace }}\artifacts\application\MacType Control Center.exe" `
-            /DPreviewExe="${{ github.workspace }}\build\preview-helper\Release\mactype-preview.exe" `
             /DCoreRoot="${{ github.workspace }}\artifacts\open-core" `
             /DServiceRuntimeRoot="${{ github.workspace }}\artifacts\service-runtime-failing-upgrade" `
             installer\mactype-control-center.iss
@@ -371,7 +369,6 @@ jobs:
             /DSourceRoot="${{ github.workspace }}" `
             /DOutputRoot="${{ github.workspace }}\artifacts\installer" `
             /DAppExe="${{ github.workspace }}\artifacts\application\MacType Control Center.exe" `
-            /DPreviewExe="${{ github.workspace }}\build\preview-helper\Release\mactype-preview.exe" `
             /DCoreRoot="${{ github.workspace }}\artifacts\open-core" `
             /DServiceRuntimeRoot="${{ github.workspace }}\artifacts\service-runtime-current" `
             installer\mactype-control-center.iss
@@ -389,7 +386,6 @@ jobs:
         run: |
           .github/scripts/Build-IntegrationDeveloperBundle.ps1 `
             -ApplicationExe 'artifacts/application/MacType Control Center.exe' `
-            -PreviewHelper 'build/preview-helper/Release/mactype-preview.exe' `
             -CoreRoot 'artifacts/open-core' `
             -ServiceRuntimeRoot 'artifacts/service-runtime-current' `
             -OutputRoot 'artifacts/integration-developer-bundle'

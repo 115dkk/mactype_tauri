@@ -375,7 +375,6 @@ function Assert-RequiredApplicationFiles {
 
     $expected = @(
         'MacType Control Center.exe',
-        'mactype-preview.exe',
         'MacType.dll',
         'MacType64.dll',
         'MacType.Core.dll',

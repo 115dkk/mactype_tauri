@@ -24,7 +24,7 @@ pnpm --dir control-center install --frozen-lockfile
   -Version 0.2.0
 ```
 
-`Build-ControlCenter.ps1` builds the frontend, Preview Helper, and Tauri executable. The stable frontend filename is `artifacts\application\MacType Control Center.exe`. `Build-ServiceRuntime.ps1` builds the Rust host/setup and stages the fixed public x86/x64 helper and DLL payload; it does not install or start the 신식 서비스.
+`Build-ControlCenter.ps1` tests the preview host, then builds the frontend and the Tauri executable, which compiles the host in. The stable frontend filename is `artifacts\application\MacType Control Center.exe`. `Build-ServiceRuntime.ps1` builds the Rust host/setup and stages the fixed public x86/x64 helper and DLL payload; it does not install or start the 신식 서비스.
 
 Before packaging, run:
 

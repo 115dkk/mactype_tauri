@@ -3,8 +3,6 @@ param(
     [Parameter(Mandatory)]
     [string] $ApplicationExe,
     [Parameter(Mandatory)]
-    [string] $PreviewHelper,
-    [Parameter(Mandatory)]
     [string] $CoreRoot,
     [Parameter(Mandatory)]
     [string] $ServiceRuntimeRoot,
@@ -24,7 +22,6 @@ if (-not $output.StartsWith($repositoryPrefix, [StringComparison]::OrdinalIgnore
 $distributionRoot = Join-Path $repositoryRoot 'distribution'
 foreach ($requiredFile in @(
     $ApplicationExe,
-    $PreviewHelper,
     (Join-Path $CoreRoot 'MacType.dll'),
     (Join-Path $CoreRoot 'MacType64.dll'),
     (Join-Path $CoreRoot 'MacType.Core.dll'),
@@ -48,7 +45,6 @@ New-Item -ItemType Directory -Path $tree -Force | Out-Null
 
 $rootFiles = [ordered]@{
     $ApplicationExe = 'MacType Control Center.exe'
-    $PreviewHelper = 'mactype-preview.exe'
     (Join-Path $CoreRoot 'MacType.dll') = 'MacType.dll'
     (Join-Path $CoreRoot 'MacType64.dll') = 'MacType64.dll'
     (Join-Path $CoreRoot 'MacType.Core.dll') = 'MacType.Core.dll'

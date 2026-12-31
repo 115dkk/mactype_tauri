@@ -54,8 +54,8 @@ The restart route leaves the running service alone:
 1. classify and back up as below;
 2. set only the start type of the 레거시 서비스 to disabled;
 3. publish the same profile and register the 신식 서비스 for automatic start without starting it;
-4. release the runtime pins and let setup keep the DLL-adjacent profile of the stopped service, which it otherwise takes away: without that profile the host ends the start SCM makes after the restart;
-5. verify that it is registered, stopped, free of configuration drift, and carries the published profile, or restore the original start type and the previous 신식 서비스 state without stopping the 레거시 서비스.
+4. verify that it is registered, stopped, and free of configuration drift;
+5. put the published profile beside the module, verify it, and release the runtime pins last. Setup otherwise takes that profile away from a stopped service, and the host ends a start without it, so this is what lets SCM start the service after the restart. On any failure, restore the original start type and the previous 신식 서비스 state without stopping the 레거시 서비스.
 
 Until Windows restarts, status reports `restartPending`, the 레거시 서비스 keeps blocking activation, and an immediate migration stays available. The restart ends the 레거시 서비스, the 신식 서비스 starts, and verified removal continues from the same backup receipt. No injection is proved before the restart, so when live telemetry does not yet hold an x86 and an x64 injection under the current generation and profile, verified removal runs the smoke itself before it deletes anything. An immediate migration that fails while a restart is pending goes back to pending; it never leaves both services starting automatically. Removing the 신식 서비스 while a restart is pending, or a broker that died before registering it, restores the automatic start of the 레거시 서비스. A hybrid shutdown (fast startup) resumes services instead of restarting them and does not complete the hand-over.
 

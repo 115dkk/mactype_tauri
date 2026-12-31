@@ -58,6 +58,11 @@ jobs:
       - name: Build and verify x64 marker targets
         shell: pwsh
         run: tools/service-probe/tests/Test-ProbeContract.ps1 -Architecture x64 -BuildRoot build/service-probe
+      - name: Prove that one named core renders beside another on x86 and x64
+        shell: pwsh
+        run: |
+          scripts/ci/Test-RendererOwnership.ps1 -Architecture Win32 -BuildRoot build/service-probe -OpenCoreRoot artifacts/open-core
+          scripts/ci/Test-RendererOwnership.ps1 -Architecture x64 -BuildRoot build/service-probe -OpenCoreRoot artifacts/open-core
       - name: Install, start, hook x86/x64 markers, stop, and remove isolated service
         shell: pwsh
         run: |

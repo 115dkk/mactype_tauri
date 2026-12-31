@@ -27,6 +27,24 @@ std::wstring Lowercase(std::wstring value)
     return value;
 }
 
+void TestRendererOwnership()
+{
+    using settings_snapshot::RendererOwnership;
+    const auto same = [](const std::wstring& left, const std::wstring& right) {
+        return Lowercase(left) == Lowercase(right);
+    };
+    const std::wstring owner = L"C:\\MacType\\MacType.dll";
+    Require(settings_snapshot::ClassifyRendererOwnership(L"", owner, same) == RendererOwnership::unclaimed,
+        "a process that names no owner must keep its ordinary admission rules");
+    Require(settings_snapshot::ClassifyRendererOwnership(owner, L"c:\\mactype\\MACTYPE.DLL", same) ==
+            RendererOwnership::self,
+        "the owner is its module path, compared like Windows compares paths");
+    Require(settings_snapshot::ClassifyRendererOwnership(owner, L"C:\\Service\\MacType.dll", same) ==
+                RendererOwnership::other &&
+            settings_snapshot::ClassifyRendererOwnership(owner, L"", same) == RendererOwnership::other,
+        "a core that is not the named module must yield, even under the same file name");
+}
+
 void TestAdmissionDecisions()
 {
     settings_snapshot::AdmissionLists lists;
@@ -281,6 +299,7 @@ void TestConcurrentFontNameCache()
 
 int main()
 {
+    TestRendererOwnership();
     TestAdmissionDecisions();
     TestFontFilters();
     TestReloadResetWithoutLaterInitialization();

@@ -23,7 +23,9 @@ fn prepare_backup_for_status(
     ) {
         return Err("legacy SCM service must be stably running or stopped".to_owned());
     }
-    let service = legacy_mactray::migration_snapshot(status.registry_conflict)?;
+    let service = restorable_snapshot(legacy_mactray::migration_snapshot(
+        status.registry_conflict,
+    )?);
     let installation_root = legacy_mactray::trusted_installation_root()
         .ok_or_else(|| "trusted Program Files MacType installation was not found".to_owned())?;
     let configuration = installation_root.join("MacType.ini");
@@ -137,6 +139,26 @@ pub(crate) fn stop_legacy() -> Result<MigrationReceipt, String> {
     Ok(receipt)
 }
 
+pub(crate) fn retire_legacy_at_restart() -> Result<(), String> {
+    let (_, receipt) = current_receipt()?;
+    if receipt.current_stage() != Some(MigrationStage::BackupPrepared) {
+        return Err("legacy service can only be retired after a valid backup".to_owned());
+    }
+    snapshot_matches(&receipt)?;
+    legacy_mactray::retire_at_restart()
+}
+
+pub(crate) fn cancel_retirement_at_restart() -> Result<(), String> {
+    let (generation_root, mut receipt) = current_receipt()?;
+    legacy_mactray::restore_start_type_after_migration(&receipt.service)?;
+    append_stage(
+        &generation_root,
+        &mut receipt,
+        MigrationStage::BackupPrepared,
+        MigrationStage::RollbackCompleted,
+    )
+}
+
 pub(crate) fn remove_after_verified(
     verification: RemovalVerification,
 ) -> Result<MigrationReceipt, String> {
@@ -146,12 +168,14 @@ pub(crate) fn remove_after_verified(
     if receipt.current_stage() == Some(MigrationStage::LegacyRemoved) {
         return Ok(receipt);
     }
-    if receipt.current_stage() != Some(MigrationStage::LegacyStopped) {
-        return Err("legacy service must be stopped before verified removal".to_owned());
-    }
     let snapshot = snapshot_matches(&receipt)?;
-    if snapshot.state != ServiceRuntimeState::Stopped {
-        return Err("legacy service resumed after migration stop".to_owned());
+    if removal_starts_from(receipt.current_stage(), &snapshot)? == MigrationStage::BackupPrepared {
+        append_stage(
+            &generation_root,
+            &mut receipt,
+            MigrationStage::BackupPrepared,
+            MigrationStage::LegacyStopped,
+        )?;
     }
     if let Err(error) = legacy_mactray::remove_for_migration() {
         // Do not roll back on a removal failure: rollback restarts the legacy

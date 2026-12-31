@@ -27,7 +27,7 @@ use super::{
         ActionBlocker, ActionFailure, AppInitConflictContext, LegacyServiceBlockContext,
         LegacyTrayBlockContext,
     },
-    migrate_from_legacy,
+    migrate_from_legacy, migrate_from_legacy_at_restart,
     profile_transfer::{
         BrokerResultPipeWriter, KillOnCloseJob, PROFILE_PIPE_TIMEOUT,
         receive_profile_from_pipe_bounded,
@@ -146,6 +146,9 @@ fn run_profile_action(action: SystemServiceAction, profile: &[u8]) -> Result<(),
         SystemServiceAction::DesignateProfile => designate_and_hold(profile),
         SystemServiceAction::MigrateFromLegacy => {
             migrate_from_legacy(&mut SystemMigrationBackend::default(), profile)
+        }
+        SystemServiceAction::MigrateFromLegacyOnRestart => {
+            migrate_from_legacy_at_restart(&mut SystemMigrationBackend::default(), profile)
         }
         SystemServiceAction::RemoveLegacy => {
             remove_legacy_after_verification(&mut SystemMigrationBackend::default(), profile)

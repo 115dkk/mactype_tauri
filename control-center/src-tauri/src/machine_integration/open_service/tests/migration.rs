@@ -68,6 +68,23 @@ impl MigrationBackend for FakeMigrationBackend {
         Ok(())
     }
 
+    fn retire_legacy_at_restart(&mut self) -> Result<(), String> {
+        self.operation("retire-legacy-at-restart")
+    }
+
+    fn register_open_service(
+        &mut self,
+        _snapshot: &Self::OpenServiceSnapshot,
+    ) -> Result<(), String> {
+        self.operation("register-open-service")?;
+        self.open_service_installed = true;
+        Ok(())
+    }
+
+    fn cancel_legacy_retirement(&mut self) -> Result<(), String> {
+        self.operation("cancel-legacy-retirement")
+    }
+
     fn publish_profile(
         &mut self,
         _snapshot: &Self::OpenServiceSnapshot,
@@ -153,6 +170,85 @@ fn migration_stops_but_never_removes_the_legacy_service() {
     );
     assert!(backend.legacy_stopped);
     assert!(!backend.legacy_removed);
+}
+
+#[test]
+fn migration_at_restart_installs_the_new_service_without_touching_the_running_one() {
+    let mut backend = FakeMigrationBackend::default();
+
+    migrate_from_legacy_at_restart(&mut backend, b"[General]\r\nGammaMode=0\r\n").unwrap();
+
+    assert_eq!(
+        backend.operations,
+        [
+            "prepare-backup",
+            "validate-backup",
+            "capture-open-service",
+            "retire-legacy-at-restart",
+            "publish-profile",
+            "register-open-service",
+            "complete-migration",
+        ]
+    );
+    assert!(backend.open_service_installed);
+    assert!(!backend.legacy_stopped);
+}
+
+#[test]
+fn a_failed_migration_at_restart_never_stops_the_legacy_service_while_rolling_back() {
+    for stage in [
+        "retire-legacy-at-restart",
+        "publish-profile",
+        "register-open-service",
+        "complete-migration",
+    ] {
+        let mut backend = FakeMigrationBackend {
+            fail_at: Some(stage),
+            ..FakeMigrationBackend::default()
+        };
+
+        let error = migrate_from_legacy_at_restart(&mut backend, b"profile").unwrap_err();
+
+        assert!(error.contains(&format!("{stage} failed")), "{error}");
+        assert_eq!(error.rollback, RollbackOutcome::Completed);
+        assert_eq!(
+            &backend.operations[backend.operations.len() - 2..],
+            ["rollback-open-service", "cancel-legacy-retirement"],
+            "missing rollback after {stage}"
+        );
+        assert!(!backend.operations.contains(&"stop-legacy"));
+        assert!(!backend.operations.contains(&"restore-legacy"));
+        assert!(!backend.open_service_installed);
+    }
+}
+
+#[test]
+fn registration_never_starts_the_new_service() {
+    let mut status = absent_status();
+    for (installation, drift, expected) in [
+        (
+            InstallationState::Absent,
+            false,
+            &[SystemServiceAction::Install][..],
+        ),
+        (
+            InstallationState::Outdated,
+            false,
+            &[SystemServiceAction::Upgrade][..],
+        ),
+        (
+            InstallationState::Current,
+            true,
+            &[SystemServiceAction::Repair][..],
+        ),
+        (InstallationState::Current, false, &[][..]),
+    ] {
+        status.installation = installation;
+        status.configuration_drift = drift;
+        assert_eq!(migration_registration_actions(&status), Ok(expected));
+    }
+    status.installation = InstallationState::Invalid;
+    assert!(migration_registration_actions(&status).is_err());
 }
 
 #[test]

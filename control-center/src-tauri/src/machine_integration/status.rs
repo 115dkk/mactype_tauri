@@ -55,6 +55,7 @@ pub(crate) fn status(active_profile: Option<&[u8]>) -> MachineStatus {
         system_injection_active,
         expected_profile_digest.as_deref(),
         legacy_blocks_activation,
+        &raw_new_service,
     );
     let new_service =
         project_new_service_capabilities(raw_new_service, registry_conflict, legacy_tray.conflict);

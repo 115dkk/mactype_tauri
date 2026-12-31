@@ -18,9 +18,9 @@ pub(crate) use model::{
     LegacyTrayStartupSource, LegacyTrayStartupState, LegacyTrayStatus,
 };
 use model::{require_stable_migration_state, snapshot_trigger_configuration};
+pub(crate) use ownership::is_official_display_name;
 #[cfg(test)]
 use ownership::{classify_configuration, owned_service_configuration};
-pub(crate) use ownership::is_official_display_name;
 use ownership::{is_trusted_mactray_layout, status_from_configuration, with_capabilities};
 #[cfg(test)]
 use restore_contract::SERVICE_RESTORE_ORDER;
@@ -108,6 +108,34 @@ pub(crate) fn stop_for_migration() -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
+        Err("legacy SCM migration is available only on Windows".to_owned())
+    }
+}
+
+/// Leaves the running service alone and only keeps it from starting again, so
+/// the next Windows restart retires it without unloading its module from any
+/// live program.
+pub(crate) fn retire_at_restart() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::migration_retire_at_restart()
+    }
+    #[cfg(not(windows))]
+    {
+        Err("legacy SCM migration is available only on Windows".to_owned())
+    }
+}
+
+pub(crate) fn restore_start_type_after_migration(
+    snapshot: &LegacyScmSnapshot,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        windows::migration_restore_start_type(snapshot)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = snapshot;
         Err("legacy SCM migration is available only on Windows".to_owned())
     }
 }

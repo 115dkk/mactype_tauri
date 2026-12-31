@@ -1,5 +1,6 @@
 use super::MigrationVerification;
 use crate::machine_integration::{legacy_mactray, legacy_migration};
+use crate::service_contract::{InstallationState, SystemServiceStatus};
 use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize)]
@@ -16,6 +17,23 @@ pub(crate) struct LegacyMacTrayStatus {
     pub migration_available: bool,
     pub migration_backup_available: bool,
     pub blocks_activation: bool,
+    /// The legacy service still runs but no longer starts, and the new service
+    /// is installed: a Windows restart completes the hand-over.
+    pub restart_pending: bool,
+}
+
+pub(super) fn legacy_restart_pending(
+    legacy: &legacy_mactray::LegacyServiceStatus,
+    new_service: &SystemServiceStatus,
+) -> bool {
+    matches!(
+        legacy.presence,
+        legacy_mactray::ServicePresence::Owned
+            | legacy_mactray::ServicePresence::CompatibleUnquoted
+    ) && legacy.state == legacy_mactray::ServiceRuntimeState::Running
+        && legacy.start_disabled
+        && new_service.installation == InstallationState::Current
+        && !new_service.configuration_drift
 }
 
 pub(super) fn legacy_migration_available(status: &legacy_mactray::LegacyServiceStatus) -> bool {
@@ -38,6 +56,7 @@ pub(crate) fn legacy_status(
     system_service_active: bool,
     expected_profile_digest: Option<&str>,
     blocks_activation: bool,
+    new_service: &SystemServiceStatus,
 ) -> Option<LegacyMacTrayStatus> {
     let status = legacy_mactray::status(registry_conflict);
     if status.presence == legacy_mactray::ServicePresence::Absent {
@@ -52,6 +71,7 @@ pub(crate) fn legacy_status(
     let migration_verified =
         system_service_active && expected_profile_digest.is_some_and(migration_removal_verified);
     let migration_available = blocks_activation && legacy_migration_available(&status);
+    let restart_pending = legacy_restart_pending(&status, new_service);
     Some(LegacyMacTrayStatus {
         presence: status.presence,
         state: status.state,
@@ -70,6 +90,7 @@ pub(crate) fn legacy_status(
         migration_available,
         migration_backup_available: backup_available,
         blocks_activation,
+        restart_pending,
     })
 }
 

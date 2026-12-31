@@ -576,7 +576,9 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 				}
 				IsUnload = IsProcessUnload();
 				bEnableDW = pSettings->DirectWrite();
-				bUseFontSubstitute = !!pSettings->FontSubstitutes();
+				// The owner previews profiles it loads later, so MacType.ini cannot
+				// decide for them whether families are substituted.
+				bUseFontSubstitute = !!pSettings->FontSubstitutes() || IsRendererOwner();
 				bHookChildProcesses = pSettings->HookChildProcesses();
 			}
 			if (!IsUnload) hook_initinternal();	//不加载的模块就不做任何事莵E

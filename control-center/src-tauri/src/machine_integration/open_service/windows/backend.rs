@@ -1,12 +1,9 @@
 use super::*;
 use crate::machine_integration::{legacy_mactray, legacy_migration};
 
-fn legacy_is_retired_beside_a_new_service() -> bool {
-    legacy_waits_for_restart(&legacy_mactray::status(false), &query())
-}
-
 fn restart_is_pending() -> bool {
-    legacy_is_retired_beside_a_new_service() && starts_with_windows().unwrap_or(false)
+    legacy_waits_for_restart(&legacy_mactray::status(false), &query())
+        && starts_with_windows().unwrap_or(false)
 }
 
 /// Whether SCM alone can start the installed service. Setup takes the profile
@@ -64,7 +61,15 @@ fn drop_profile_for_next_start() -> Result<(), String> {
 pub(in crate::machine_integration::open_service) fn remove_open_service(
     remove: impl FnOnce() -> Result<(), ActionFailure>,
 ) -> Result<(), ActionFailure> {
-    let restart_was_pending = legacy_is_retired_beside_a_new_service();
+    let legacy = legacy_mactray::status(false);
+    if legacy.presence == legacy_mactray::ServicePresence::Inaccessible {
+        return Err(ActionFailure::internal_at(
+            "observe legacy service",
+            "the legacy service cannot be queried, so removing the new one could leave neither starting with Windows",
+        ));
+    }
+    let restart_was_pending =
+        legacy.state == legacy_mactray::ServiceRuntimeState::Running && legacy.start_disabled;
     let removed = remove();
     if !restart_was_pending || (removed.is_err() && !open_service_goes_away()) {
         return removed;
@@ -276,7 +281,13 @@ impl MigrationBackend for SystemMigrationBackend {
     }
 
     fn cancel_legacy_retirement(&mut self) -> Result<(), String> {
-        legacy_migration::cancel_retirement_at_restart()
+        // No receipt records this profile, so the rollback of the new service
+        // would refuse it and leave both services starting with Windows.
+        let dropped = drop_profile_for_next_start();
+        match (legacy_migration::cancel_retirement_at_restart(), dropped) {
+            (Err(cancelled), Err(dropped)) => Err(format!("{cancelled}; {dropped}")),
+            (cancelled, dropped) => cancelled.and(dropped),
+        }
     }
 
     fn retire_restored_legacy(&mut self) -> Result<(), String> {

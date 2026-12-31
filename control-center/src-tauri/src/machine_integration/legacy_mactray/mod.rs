@@ -126,16 +126,15 @@ pub(crate) fn retire_at_restart() -> Result<(), String> {
     }
 }
 
-pub(crate) fn restore_start_type_after_migration(
-    snapshot: &LegacyScmSnapshot,
-) -> Result<(), String> {
+/// Undoes [`retire_at_restart`]. An owned service has no start type besides
+/// automatic to go back to, so this needs no receipt.
+pub(crate) fn resume_automatic_start() -> Result<(), String> {
     #[cfg(windows)]
     {
-        windows::migration_restore_start_type(snapshot)
+        windows::migration_resume_automatic_start()
     }
     #[cfg(not(windows))]
     {
-        let _ = snapshot;
         Err("legacy SCM migration is available only on Windows".to_owned())
     }
 }

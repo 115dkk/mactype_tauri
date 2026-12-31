@@ -30,8 +30,8 @@ pub(super) fn migration_retire_at_restart() -> Result<(), String> {
     control::migration_retire_at_restart()
 }
 
-pub(super) fn migration_restore_start_type(snapshot: &LegacyScmSnapshot) -> Result<(), String> {
-    control::migration_restore_start_type(snapshot)
+pub(super) fn migration_resume_automatic_start() -> Result<(), String> {
+    control::migration_resume_automatic_start()
 }
 
 pub(super) fn migration_remove() -> Result<(), String> {

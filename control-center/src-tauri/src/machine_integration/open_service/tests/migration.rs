@@ -15,6 +15,7 @@ struct FakeMigrationBackend {
     legacy_removed: bool,
     open_service_installed: bool,
     restart_pending: bool,
+    smoke_records_injections: bool,
 }
 
 impl Default for FakeMigrationBackend {
@@ -28,6 +29,7 @@ impl Default for FakeMigrationBackend {
             legacy_removed: false,
             open_service_installed: false,
             restart_pending: false,
+            smoke_records_injections: false,
         }
     }
 }
@@ -87,6 +89,10 @@ impl MigrationBackend for FakeMigrationBackend {
         Ok(())
     }
 
+    fn retire_restored_legacy(&mut self) -> Result<(), String> {
+        self.operation("retire-restored-legacy")
+    }
+
     fn cancel_legacy_retirement(&mut self) -> Result<(), String> {
         self.operation("cancel-legacy-retirement")
     }
@@ -115,6 +121,9 @@ impl MigrationBackend for FakeMigrationBackend {
 
     fn verify_injection_smoke(&mut self, _expected_digest: &str) -> Result<bool, String> {
         self.operation("verify-injection-smoke")?;
+        if self.smoke_records_injections {
+            self.verification.telemetry_verified = true;
+        }
         Ok(self.verification.telemetry_verified)
     }
 
@@ -240,12 +249,11 @@ fn a_failed_immediate_migration_goes_back_to_waiting_for_the_restart() {
 
     assert_eq!(error.rollback, RollbackOutcome::Completed);
     assert_eq!(
-        &backend.operations[backend.operations.len() - 4..],
+        &backend.operations[backend.operations.len() - 3..],
         [
             "rollback-open-service",
             "restore-legacy",
-            "prepare-backup",
-            "retire-legacy-at-restart",
+            "retire-restored-legacy",
         ],
         "the restored new service starts at the restart, so the legacy one must not"
     );
@@ -331,12 +339,7 @@ fn legacy_removal_revalidates_backup_health_digest_and_telemetry() {
 
     assert_eq!(
         backend.operations,
-        [
-            "validate-backup",
-            "verify-injection-smoke",
-            "verify-removal",
-            "remove-legacy"
-        ]
+        ["validate-backup", "verify-removal", "remove-legacy"]
     );
     assert!(backend.legacy_removed);
 }
@@ -358,12 +361,7 @@ fn failed_legacy_removal_leaves_the_legacy_service_stopped_without_restarting_it
     assert!(error.contains("stopped and disabled"));
     assert_eq!(
         backend.operations,
-        [
-            "validate-backup",
-            "verify-injection-smoke",
-            "verify-removal",
-            "remove-legacy"
-        ]
+        ["validate-backup", "verify-removal", "remove-legacy"]
     );
     assert!(
         backend.legacy_stopped,
@@ -442,6 +440,32 @@ fn false_ready_or_profile_digest_rolls_back_migration() {
 }
 
 #[test]
+fn removal_after_a_restart_proves_the_missing_injection_itself() {
+    let mut backend = FakeMigrationBackend {
+        verification: MigrationVerification {
+            telemetry_verified: false,
+            ..MigrationVerification::fully_verified()
+        },
+        smoke_records_injections: true,
+        legacy_stopped: true,
+        ..FakeMigrationBackend::default()
+    };
+
+    remove_legacy_after_verification(&mut backend, b"profile").unwrap();
+
+    assert_eq!(
+        backend.operations,
+        [
+            "validate-backup",
+            "verify-removal",
+            "verify-injection-smoke",
+            "verify-removal",
+            "remove-legacy",
+        ]
+    );
+}
+
+#[test]
 fn a_failed_injection_smoke_never_permits_legacy_removal() {
     let mut backend = FakeMigrationBackend {
         verification: MigrationVerification {
@@ -457,7 +481,11 @@ fn a_failed_injection_smoke_never_permits_legacy_removal() {
     assert!(error.contains("x86/x64 injection smoke"));
     assert_eq!(
         backend.operations,
-        ["validate-backup", "verify-injection-smoke"]
+        [
+            "validate-backup",
+            "verify-removal",
+            "verify-injection-smoke"
+        ]
     );
     assert!(!backend.legacy_removed);
 }

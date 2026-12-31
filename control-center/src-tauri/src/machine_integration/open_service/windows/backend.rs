@@ -14,7 +14,15 @@ fn resume_legacy() -> Result<(), ActionFailure> {
 pub(in crate::machine_integration::open_service) fn remove_open_service(
     remove: impl FnOnce() -> Result<(), ActionFailure>,
 ) -> Result<(), ActionFailure> {
-    let restart_was_pending = restart_is_pending();
+    let legacy = legacy_mactray::status(false);
+    if legacy.presence == legacy_mactray::ServicePresence::Inaccessible {
+        return Err(ActionFailure::internal_at(
+            "observe legacy service",
+            "the legacy service cannot be queried, so removing the new one could leave neither starting with Windows",
+        ));
+    }
+    let restart_was_pending =
+        legacy.state == legacy_mactray::ServiceRuntimeState::Running && legacy.start_disabled;
     let removed = remove();
     if !restart_was_pending || (removed.is_err() && !open_service_goes_away()) {
         return removed;

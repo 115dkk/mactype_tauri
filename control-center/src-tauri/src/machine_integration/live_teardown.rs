@@ -10,9 +10,9 @@ use super::legacy_mactray::{
     ServiceRuntimeState,
 };
 use super::legacy_migration::{
-    RemovalVerification, StartupReceiptScope, abandon_pending_retirement, disable_startup_scope,
+    RemovalVerification, StartupReceiptScope, cancel_retirement_at_restart, disable_startup_scope,
     prepare_backup, remove_after_verified, restore_startup_scope, retire_legacy_at_restart,
-    rollback, stop_legacy,
+    retire_restored_legacy_at_restart, retirement_is_prepared, rollback, stop_legacy,
 };
 use super::{MachineAction, MachineBackend, execute_machine_action_with};
 use crate::service_contract::{
@@ -334,12 +334,10 @@ fn legacy_service_retires_at_a_restart_without_being_stopped() {
     retire_legacy_at_restart().expect("the running legacy service must be retirable");
     assert!(running("legacy service while a restart is pending"));
 
-    abandon_pending_retirement().expect("a pending retirement must be reversible");
-    assert!(!running("legacy service after abandoning the retirement"));
-    abandon_pending_retirement().expect("nothing is left to abandon");
-    assert!(!running("legacy service after a second removal"));
+    cancel_retirement_at_restart().expect("a pending retirement must be reversible");
+    assert!(!running("legacy service after cancelling the retirement"));
 
-    prepare_backup().expect("an abandoned retirement must allow a new backup");
+    prepare_backup().expect("a cancelled retirement must allow a new backup");
     retire_legacy_at_restart().expect("the legacy service must be retirable again");
     prepare_backup().expect("a pending retirement must still allow an immediate migration");
     assert!(running("legacy service with a second backup pending"));
@@ -370,6 +368,13 @@ fn legacy_service_retires_at_a_restart_without_being_stopped() {
         !running("legacy service after rollback"),
         "the backup taken while a restart was pending must restore the automatic start"
     );
+
+    // What a failed immediate migration does when a restart was pending.
+    retire_restored_legacy_at_restart().expect("a restored service must be retirable again");
+    assert!(running("legacy service waiting for the restart again"));
+    assert!(retirement_is_prepared().expect("the new receipt must be readable"));
+    cancel_retirement_at_restart().expect("the second retirement must be reversible");
+    assert!(!running("legacy service at the end of the proof"));
 }
 
 // A machine backend that reports a stopped, installable new service but delegates

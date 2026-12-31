@@ -221,6 +221,11 @@ function Assert-GenerationBoundMarkerTelemetry(
             throw "$architecture marker has no matching generation-bound injection telemetry."
         }
         $success = $telemetry.lastSuccess
+        # Migration looks its own markers up by this list, so the exact marker
+        # has to be in it even after later targets replaced lastSuccess.
+        if (@($telemetry.recentTargets | ForEach-Object { [uint32] $_.pid }) -notcontains $marker.pid) {
+            throw "$architecture marker PID $($marker.pid) is missing from the recent injection targets."
+        }
         if ($success.profileDigest -cne "sha256:$ExpectedDigest") {
             throw "$architecture marker telemetry is bound to the wrong profile digest."
         }
@@ -415,6 +420,12 @@ try {
     $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'repair'
     if ((Get-Service -Name $serviceName).Status -ne 'Stopped') { throw 'Repair changed a previously stopped service to Running.' }
     Assert-ActiveRuntimeProfile -ExpectedBytes $profileA -ExpectedDigest $digestA -Phase 'stopped repair'
+
+    # A migration that waits for a restart leaves the first start to SCM alone,
+    # so a stopped installation has to reach Ready without the setup broker.
+    Start-Service -Name $serviceName
+    Assert-PersistedReadyHealth -ExpectedDigest $digestA -Phase 'start by SCM alone'
+    $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'stop'
     if ($LeaveInstalledForReboot) {
         $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'start'
         Assert-PersistedReadyHealth -ExpectedDigest $digestA -Phase 'pre-reboot start'

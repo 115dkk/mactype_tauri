@@ -429,7 +429,14 @@ jobs:
         id: svc
         continue-on-error: true
         run: |
-          New-Service -Name MacType -DisplayName MacType `
+          # MacTray registers itself only from its wizard window. Its own service
+          # definition names the display name an installed machine carries, so
+          # read it from there instead of repeating it here.
+          $image = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($env:MACTRAY_PATH))
+          $definition = [regex]::Match($image, 'winmgmt[\s\S]{1,40}?DisplayName\x06([\x01-\xff])')
+          if (-not $definition.Success) { throw 'MacTray.exe carries no readable service definition' }
+          $displayName = $image.Substring($definition.Index + $definition.Length, [int][char]$definition.Groups[1].Value)
+          New-Service -Name MacType -DisplayName $displayName `
             -BinaryPathName '"C:\Program Files\MacType\MacTray.exe" -service' `
             -StartupType Automatic -DependsOn winmgmt | Out-Null
           $out = "$env:EVIDENCE_DIR\18-service-staged.txt"
@@ -533,6 +540,15 @@ jobs:
         # Owned+Running, so the orchestrator gate is exercised against a live one.
         run: cargo test --lib machine_integration::live_teardown::generic_activation_refuses_against_a_live_legacy_service -- --ignored --exact --nocapture 2>&1 | Tee-Object "$env:EVIDENCE_DIR\27-proof8-activation-refused.txt"
 
+      - name: 'Proof 9 — the legacy service retires at a restart without being stopped'
+        id: p9
+        continue-on-error: true
+        working-directory: control-center/src-tauri
+        env:
+          MACTYPE_HOSTED_TEARDOWN_PROOF: '1'
+          RUST_BACKTRACE: '1'
+        run: cargo test --lib machine_integration::live_teardown::legacy_service_retires_at_a_restart_without_being_stopped -- --ignored --exact --nocapture 2>&1 | Tee-Object "$env:EVIDENCE_DIR\28-proof9-restart-retirement.txt"
+
       - name: Independent verification of the funeral transaction receipt and rollback
         if: always()
         run: |
@@ -590,6 +606,7 @@ jobs:
             'proof 6 SCM migration roundtrip'   = '${{ steps.p6.outcome }}'
             'proof 7 legacy service funeral'    = '${{ steps.p7.outcome }}'
             'proof 8 activation refused (R1)'   = '${{ steps.p8.outcome }}'
+            'proof 9 retirement at restart'     = '${{ steps.p9.outcome }}'
             'app build for proof photos'        = '${{ steps.appbuild.outcome }}'
           }
           $lines = $results.GetEnumerator() | ForEach-Object { '{0}: {1}' -f $_.Key, $_.Value }
@@ -610,7 +627,7 @@ jobs:
           if ($missingPhotos) {
             throw "missing proof photos: $($missingPhotos -join '; ')"
           }
-          'PROOF COMPLETE: detection, graceful exit, autostart removal, service exemption, SCM migration (with the reboot-safe start-type disable), legacy-service retirement, refusal of generic activation while a live legacy service is present, plus observational Execution-page photos of each state — all against the real MacType'
+          'PROOF COMPLETE: detection, graceful exit, autostart removal, service exemption, SCM migration (with the reboot-safe start-type disable), legacy-service retirement, refusal of generic activation while a live legacy service is present, retirement at a restart, plus observational Execution-page photos of each state — all against the real MacType'
 
       - name: Upload evidence (never MacType binaries)
         if: always()

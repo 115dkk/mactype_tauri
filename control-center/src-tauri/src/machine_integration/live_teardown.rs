@@ -10,8 +10,9 @@ use super::legacy_mactray::{
     ServiceRuntimeState,
 };
 use super::legacy_migration::{
-    RemovalVerification, StartupReceiptScope, disable_startup_scope, prepare_backup,
-    remove_after_verified, restore_startup_scope, rollback, stop_legacy,
+    RemovalVerification, StartupReceiptScope, cancel_retirement_at_restart, disable_startup_scope,
+    prepare_backup, remove_after_verified, restore_startup_scope, retire_legacy_at_restart,
+    retire_restored_legacy_at_restart, retirement_is_prepared, rollback, stop_legacy,
 };
 use super::{MachineAction, MachineBackend, execute_machine_action_with};
 use crate::service_contract::{
@@ -314,6 +315,66 @@ fn legacy_service_funeral_through_backup_receipt_transaction() {
     println!(
         "legacy service funeral verified: backup -> stop -> gated removal -> rollback restores it"
     );
+}
+
+#[test]
+#[ignore = "live proof; only meaningful inside the hosted-teardown-proof workflow"]
+fn legacy_service_retires_at_a_restart_without_being_stopped() {
+    require_proof_environment();
+    let running = |label: &str| {
+        let status = legacy_mactray::status(false);
+        println!("{label}: {status:?}");
+        assert!(matches!(status.presence, ServicePresence::Owned));
+        assert!(matches!(status.state, ServiceRuntimeState::Running));
+        status.start_disabled
+    };
+    assert!(!running("legacy service before retirement"));
+
+    prepare_backup().expect("the legacy migration backup must be preparable");
+    retire_legacy_at_restart().expect("the running legacy service must be retirable");
+    assert!(running("legacy service while a restart is pending"));
+
+    cancel_retirement_at_restart().expect("a pending retirement must be reversible");
+    assert!(!running("legacy service after cancelling the retirement"));
+
+    prepare_backup().expect("a cancelled retirement must allow a new backup");
+    retire_legacy_at_restart().expect("the legacy service must be retirable again");
+    prepare_backup().expect("a pending retirement must still allow an immediate migration");
+    assert!(running("legacy service with a second backup pending"));
+    assert!(
+        legacy_mactray::legacy_service_blocks_activation().expect("observable legacy service"),
+        "a retired service that still runs must keep the new service from starting"
+    );
+
+    // The runner cannot restart, so the stop stands in for the session ending.
+    legacy_mactray::stop_for_migration().expect("the legacy service must stop");
+    assert!(
+        !legacy_mactray::legacy_service_blocks_activation().expect("observable legacy service"),
+        "a retired service that no longer runs must let the new service start"
+    );
+    remove_after_verified(RemovalVerification {
+        new_service_ready: true,
+        active_digest_match: true,
+        backup_valid: true,
+    })
+    .expect("verified removal must continue from a restart");
+    assert!(matches!(
+        legacy_mactray::status(false).presence,
+        ServicePresence::Absent
+    ));
+
+    rollback().expect("the receipt must restore the original legacy service");
+    assert!(
+        !running("legacy service after rollback"),
+        "the backup taken while a restart was pending must restore the automatic start"
+    );
+
+    // What a failed immediate migration does when a restart was pending.
+    retire_restored_legacy_at_restart().expect("a restored service must be retirable again");
+    assert!(running("legacy service waiting for the restart again"));
+    assert!(retirement_is_prepared().expect("the new receipt must be readable"));
+    cancel_retirement_at_restart().expect("the second retirement must be reversible");
+    assert!(!running("legacy service at the end of the proof"));
 }
 
 // A machine backend that reports a stopped, installable new service but delegates

@@ -308,7 +308,9 @@ struct QueryResult final {
         return {ReferenceReleaseState::cleanup_unknown,
                 FixedModuleState::InventoryUnavailable, ERROR_DLL_INIT_FAILED};
     }
-    const FixedModuleState state = fixed_module_state(process, module_path);
+    // A target that hosts a core of its own, as the preview helper does, can load it
+    // while this one is being released. Only the released module is judged here.
+    const FixedModuleState state = fixed_module_presence(process, module_path);
     DWORD state_error = ERROR_SUCCESS;
     if (state == FixedModuleState::InventoryUnavailable) {
         state_error = GetLastError();

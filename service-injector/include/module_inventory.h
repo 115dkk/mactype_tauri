@@ -51,6 +51,10 @@ constexpr std::chrono::milliseconds kInventoryRetryStep{10};
                                       std::wstring_view right) noexcept;
 [[nodiscard]] FixedModuleState fixed_module_state(
     HANDLE process, const std::filesystem::path& expected_path) noexcept;
+// Whether the module at exactly this path is loaded, whatever else the target loads
+// under the same file name.
+[[nodiscard]] FixedModuleState fixed_module_presence(
+    HANDLE process, const std::filesystem::path& expected_path) noexcept;
 [[nodiscard]] std::optional<std::uintptr_t> fixed_module_base(
     HANDLE process, const std::filesystem::path& expected_path) noexcept;
 [[nodiscard]] std::optional<LPTHREAD_START_ROUTINE> remote_load_library(

@@ -157,17 +157,16 @@ struct ModuleBaseLookup final {
     return {true, std::nullopt};
 }
 
-[[nodiscard]] std::optional<std::uintptr_t> module_base(
+[[nodiscard]] ModuleBaseLookup module_base(
     HANDLE process, const std::wstring_view module_path_name) noexcept {
     const auto normalized_expected = normalized_module_path(module_path_name);
     if (!normalized_expected) {
-        return std::nullopt;
+        return {};
     }
     return retry_transient_inventory(
-               process,
-               [&]() noexcept { return module_base_once(process, *normalized_expected); },
-               [](const ModuleBaseLookup& lookup) noexcept { return !lookup.readable; })
-        .base;
+        process,
+        [&]() noexcept { return module_base_once(process, *normalized_expected); },
+        [](const ModuleBaseLookup& lookup) noexcept { return !lookup.readable; });
 }
 
 [[nodiscard]] FixedModuleState fixed_module_state_once(
@@ -242,7 +241,7 @@ struct ModuleBaseLookup final {
         return std::nullopt;
     }
     const auto remote_implementation = module_base(
-        process, std::wstring_view{implementation_path.data(), length});
+        process, std::wstring_view{implementation_path.data(), length}).base;
     if (!remote_implementation) {
         return std::nullopt;
     }
@@ -300,9 +299,18 @@ FixedModuleState fixed_module_state(
         });
 }
 
+FixedModuleState fixed_module_presence(
+    HANDLE process, const std::filesystem::path& expected_path) noexcept {
+    const auto lookup = module_base(process, expected_path.native());
+    if (!lookup.readable) {
+        return FixedModuleState::InventoryUnavailable;
+    }
+    return lookup.base ? FixedModuleState::ExpectedModuleLoaded : FixedModuleState::Absent;
+}
+
 std::optional<std::uintptr_t> fixed_module_base(
     HANDLE process, const std::filesystem::path& expected_path) noexcept {
-    return module_base(process, expected_path.native());
+    return module_base(process, expected_path.native()).base;
 }
 
 std::optional<LPTHREAD_START_ROUTINE> remote_load_library(HANDLE process) noexcept {

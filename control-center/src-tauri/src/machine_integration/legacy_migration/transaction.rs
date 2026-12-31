@@ -159,6 +159,22 @@ pub(crate) fn cancel_retirement_at_restart() -> Result<(), String> {
     )
 }
 
+/// Removing the new service while a restart is pending abandons the hand-over,
+/// and the legacy service has to start again after that restart.
+pub(crate) fn abandon_pending_retirement() -> Result<(), String> {
+    let status = legacy_mactray::status(crate::machine_integration::registry_conflict_detected());
+    let pending = status.state == ServiceRuntimeState::Running
+        && status.start_disabled
+        && current_receipt().is_ok_and(|(_, receipt)| {
+            receipt.current_stage() == Some(MigrationStage::BackupPrepared)
+        });
+    if pending {
+        cancel_retirement_at_restart()
+    } else {
+        Ok(())
+    }
+}
+
 pub(crate) fn remove_after_verified(
     verification: RemovalVerification,
 ) -> Result<MigrationReceipt, String> {

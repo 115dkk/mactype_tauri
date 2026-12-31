@@ -81,6 +81,18 @@ pub(super) fn run_privileged(
                     refuse_conflicting_environment_for_activation()?;
                     run_setup_typed(action, None)
                 }
+                SystemServiceAction::Remove => {
+                    run_setup_typed(action, None)?;
+                    crate::machine_integration::legacy_migration::abandon_pending_retirement()
+                        .map_err(|error| {
+                            ActionFailure::internal_at(
+                                "restore legacy automatic start",
+                                format!(
+                                    "the new service was removed, but the legacy service will not start after a restart: {error}"
+                                ),
+                            )
+                        })
+                }
                 _ => run_setup_typed(action, None),
             }
         }

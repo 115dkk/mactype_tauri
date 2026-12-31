@@ -118,6 +118,7 @@ public:
 
 extern CTlsData<CThreadLocalInfo>	g_TLInfo;
 
+BOOL IsRendererOwner();
 BOOL IsProcessExcluded();
 BOOL IsProcessUnload();
 BOOL IsExeUnload(LPCTSTR lpApp);

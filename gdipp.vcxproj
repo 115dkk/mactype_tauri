@@ -342,6 +342,7 @@
     <ClInclude Include="renderer\virtual_font_cache.h" />
     <ClInclude Include="renderer\dll.h" />
     <ClInclude Include="renderer\dynCodeHelper.h" />
+    <ClInclude Include="renderer\engine_font.h" />
     <ClInclude Include="renderer\EventLogging.h" />
     <ClInclude Include="renderer\ft.h" />
     <ClInclude Include="renderer\ft2build.h" />

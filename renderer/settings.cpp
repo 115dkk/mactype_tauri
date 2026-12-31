@@ -2,6 +2,7 @@
 #include "strtoken.h"
 #include <math.h>	//pow
 #include "supinfo.h"
+#include "engine_font.h"
 #include "fteng.h"
 #include "font_substitution.h"
 #include "bold_face_selection.h"
@@ -2069,7 +2070,11 @@ void CFontSubstitutesInfo::Canonicalize(LOGFONT& lf)
 			if (!(buff = FontNameCache.Find(inName)))
 			{
 				mylf.lfClipPrecision = FONT_MAGIC_NUMBER;
-				renderer_raii::UniqueFont tempfont(CreateFontIndirect(&mylf));
+				renderer_raii::UniqueFont tempfont;
+				{
+					const renderer::engine_font::RequestScope engineFont;
+					tempfont.reset(CreateFontIndirect(&mylf));
+				}
 				renderer_raii::UniqueDeviceContext dc(CreateCompatibleDC(nullptr));
 				if (tempfont && dc) {
 					auto selectedFont = renderer_raii::SelectObject(dc.get(), tempfont.get());

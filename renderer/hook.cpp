@@ -692,7 +692,9 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 				}
 				IsUnload = IsProcessUnload();
 				bEnableDW = pSettings->DirectWrite();
-				bUseFontSubstitute = !!pSettings->FontSubstitutes();
+				// The owner previews profiles it loads later, so MacType.ini cannot
+				// decide for them whether families are substituted.
+				bUseFontSubstitute = !!pSettings->FontSubstitutes() || IsRendererOwner();
 				bHookChildProcesses = pSettings->HookChildProcesses();
 				renderer::RendererPolicyRef const policy =
 					renderer::CurrentRendererPolicy();

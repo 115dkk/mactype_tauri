@@ -8,7 +8,9 @@
 #include "supinfo.h"
 #include "undocAPI.h"
 #include "freetype_raii.h"
+#include "engine_font.h"
 #include "gdi_font_identity.h"
+#include "path_text.h"
 
 #include <malloc.h>		// _alloca
 #include <mbctype.h>	// _getmbcp
@@ -52,6 +54,7 @@ CDCHwndCache DCHwndCache;
 CDCRefCache DCRef; // HDC reference count
 //CPaintBufferCache PaintBufferCache;
 std::wstring nullstring;
+extern HINSTANCE g_dllInstance;
 BOOL g_ccbRender = true;
 BOOL g_ccbCache = true;
 HFONT g_alterGUIFont = nullptr;
@@ -91,12 +94,37 @@ bool AdmissionModuleLoaded(const wchar_t* name)
 {
 	return GetModuleHandleW(name) != nullptr;
 }
+
+renderer::RendererOwnership ProcessRendererOwnership()
+{
+	std::wstring owner;
+	DWORD length = GetEnvironmentVariableW(L"MACTYPE_RENDERER_OWNER", nullptr, 0);
+	while (length > owner.size())
+	{
+		owner.resize(length);
+		length = GetEnvironmentVariableW(
+			L"MACTYPE_RENDERER_OWNER", owner.data(), static_cast<DWORD>(owner.size()));
+	}
+	owner.resize(length);
+	return renderer::ClassifyRendererOwnership(
+		owner, renderer::path_text::ModulePath(g_dllInstance).value_or(std::wstring()));
+}
 } // namespace
+
+BOOL IsRendererOwner()
+{
+	return ProcessRendererOwnership() == renderer::RendererOwnership::self;
+}
 
 BOOL IsProcessExcluded()
 {
 	const auto policy = renderer::CurrentRendererPolicy();
-	return !policy || policy->process_excluded(
+	if (!policy)
+		return TRUE;
+	const renderer::RendererOwnership ownership = ProcessRendererOwnership();
+	if (ownership != renderer::RendererOwnership::unclaimed)
+		return ownership == renderer::RendererOwnership::other;
+	return policy->process_excluded(
 		AdmissionEnvironmentFlag(L"MACTYPE_FORCE_LOAD"),
 		AdmissionEnvironmentFlag(L"MACTYPE_FORCE_EXCLUDE"), AdmissionModuleLoaded);
 }
@@ -104,7 +132,13 @@ BOOL IsProcessExcluded()
 BOOL IsProcessUnload()
 {
 	const auto policy = renderer::CurrentRendererPolicy();
-	return !policy || policy->process_unload(
+	if (!policy)
+		return TRUE;
+	// A core that yields to another one still attaches: its injector expects a quiet skip,
+	// and refusing to load would read as a failure.
+	if (ProcessRendererOwnership() != renderer::RendererOwnership::unclaimed)
+		return FALSE;
+	return policy->process_unload(
 		AdmissionEnvironmentFlag(L"MACTYPE_FORCE_LOAD"), AdmissionModuleLoaded);
 }
 
@@ -445,14 +479,19 @@ HFONT WINAPI IMPL_CreateFontIndirectExW(CONST ENUMLOGFONTEXDV *penumlfex)
 {
 	if (!penumlfex) return nullptr;
 	TRACE(L"Creating font \"%s\"\n", penumlfex->elfEnumLogfontEx.elfLogFont.lfFaceName);
+	if (renderer::engine_font::TakeRequest())
 	{
-		if (penumlfex->elfEnumLogfontEx.elfLogFont.lfClipPrecision == FONT_MAGIC_NUMBER)
-		{
-			TRACE(L"Engine font, Ignored, ");
-			const_cast<ENUMLOGFONTEXDV*>(penumlfex)->elfEnumLogfontEx.elfLogFont.lfClipPrecision = 0;
-			return ORIG_CreateFontIndirectExW(penumlfex);
-		}
+		TRACE(L"Engine font, Ignored, ");
+		ENUMLOGFONTEXDV engineFont(*penumlfex);
+		engineFont.elfEnumLogfontEx.elfLogFont.lfClipPrecision = 0;
+		return ORIG_CreateFontIndirectExW(&engineFont);
 	}
+	// Another core's engine font keeps its mark until that core's own hook clears it.
+	if (penumlfex->elfEnumLogfontEx.elfLogFont.lfClipPrecision == FONT_MAGIC_NUMBER)
+		return ORIG_CreateFontIndirectExW(penumlfex);
+
+	if (!g_ccbRender)
+		return ORIG_CreateFontIndirectExW(penumlfex);
 
 	// A process that was already drawing when the hooks arrived keeps its
 	// stock GDI identities: a Qt GDI engine pairs the cmap of an HFONT made

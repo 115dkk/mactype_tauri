@@ -52,6 +52,18 @@ enum class UnityFontHookMode : unsigned char
 	allGames = 3,
 };
 
+// A process that hosts several MacType cores can name the one that renders, by the full
+// path of its module; every other core stays loaded without hooks.
+enum class RendererOwnership : unsigned char
+{
+	unclaimed,
+	self,
+	other,
+};
+
+[[nodiscard]] RendererOwnership ClassifyRendererOwnership(
+	const std::wstring& owner, const std::wstring& self) noexcept;
+
 struct HookPolicy final
 {
 	bool childProcesses = false;

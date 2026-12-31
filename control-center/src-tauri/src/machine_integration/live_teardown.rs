@@ -10,7 +10,7 @@ use super::legacy_mactray::{
     ServiceRuntimeState,
 };
 use super::legacy_migration::{
-    RemovalVerification, StartupReceiptScope, cancel_retirement_at_restart, disable_startup_scope,
+    RemovalVerification, StartupReceiptScope, abandon_pending_retirement, disable_startup_scope,
     prepare_backup, remove_after_verified, restore_startup_scope, retire_legacy_at_restart,
     rollback, stop_legacy,
 };
@@ -334,10 +334,12 @@ fn legacy_service_retires_at_a_restart_without_being_stopped() {
     retire_legacy_at_restart().expect("the running legacy service must be retirable");
     assert!(running("legacy service while a restart is pending"));
 
-    cancel_retirement_at_restart().expect("a pending retirement must be reversible");
-    assert!(!running("legacy service after cancelling the retirement"));
+    abandon_pending_retirement().expect("a pending retirement must be reversible");
+    assert!(!running("legacy service after abandoning the retirement"));
+    abandon_pending_retirement().expect("nothing is left to abandon");
+    assert!(!running("legacy service after a second removal"));
 
-    prepare_backup().expect("a cancelled retirement must allow a new backup");
+    prepare_backup().expect("an abandoned retirement must allow a new backup");
     retire_legacy_at_restart().expect("the legacy service must be retirable again");
     prepare_backup().expect("a pending retirement must still allow an immediate migration");
     assert!(running("legacy service with a second backup pending"));

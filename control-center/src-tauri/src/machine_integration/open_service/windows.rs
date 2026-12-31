@@ -62,12 +62,12 @@ pub(super) fn machine_roots() -> Result<(PathBuf, PathBuf), String> {
     snapshot::machine_roots_impl()
 }
 
-use rollback::rollback_open_service_snapshot;
 #[cfg(test)]
 pub(super) use rollback::{
     FileRollbackAction, plan_file_rollback, plan_generation_cleanup, remove_empty_directory,
     settled_receipts,
 };
+use rollback::{restore_optional_file, rollback_open_service_snapshot};
 
 #[cfg(test)]
 pub(super) use smoke::marker_x64_system_directory;

@@ -210,7 +210,7 @@ fn restore_receipted_optional_file(
     }
 }
 
-fn restore_optional_file(path: &Path, bytes: Option<&[u8]>) -> Result<(), String> {
+pub(super) fn restore_optional_file(path: &Path, bytes: Option<&[u8]>) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or_else(|| "protected state path has no parent".to_owned())?;

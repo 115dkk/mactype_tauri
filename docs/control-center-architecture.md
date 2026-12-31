@@ -19,8 +19,8 @@ the whole process, so two active cores would mix the applied profile into every 
 therefore starts the Helper with `MACTYPE_RENDERER_OWNER` set to the selected `MacType64.dll`: a core
 loaded from any other path stays loaded but installs no hooks. The owner also hooks font creation
 whatever `MacType.ini` selects, because the profile being previewed decides whether families are
-substituted. `EnableRender(FALSE)` turns off both drawing and substitution, which is what the native
-window's Windows half shows. Official cores ignore the variable.
+substituted. For the owner `EnableRender(FALSE)` turns off both drawing and substitution, which is what
+the native window's Windows half shows. Official cores ignore the variable.
 
 Preview pixels are rendered into a top-down 32-bit DIB and encoded through WIC. PNG bytes cross only the binary frame section. Tauri writes them under app-local data and the WebView reads the narrowly scoped asset URL; no base64 image is retained in application state.
 

@@ -5,7 +5,7 @@ if(NOT WIN32)
   message(FATAL_ERROR "mactype-preview is a Windows-only program")
 endif()
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+if(NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
   message(FATAL_ERROR "mactype-preview must be configured with -A x64")
 endif()
 

@@ -490,7 +490,8 @@ HFONT WINAPI IMPL_CreateFontIndirectExW(CONST ENUMLOGFONTEXDV *penumlfex)
 	if (penumlfex->elfEnumLogfontEx.elfLogFont.lfClipPrecision == FONT_MAGIC_NUMBER)
 		return ORIG_CreateFontIndirectExW(penumlfex);
 
-	if (!g_ccbRender)
+	// Applications other than the preview keep substitution when they turn rendering off.
+	if (!g_ccbRender && IsRendererOwner())
 		return ORIG_CreateFontIndirectExW(penumlfex);
 
 	// A process that was already drawing when the hooks arrived keeps its

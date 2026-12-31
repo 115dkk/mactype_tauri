@@ -85,7 +85,7 @@ export function ConsoleOverview() {
             { key: "profile", label: t("execution.summaryProfile"), value: <><code>{activeProfileName}</code>{execution.service.systemInjectionAction.state === "active" && <span className="console-tag">{t("files.inUseBadge")}</span>}</> },
             { key: "mode", label: t("overview.executionMode"), value: t(execution.service.serviceSummary.modeKey) },
             { key: "applied", label: t("overview.lastApplied"), value: lastAppliedTimeText },
-            { key: "preview", label: t("finding.preview"), value: <><StatusDot tone={helperConnected ? "ok" : "warn"} /> {helperConnected ? `${t("overview.checked")} · x86` : t("finding.waiting")}</> },
+            { key: "preview", label: t("finding.preview"), value: <><StatusDot tone={helperConnected ? "ok" : "warn"} /> {helperConnected ? `${t("overview.checked")} · x64` : t("finding.waiting")}</> },
             { key: "core", label: t("diagnostics.core"), value: <code>{shell.installation.status.coreVersion ?? t("diagnostics.unknown")}</code> },
           ]} />
           {execution.service.serviceSummary.notice?.kind === "restart-pending" && !execution.legacy.legacyTrayResolution && <div className="console-summary-actions"><ServiceSummaryNotice model={execution} /></div>}

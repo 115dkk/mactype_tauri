@@ -260,6 +260,24 @@ fn a_failed_immediate_migration_goes_back_to_waiting_for_the_restart() {
 }
 
 #[test]
+fn an_incomplete_restore_still_keeps_the_legacy_service_from_starting_with_the_new_one() {
+    let mut backend = FakeMigrationBackend {
+        fail_at: Some("restore-legacy"),
+        restart_pending: true,
+        verification: MigrationVerification {
+            telemetry_verified: false,
+            ..MigrationVerification::fully_verified()
+        },
+        ..FakeMigrationBackend::default()
+    };
+
+    let error = migrate_from_legacy(&mut backend, b"profile").unwrap_err();
+
+    assert_eq!(error.rollback, RollbackOutcome::Failed);
+    assert_eq!(backend.operations.last(), Some(&"retire-restored-legacy"));
+}
+
+#[test]
 fn repeating_a_scheduled_migration_never_reenables_the_legacy_start_on_failure() {
     let mut backend = FakeMigrationBackend {
         fail_at: Some("register-open-service"),

@@ -1,13 +1,12 @@
 # Independent distribution
 
-The installer does not require an existing MacType installation. CI builds the rendering core, manual loaders, fixed x86/x64 service helpers, Tauri Control Center, x64 Preview Helper, Rust host/setup, and a newly authored default profile from public source. The **신식 서비스** is therefore independent of the **레거시 서비스** and MacTray.
+The installer does not require an existing MacType installation. CI builds the rendering core, manual loaders, fixed x86/x64 service helpers, Tauri Control Center with its preview host, Rust host/setup, and a newly authored default profile from public source. The **신식 서비스** is therefore independent of the **레거시 서비스** and MacTray.
 
 ## Installed manifest
 
 - public installer: `MacType-Control-Center-Installer.exe`
 - Integration/Developer bundle: a README plus a complete `installation-tree` for upstream installer integration
 - application executable: `MacType Control Center.exe` (the detached file is not a complete package)
-- `mactype-preview.exe`
 - source-built `MacType.dll`, `MacType64.dll`, `MacType.Core.dll`, and `MacType64.Core.dll`
 - source-built `MacLoader.exe` and `MacLoader64.exe`
 - staged `service-runtime\mactype-service-setup.exe`

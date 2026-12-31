@@ -28,6 +28,10 @@ pub(crate) fn installation_root() -> Option<PathBuf> {
         .or_else(|| env::var_os("ProgramFiles").map(|path| PathBuf::from(path).join("MacType")))
 }
 
+pub fn dispatch_preview_host() -> Option<i32> {
+    preview::host::dispatch()
+}
+
 pub fn dispatch_privileged_command() -> Option<i32> {
     machine_integration::dispatch_privileged_command()
 }

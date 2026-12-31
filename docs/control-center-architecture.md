@@ -1,6 +1,6 @@
 # Control Center architecture
 
-The Tauri process never loads a MacType core itself. It owns profile files, validation, the child-process lifecycle, and the WebView. `mactype-preview.exe` is the only process allowed to load the selected installation's `MacType64.dll`.
+The Tauri process never loads a MacType core itself. It owns profile files, validation, the child-process lifecycle, and the WebView. Previews run in a second process of the same executable, started with `--preview-host`; this Helper is the only process allowed to load the selected installation's `MacType64.dll`.
 
 ## Machine integration terminology
 
@@ -10,7 +10,7 @@ The Tauri process never loads a MacType core itself. It owns profile files, vali
 
 ## Preview boundary
 
-The parent starts the Helper directly with `std::process::Command`, redirected stdin/stdout/stderr, and no shell. MTPC v1 frames have fixed little-endian headers and bounded JSON/PNG lengths. A reader thread consumes responses while stderr is retained in a 100-line diagnostic buffer. Requests time out after two seconds; the parent terminates and restarts the Helper once before returning an error.
+The Helper is a separate process because a core hooks its whole process, cannot be unloaded, and holds one set of settings, and because a crash there must not take unsaved edits with it. Its code is C++ in `preview-helper/`, linked into the application by the `mactype-preview-host` crate; `preview/host.rs` starts it and recognizes the role before anything else runs. There is no second executable to find or to match by version. The parent uses `std::process::Command`, redirected stdin/stdout/stderr, and no shell. MTPC v1 frames have fixed little-endian headers and bounded JSON/PNG lengths. A reader thread consumes responses while stderr is retained in a 100-line diagnostic buffer. Requests time out after two seconds; the parent terminates and restarts the Helper once before returning an error.
 
 The Helper validates an x64 PE image, `MacType.ini`, and `CreateControlCenter`. `EasyHK64.dll` is optional because the independent `Rel+Detours` package has no external EasyHook runtime dependency. Current public installers do not all export `DllGetVersion`, so that export is reported as an optional capability and `IControlCenter::GetVersion` is the authoritative core version. All `IControlCenter` mutation and GDI rendering remains in the Helper process.
 

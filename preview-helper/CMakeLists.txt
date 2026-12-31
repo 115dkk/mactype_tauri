@@ -1,37 +1,14 @@
+# The host itself is compiled into the Control Center by build.rs. This project
+# builds its native tests.
 cmake_minimum_required(VERSION 3.24)
-project(mactype_preview LANGUAGES CXX)
+project(mactype_preview_tests LANGUAGES CXX)
 
 if(NOT WIN32)
-  message(FATAL_ERROR "mactype-preview is a Windows-only program")
+  message(FATAL_ERROR "The preview host is Windows-only")
 endif()
 
 if(NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
-  message(FATAL_ERROR "mactype-preview must be configured with -A x64")
-endif()
-
-add_executable(mactype-preview
-  main.cpp
-  preview_runtime.cpp
-  protocol.cpp
-  json_document.cpp
-  png_encoder.cpp
-  installation_check.cpp
-  include/generated_settings.h
-  include/generated_native_preview.h
-  include/json_document.h
-  include/png_encoder.h
-  include/installation_check.h
-  include/legacy_control_center.h
-  include/preview_runtime.h
-  include/protocol.h
-)
-target_compile_features(mactype-preview PRIVATE cxx_std_20)
-target_include_directories(mactype-preview PRIVATE include)
-target_compile_definitions(mactype-preview PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(mactype-preview PRIVATE windowscodecs ole32 shlwapi comctl32 comdlg32 uxtheme)
-if(MSVC)
-  target_compile_options(mactype-preview PRIVATE /W4 /WX /permissive- /utf-8 /guard:cf)
-  target_link_options(mactype-preview PRIVATE /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT)
+  message(FATAL_ERROR "The preview host tests must be configured with -A x64")
 endif()
 
 include(CTest)

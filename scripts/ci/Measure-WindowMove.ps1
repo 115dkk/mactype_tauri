@@ -2,11 +2,9 @@
 param(
     [Parameter(Mandatory)]
     [string] $Executable,
-    [Parameter(Mandatory)]
-    [string] $PreviewHelper,
     # An installation root with MacType64.dll and MacType.ini. When omitted, a
-    # root is assembled from the helper build's fake MacType64.dll, which is
-    # enough for the helper to render specimens.
+    # root is assembled from the fake MacType64.dll of the preview host tests,
+    # which is enough to render specimens.
     [string] $InstallationRoot,
     [string] $OutputRoot = 'artifacts/window-move-probe',
     [string] $Skins = 'classic,console,fluent,cupertino',
@@ -29,7 +27,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $resolvedExecutable = (Resolve-Path -LiteralPath $Executable).Path
-$resolvedPreviewHelper = (Resolve-Path -LiteralPath $PreviewHelper).Path
 $outputRoot = Join-Path $root $OutputRoot
 New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
 
@@ -49,9 +46,9 @@ if ($InstallationRoot) {
         Get-ChildItem -LiteralPath $sourceIni -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $fixtureRoot 'ini') -Recurse -Force }
     }
 } else {
-    $helperDirectory = Split-Path -Parent $resolvedPreviewHelper
+    $helperDirectory = Join-Path $root 'build\preview-helper\Release'
     $fakeCore = Join-Path $helperDirectory 'MacType64.dll'
-    if (-not (Test-Path -LiteralPath $fakeCore)) { throw "No installation root was given and the helper build has no fake MacType64.dll at $fakeCore (build the helper with -DBUILD_TESTING=ON)." }
+    if (-not (Test-Path -LiteralPath $fakeCore)) { throw "No installation root was given and the preview host tests have no fake MacType64.dll at $fakeCore (run .github/scripts/Build-ControlCenter.ps1)." }
     Copy-Item -LiteralPath $fakeCore -Destination (Join-Path $fixtureRoot 'MacType64.dll') -Force
     $fakeHook = Join-Path $helperDirectory 'EasyHK64.dll'
     if (Test-Path -LiteralPath $fakeHook) { Copy-Item -LiteralPath $fakeHook -Destination (Join-Path $fixtureRoot 'EasyHK64.dll') -Force }
@@ -67,7 +64,6 @@ $previousLocalAppData = $env:LOCALAPPDATA
 $process = $null
 try {
     $env:MACTYPE_HOME = $fixtureRoot
-    $env:MACTYPE_PREVIEW_HELPER = $resolvedPreviewHelper
     $env:LOCALAPPDATA = $localAppData
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$CdpPort"
     Remove-Item Env:MACTYPE_CI_SMOKE_FILE -ErrorAction SilentlyContinue
@@ -91,6 +87,5 @@ finally {
     $env:LOCALAPPDATA = $previousLocalAppData
     Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
     Remove-Item Env:MACTYPE_HOME -ErrorAction SilentlyContinue
-    Remove-Item Env:MACTYPE_PREVIEW_HELPER -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $probeRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

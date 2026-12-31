@@ -142,7 +142,6 @@ function Test-DistributionPolicy {
     foreach ($bundleToken in @(
         'installation-tree',
         'MacType Control Center.exe',
-        'mactype-preview.exe',
         'service-runtime',
         'manifest.json',
         'INTEGRATION_DEVELOPER_README.md'

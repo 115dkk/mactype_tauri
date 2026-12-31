@@ -4,6 +4,7 @@ use tauri::{AppHandle, State};
 
 mod commands;
 mod helper;
+pub(crate) mod host;
 mod installation;
 mod protocol;
 mod render;

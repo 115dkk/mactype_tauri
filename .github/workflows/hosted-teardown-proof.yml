@@ -431,7 +431,7 @@ jobs:
         run: |
           # MacTray registers itself, so the proofs meet the exact identity an
           # installed machine has instead of a hand-written copy of it.
-          $registration = Start-Process $env:MACTRAY_PATH -ArgumentList '/install', '/silent' -PassThru
+          $registration = Start-Process $env:MACTRAY_PATH -ArgumentList '-service', '-install', '-silent' -PassThru
           if (-not $registration.WaitForExit(30000)) {
             Stop-Process -Id $registration.Id -Force
             throw 'MacTray did not finish registering its service within 30 seconds'

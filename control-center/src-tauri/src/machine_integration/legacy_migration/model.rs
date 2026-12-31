@@ -1,6 +1,6 @@
 use super::super::legacy_mactray::{
     LegacyScmSnapshot, LegacyServiceStatus, ServiceConfiguration, ServicePresence,
-    ServiceRuntimeState,
+    ServiceRuntimeState, is_official_display_name,
 };
 use super::super::open_service::action_failure::{ActionBlocker, ActionFailure};
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,7 @@ pub(super) const CONFIGURATION_BACKUP: &str = "MacType.ini.backup";
 pub(super) const ACTIVE_PROFILE_BACKUP: &str = "active-profile.ini.backup";
 pub(super) const SERVICE_REGISTRY_EXPORT: &str = "service.reg";
 pub(super) const SERVICE_REGISTRY_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Services\MacType";
+const LEGACY_AUTOMATIC_START: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -147,6 +148,34 @@ pub(super) fn require_owned_legacy_service(
     }
 }
 
+/// The service state a rollback restores. A disabled start is what retirement
+/// leaves behind, and an owned service has no other start type than automatic
+/// to go back to.
+pub(super) fn restorable_snapshot(mut snapshot: LegacyScmSnapshot) -> LegacyScmSnapshot {
+    snapshot.configuration.start_type = LEGACY_AUTOMATIC_START;
+    snapshot
+}
+
+/// Where a verified removal continues from. `BackupPrepared` is also reached
+/// when a Windows restart, not this program, ended the retired service.
+pub(super) fn removal_starts_from(
+    stage: Option<MigrationStage>,
+    snapshot: &LegacyScmSnapshot,
+) -> Result<MigrationStage, String> {
+    if snapshot.state != ServiceRuntimeState::Stopped {
+        return Err("legacy service resumed after migration stop".to_owned());
+    }
+    match stage {
+        Some(MigrationStage::LegacyStopped) => Ok(MigrationStage::LegacyStopped),
+        Some(MigrationStage::BackupPrepared)
+            if snapshot.configuration.start_type != LEGACY_AUTOMATIC_START =>
+        {
+            Ok(MigrationStage::BackupPrepared)
+        }
+        _ => Err("legacy service must be stopped before verified removal".to_owned()),
+    }
+}
+
 pub(super) fn contained_profile_path(root: &Path, configured: &Path) -> Result<PathBuf, String> {
     if configured
         .components()
@@ -266,9 +295,9 @@ pub(super) fn validate_service_configuration(
     let quoted = format!("\"{trusted}\" -service");
     let unquoted = format!("{trusted} -service");
     if configuration.service_type != 0x10
-        || configuration.start_type != 2
+        || configuration.start_type != LEGACY_AUTOMATIC_START
         || configuration.error_control != 1
-        || configuration.display_name != "MacType"
+        || !is_official_display_name(&configuration.display_name)
         || configuration.load_order_group.is_some()
         || configuration.tag_id != 0
         || !configuration.account.eq_ignore_ascii_case("LocalSystem")

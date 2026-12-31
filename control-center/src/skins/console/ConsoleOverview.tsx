@@ -1,6 +1,7 @@
 import { AppWindow, Contrast, ExternalLink, Eye, Pencil, RefreshCw } from "lucide-react";
 import { Segmented } from "../../components/Segmented";
 import { StatusDot } from "../../components/StatusDot";
+import { ExecutionMessages, MigrationConfirmation, ServiceSummaryNotice } from "../../features/execution/ExecutionParts";
 import { useAppliedProfileEntry } from "../../features/files/useAppliedProfileEntry";
 import { clockText, useOverviewModel } from "../../features/overview/useOverviewModel";
 import { useOverviewSpecimen } from "../../features/preview/useOverviewSpecimen";
@@ -33,7 +34,7 @@ export function ConsoleOverview() {
       actions={<>
         <button className="button secondary" onClick={refresh} type="button"><RefreshCw aria-hidden="true" size={14} /> {t("execution.refresh")}</button>
         {execution.service.serviceSummary.actions.map((action) => (
-          <button className={`button ${action.tone === "primary" ? "primary" : "secondary"}${action.tone === "danger" ? " danger" : ""}`} disabled={!action.enabled} key={action.command} onClick={() => execution.service.runSummaryAction(action.command)} type="button">{execution.service.serviceBusy === action.command ? t("execution.serviceWorking") : t(action.labelKey)}</button>
+          <button className={`button ${action.tone === "primary" ? "primary" : "secondary"}${action.tone === "danger" ? " danger" : ""}`} disabled={!action.enabled} key={action.command} onClick={() => execution.service.runSummaryAction(action.command)} ref={action.command === "migrate-from-legacy" ? execution.migration.migrationTriggerRef : undefined} type="button">{execution.service.serviceBusy === action.command ? t("execution.serviceWorking") : t(action.labelKey)}</button>
         ))}
       </>}
       bodyClassName="console-cols-main-side"
@@ -66,6 +67,7 @@ export function ConsoleOverview() {
 
       <div className="console-stack">
         <ConsolePanel
+          className="console-service-panel"
           footer={<>
             <button className="button secondary" onClick={() => shell.operations.editInTuner()} type="button">{t("files.editInTuner")}</button>
             <span className="console-spacer" />
@@ -86,6 +88,8 @@ export function ConsoleOverview() {
             { key: "preview", label: t("finding.preview"), value: <><StatusDot tone={helperConnected ? "ok" : "warn"} /> {helperConnected ? `${t("overview.checked")} · x86` : t("finding.waiting")}</> },
             { key: "core", label: t("diagnostics.core"), value: <code>{shell.installation.status.coreVersion ?? t("diagnostics.unknown")}</code> },
           ]} />
+          {execution.service.serviceSummary.notice?.kind === "restart-pending" && !execution.legacy.legacyTrayResolution && <div className="console-summary-actions"><ServiceSummaryNotice model={execution} /></div>}
+          {(execution.messages.message || execution.messages.error) && <div className="console-messages"><ExecutionMessages model={execution} /></div>}
         </ConsolePanel>
 
         <ConsolePanel
@@ -101,6 +105,7 @@ export function ConsoleOverview() {
           {folderMessage && <p className="console-muted activity-folder-message" aria-live="polite">{folderMessage}</p>}
         </ConsolePanel>
       </div>
+      <MigrationConfirmation model={execution} />
     </ConsoleFrame>
   );
 }

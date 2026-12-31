@@ -182,6 +182,17 @@ impl RuntimeInstaller {
             .recover_with_service_binding(inspect_service_binding, restore_previous_service_binding)
     }
 
+    /// Whether a migration still holds pins. They record every runtime exactly
+    /// as it was captured, including whether a profile lay beside it.
+    pub fn migration_is_in_progress(&self) -> Result<bool, SetupError> {
+        let pins = self.generation_store().migration_runtime_pins_root();
+        match std::fs::read_dir(&pins) {
+            Ok(mut entries) => Ok(entries.next().transpose()?.is_some()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub fn restore_pinned_current_with_health_check<F>(
         &self,
         health_check: F,

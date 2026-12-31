@@ -111,6 +111,7 @@ const galleryLegacyService: LegacyMacTrayStatus = {
   migrationAvailable: true,
   migrationBackupAvailable: false,
   blocksActivation: true,
+  restartPending: false,
 };
 
 const serviceRuntimeValues: ReadonlyArray<ServiceRuntimeState> = [
@@ -258,6 +259,7 @@ export function galleryExecutionStatus(query: GalleryQuery): ExecutionStatus {
       canStop: !legacyForeign && !legacyUncertain && !appInitConflict && legacyState === "running",
       migrationAvailable: !legacyRetired && migrationAvailable,
       blocksActivation: !legacyRetired,
+      restartPending: query.get("legacy-restart-pending") === "1",
     } : null,
     legacyTray,
     registryModeDetected: appInitConflict,
@@ -311,6 +313,9 @@ function withGalleryLegacyTrayPolicy(
           ...current.legacyMacTray,
           migrationAvailable: current.legacyMacTray.blocksActivation && migrationAvailable,
           canRemove: legacyTray.conflict === "clear" && current.legacyMacTray.canRemove,
+          restartPending: current.legacyMacTray.restartPending
+            && (service.installation === "current" || service.installation === "outdated")
+            && !service.configurationDrift,
         }
       : null,
   };
@@ -403,6 +408,24 @@ export function transitionGalleryExecutionStatus(
   if (action === "remove-legacy") {
     return withGalleryLegacyTrayPolicy({ ...current, legacyMacTray: null }, current.legacyTray);
   }
+  if (action === "migrate-from-legacy-on-restart") {
+    return withGalleryLegacyTrayPolicy({
+      ...current,
+      systemInjectionActive: false,
+      systemService: {
+        ...current.systemService,
+        backend: "open-source",
+        installation: "current",
+        configurationDrift: false,
+        runtime: "stopped",
+        health: "unknown",
+        activeProfileDigest: null,
+      },
+      legacyMacTray: current.legacyMacTray
+        ? { ...current.legacyMacTray, migrationBackupAvailable: true, restartPending: true }
+        : null,
+    }, current.legacyTray);
+  }
 
   const defaultApplied = (action === "start" || action === "publish-profile") && !current.activeProfile;
   return withGalleryLegacyTrayPolicy({
@@ -420,6 +443,7 @@ export function transitionGalleryExecutionStatus(
           canRemove: true,
           migrationBackupAvailable: true,
           blocksActivation: false,
+          restartPending: false,
         }
       : current.legacyMacTray,
   }, current.legacyTray);

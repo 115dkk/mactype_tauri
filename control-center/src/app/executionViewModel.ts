@@ -48,6 +48,7 @@ export type ServiceSummaryNoticeKind =
   | "profile-mismatch"
   | "repair"
   | "removal-pending"
+  | "restart-pending"
   | "upgrade";
 
 export interface ServiceSummaryNotice {
@@ -76,6 +77,8 @@ export interface ProfileIndicator {
   kind: ProfileIndicatorKind;
   labelKey: MessageKey;
 }
+
+export type LegacyMigrationMode = "immediate" | "restart-or-immediate" | "restart-pending";
 
 export interface ServicePackageNotice {
   kind: "not-installed" | "incomplete" | "untrusted";
@@ -109,6 +112,7 @@ export interface ExecutionViewModel {
   canRepair: boolean;
   canRemove: boolean;
   canMigrateLegacy: boolean;
+  legacyMigrationMode: LegacyMigrationMode;
   canRemoveLegacy: boolean;
 }
 
@@ -274,6 +278,8 @@ function projectServiceSummary(
         titleKey: "execution.legacyServiceUncertainTitle",
         descriptionKey: "execution.legacyServiceUncertainDescription",
       };
+    } else if (legacy?.restartPending) {
+      notice = { kind: "restart-pending", ...legacyRestartPendingCopy };
     } else {
       notice = canMigrateLegacy
         ? {
@@ -332,7 +338,9 @@ function projectServiceSummary(
   if (legacyTrayConflict || foreignService || inaccessibleService || serviceRemovalPending) {
     actions = [];
   } else if (canMigrateLegacy) {
-    actions = [action("migrate-from-legacy", "execution.migrateLegacy", true)];
+    actions = status?.legacyMacTray?.restartPending
+      ? [action("migrate-from-legacy", "execution.migrationSwitchNow", true, "secondary")]
+      : [action("migrate-from-legacy", "execution.migrateLegacy", true)];
   } else if (status?.registryModeDetected || legacyBlocksActivation) {
     if (service?.runtime === "running") {
       actions = [action("stop", "execution.serviceStop", service.canStop, "secondary")];
@@ -403,6 +411,11 @@ const systemInjectionCopy: Record<SystemInjectionState, { titleKey: MessageKey; 
   },
 };
 
+const legacyRestartPendingCopy: { titleKey: MessageKey; descriptionKey: MessageKey } = {
+  titleKey: "execution.legacyRestartPendingTitle",
+  descriptionKey: "execution.legacyRestartPendingDescription",
+};
+
 function legacyServiceCopy(
   legacy: LegacyMacTrayStatus | null | undefined,
 ): { titleKey: MessageKey; descriptionKey: MessageKey } {
@@ -418,6 +431,7 @@ function legacyServiceCopy(
       descriptionKey: "execution.legacyServiceUncertainDescription",
     };
   }
+  if (legacy?.restartPending) return legacyRestartPendingCopy;
   return systemInjectionCopy["legacy-service-migrate"];
 }
 
@@ -493,6 +507,11 @@ function projectLegacyTrayResolution(status: LegacyTrayStatus | undefined): Lega
 
 function legacyServiceBlocksActivation(legacy: LegacyMacTrayStatus | null | undefined): boolean {
   return Boolean(legacy?.blocksActivation);
+}
+
+function projectLegacyMigrationMode(legacy: LegacyMacTrayStatus | null | undefined): LegacyMigrationMode {
+  if (legacy?.restartPending) return "restart-pending";
+  return legacy?.state === "running" ? "restart-or-immediate" : "immediate";
 }
 
 function projectSystemInjectionAction(
@@ -640,6 +659,7 @@ export function projectExecutionView(
     canRepair,
     canRemove,
     canMigrateLegacy,
+    legacyMigrationMode: projectLegacyMigrationMode(legacy),
     canRemoveLegacy: Boolean(idle && !legacyTrayConflict && legacy?.canRemove),
   };
 }

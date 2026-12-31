@@ -2,6 +2,7 @@ use std::path::Path;
 
 use mactype_service_contract::{LEGACY_SERVICE_NAME, owned_service_identity};
 use mactype_service_platform::{ServiceAccess, ServiceState};
+use windows_sys::Win32::System::Services::SERVICE_DISABLED;
 
 use super::ServiceManager;
 use super::configuration::{observed_configuration, quoted_image_path};
@@ -44,6 +45,18 @@ impl ServiceManager {
             Ok(None) => ConflictObservation::Clear,
             Err(_) => ConflictObservation::Unknown,
         }
+    }
+
+    /// Whether the legacy service runs now and never starts again, which is how
+    /// a migration leaves it to retire at the next Windows restart.
+    pub fn legacy_retires_at_restart(&self) -> Result<bool, SetupError> {
+        let Some(service) =
+            self.open_named_service(LEGACY_SERVICE_NAME, ServiceAccess::QueryStatusAndConfig)?
+        else {
+            return Ok(false);
+        };
+        Ok(service.status()?.state == ServiceState::Running
+            && service.config()?.start_type == SERVICE_DISABLED)
     }
 
     pub fn owned_service_points_to(&self, expected_binary: &Path) -> Result<bool, SetupError> {

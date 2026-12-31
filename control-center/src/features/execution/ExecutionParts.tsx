@@ -1,6 +1,6 @@
 import { useI18n } from "../../i18n/i18n";
 import { AlertTriangle, Check, FileClock, FileCode2, FolderOpen, LogOut, Play, PowerOff, RefreshCw, ShieldAlert, Trash2, Upload, UserPlus, Wrench } from "lucide-react";
-import type { ExecutionModel } from "./useExecutionModel";
+import { isLegacyMigration, type ExecutionModel } from "./useExecutionModel";
 
 interface PartProps {
   model: ExecutionModel;
@@ -15,6 +15,7 @@ interface PartProps {
 export function MigrationConfirmation({ model }: PartProps) {
   const { t } = useI18n();
   if (!model.migration.migrationConfirmationOpen) return null;
+  const { canMigrateLegacy, legacyMigrationMode } = model.service.executionView;
   return (
     <div className="confirmation-backdrop">
       <section
@@ -34,12 +35,26 @@ export function MigrationConfirmation({ model }: PartProps) {
         <ol>
           <li>{t("execution.migrationConfirmStrictCheck")}</li>
           <li>{t("execution.migrationConfirmBackup")}</li>
-          <li>{t("execution.migrationConfirmSwitch")}</li>
+          <li>{t(legacyMigrationMode === "restart-or-immediate" ? "execution.migrationConfirmSwitchOnRestart" : "execution.migrationConfirmSwitch")}</li>
           <li>{t("execution.migrationConfirmRollback")}</li>
         </ol>
+        {legacyMigrationMode !== "immediate" && (
+          <p className="migration-confirmation-note" id="migration-switch-now-consequence">{t("execution.migrationSwitchNowConsequence")}</p>
+        )}
         <div className="migration-confirmation-actions">
           <button className="button secondary" onClick={model.migration.closeMigrationConfirmation} ref={model.migration.migrationCancelRef} type="button">{t("execution.migrationCancel")}</button>
-          <button className="button primary" disabled={!model.service.executionView.canMigrateLegacy} onClick={() => void model.migration.confirmMigration()} type="button">{t("execution.migrationContinue")}</button>
+          <button
+            aria-describedby={legacyMigrationMode === "immediate" ? undefined : "migration-switch-now-consequence"}
+            className={legacyMigrationMode === "restart-or-immediate" ? "button secondary" : "button primary"}
+            disabled={!canMigrateLegacy}
+            onClick={() => void model.migration.confirmMigration("migrate-from-legacy")}
+            type="button"
+          >
+            {t(legacyMigrationMode === "immediate" ? "execution.migrationContinue" : "execution.migrationSwitchNow")}
+          </button>
+          {legacyMigrationMode === "restart-or-immediate" && (
+            <button className="button primary" disabled={!canMigrateLegacy} onClick={() => void model.migration.confirmMigration("migrate-from-legacy-on-restart")} type="button">{t("execution.migrationSwitchOnRestart")}</button>
+          )}
         </div>
       </section>
     </div>
@@ -78,20 +93,27 @@ export function LegacyTrayConflict({ model }: PartProps) {
   );
 }
 
+export function ServiceSummaryNotice({ model }: PartProps) {
+  const { t } = useI18n();
+  const { notice } = model.service.serviceSummary;
+  if (!notice) return null;
+  return (
+    <div className="service-summary-notice" data-kind={notice.kind} data-prominent-exception>
+      {notice.kind === "repair" ? <Wrench aria-hidden="true" size={19} /> : <ShieldAlert aria-hidden="true" size={19} />}
+      <div className="service-summary-notice-copy">
+        <strong>{t(notice.titleKey)}</strong>
+        {notice.descriptionKey && <p>{t(notice.descriptionKey)}</p>}
+      </div>
+    </div>
+  );
+}
+
 export function ServiceSummaryNoticeAndActions({ model }: PartProps) {
   const { t } = useI18n();
   const { serviceSummary } = model.service;
   return (
     <>
-      {serviceSummary.notice && (
-        <div className="service-summary-notice" data-kind={serviceSummary.notice.kind} data-prominent-exception>
-          {serviceSummary.notice.kind === "repair" ? <Wrench aria-hidden="true" size={19} /> : <ShieldAlert aria-hidden="true" size={19} />}
-          <div className="service-summary-notice-copy">
-            <strong>{t(serviceSummary.notice.titleKey)}</strong>
-            {serviceSummary.notice.descriptionKey && <p>{t(serviceSummary.notice.descriptionKey)}</p>}
-          </div>
-        </div>
-      )}
+      <ServiceSummaryNotice model={model} />
       <div className="service-summary-actions">
         {serviceSummary.actions.map((action) => (
           <button
@@ -182,7 +204,7 @@ export function LegacyServiceControls({ model }: PartProps) {
         {legacyService.presence === "inaccessible" && <p className="warning-text">{t("execution.legacyServiceUncertainDescription")}</p>}
       </div>
       <div className="service-actions">
-        <button className="button secondary" disabled={!executionView.canMigrateLegacy} onClick={model.migration.openMigrationConfirmation} type="button">{serviceBusy === "migrate-from-legacy" ? t("execution.serviceWorking") : t("execution.migrateLegacy")}</button>
+        <button className="button secondary" disabled={!executionView.canMigrateLegacy} onClick={() => model.migration.openMigrationConfirmation(model.migration.migrationDetailTriggerRef)} ref={model.migration.migrationDetailTriggerRef} type="button">{isLegacyMigration(serviceBusy) ? t("execution.serviceWorking") : t(executionView.legacyMigrationMode === "restart-pending" ? "execution.migrationSwitchNow" : "execution.migrateLegacy")}</button>
         <button className="button secondary danger" disabled={!executionView.canRemoveLegacy} onClick={() => void model.service.manageService("remove-legacy")} type="button">{serviceBusy === "remove-legacy" ? t("execution.serviceWorking") : t("execution.removeLegacy")}</button>
       </div>
     </div>

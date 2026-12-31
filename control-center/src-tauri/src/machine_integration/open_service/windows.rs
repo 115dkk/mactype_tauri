@@ -1,8 +1,8 @@
 use super::*;
 use mactype_service_contract::{
-    IMMUTABLE_RUNTIME_FILES, InjectionArchitecture, MAX_MIGRATION_RUNTIME_PIN_BYTES,
-    MAX_PROFILE_BYTES, MAX_RUNTIME_FILE_BYTES, MachinePaths, MigrationPinnedRuntime,
-    MigrationRuntimePin, runtime_generation_id, sha256_digest,
+    IMMUTABLE_RUNTIME_FILES, InjectedTarget, InjectionArchitecture,
+    MAX_MIGRATION_RUNTIME_PIN_BYTES, MAX_PROFILE_BYTES, MAX_RUNTIME_FILE_BYTES, MachinePaths,
+    MigrationPinnedRuntime, MigrationRuntimePin, runtime_generation_id, sha256_digest,
 };
 use mactype_service_platform::{KnownFolder, MachineKind, Process, ProcessAccess};
 use serde::Deserialize;
@@ -22,7 +22,7 @@ use windows_sys::Win32::{
         IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386,
         IMAGE_FILE_MACHINE_UNKNOWN,
     },
-    System::Threading::CREATE_NO_WINDOW,
+    System::Threading::DETACHED_PROCESS,
 };
 
 #[cfg(test)]
@@ -50,7 +50,10 @@ mod runtime_pin;
 mod smoke;
 mod snapshot;
 
-pub(super) use backend::SystemMigrationBackend;
+pub(super) use backend::{
+    SystemMigrationBackend, remove_open_service, resume_legacy_without_successor,
+    starts_with_windows,
+};
 use mutation::*;
 use runtime_pin::*;
 use snapshot::*;
@@ -59,11 +62,12 @@ pub(super) fn machine_roots() -> Result<(PathBuf, PathBuf), String> {
     snapshot::machine_roots_impl()
 }
 
-use rollback::rollback_open_service_snapshot;
 #[cfg(test)]
 pub(super) use rollback::{
     FileRollbackAction, plan_file_rollback, plan_generation_cleanup, remove_empty_directory,
+    settled_receipts,
 };
+use rollback::{restore_optional_file, rollback_open_service_snapshot};
 
 #[cfg(test)]
 pub(super) use smoke::marker_x64_system_directory;

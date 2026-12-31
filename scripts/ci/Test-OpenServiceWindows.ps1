@@ -265,6 +265,11 @@ function Assert-GenerationBoundMarkerTelemetry(
             throw "$architecture marker has no matching generation-bound injection telemetry."
         }
         $success = $telemetry.lastSuccess
+        # Migration looks its own markers up by this list, so the exact marker
+        # has to be in it even after later targets replaced lastSuccess.
+        if (@($telemetry.recentTargets | ForEach-Object { [uint32] $_.pid }) -notcontains $marker.pid) {
+            throw "$architecture marker PID $($marker.pid) is missing from the recent injection targets."
+        }
         if ($success.profileDigest -cne "sha256:$ExpectedDigest") {
             throw "$architecture marker telemetry is bound to the wrong profile digest."
         }
@@ -618,6 +623,33 @@ try {
     if ((Get-Service -Name $serviceName).Status -ne 'Stopped') { throw 'Repair changed a previously stopped service to Running.' }
     Assert-ActiveRuntimeProfile -ExpectedBytes $profileA -ExpectedDigest $digestA `
         -Phase 'stopped repair' -Suspended
+
+    # While a migration waits for a Windows restart, the legacy service runs
+    # with its start disabled. Setup then keeps the profile of the stopped
+    # installation, because SCM alone starts it after that restart.
+    if (Get-Service -Name 'MacType' -ErrorAction SilentlyContinue) {
+        throw 'A MacType service exists before the hand-over stand-in is created.'
+    }
+    New-Service -Name 'MacType' -StartupType Manual `
+        -BinaryPathName (Join-Path $env:SystemRoot 'System32\locator.exe') | Out-Null
+    try {
+        Start-Service -Name 'MacType'
+        Set-Service -Name 'MacType' -StartupType Disabled
+        $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'repair'
+        if ((Get-Service -Name $serviceName).Status -ne 'Stopped') {
+            throw 'Repair started the service while a restart was pending.'
+        }
+        Assert-ActiveRuntimeProfile -ExpectedBytes $profileA -ExpectedDigest $digestA `
+            -Phase 'waiting for a restart'
+    } finally {
+        Stop-Service -Name 'MacType' -Force -ErrorAction SilentlyContinue
+        & sc.exe delete MacType | Out-Null
+    }
+    Start-Service -Name $serviceName
+    Assert-PersistedReadyHealth -ExpectedDigest $digestA -Phase 'start by SCM alone'
+    $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'stop'
+    Assert-ActiveRuntimeProfile -ExpectedBytes $profileA -ExpectedDigest $digestA `
+        -Phase 'stop after the hand-over' -Suspended
     if ($LeaveInstalledForReboot) {
         $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'start'
         Assert-ActiveRuntimeProfile -ExpectedBytes $profileA -ExpectedDigest $digestA -Phase 'pre-reboot start'

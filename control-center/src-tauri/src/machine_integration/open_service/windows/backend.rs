@@ -16,7 +16,7 @@ pub(in crate::machine_integration::open_service) fn remove_open_service(
 ) -> Result<(), ActionFailure> {
     let restart_was_pending = restart_is_pending();
     let removed = remove();
-    if !restart_was_pending || !open_service_goes_away() {
+    if !restart_was_pending || (removed.is_err() && !open_service_goes_away()) {
         return removed;
     }
     match (removed, resume_legacy()) {

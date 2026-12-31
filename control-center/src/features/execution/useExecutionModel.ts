@@ -12,6 +12,12 @@ export interface ExecutionModelOptions {
   onReady?: () => void;
 }
 
+export type LegacyMigrationAction = Extract<SystemServiceAction, "migrate-from-legacy" | "migrate-from-legacy-on-restart">;
+
+export function isLegacyMigration(action: string | null): action is LegacyMigrationAction {
+  return action === "migrate-from-legacy" || action === "migrate-from-legacy-on-restart";
+}
+
 /* The service page state machine, shared by every skin. A skin composes the
    rows, toolbars and dialogs differently, but the actions, busy flags,
    messages and the projected view come from this one hook, so the CI smoke
@@ -66,12 +72,13 @@ export interface ExecutionTargets {
 
 export interface ExecutionMigration {
   closeMigrationConfirmation: () => void;
-  confirmMigration: () => Promise<void>;
+  confirmMigration: (action: LegacyMigrationAction) => Promise<void>;
   handleMigrationDialogKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
   migrationCancelRef: RefObject<HTMLButtonElement | null>;
   migrationConfirmationOpen: boolean;
+  migrationDetailTriggerRef: RefObject<HTMLButtonElement | null>;
   migrationTriggerRef: RefObject<HTMLButtonElement | null>;
-  openMigrationConfirmation: () => void;
+  openMigrationConfirmation: (opener: RefObject<HTMLButtonElement | null>) => void;
 }
 
 export interface ExecutionMessages {
@@ -100,6 +107,8 @@ export function useExecutionModel({ ciSmoke = false, onReady }: ExecutionModelOp
   const [legacyTrayBusy, setLegacyTrayBusy] = useState<"exit" | "disable-autostart" | null>(null);
   const [migrationConfirmationOpen, setMigrationConfirmationOpen] = useState(false);
   const migrationTriggerRef = useRef<HTMLButtonElement>(null);
+  const migrationDetailTriggerRef = useRef<HTMLButtonElement>(null);
+  const migrationOpenerRef = useRef(migrationTriggerRef);
   const migrationCancelRef = useRef<HTMLButtonElement>(null);
   /* Callers pass onReady as an inline closure, so it changes on every render.
      Reading it through a ref keeps refresh stable; otherwise each status
@@ -227,18 +236,20 @@ export function useExecutionModel({ ciSmoke = false, onReady }: ExecutionModelOp
               : t("execution.systemActivated"))
             : action === "migrate-from-legacy"
               ? t("execution.migrationComplete")
-              : action === "remove-legacy"
-                ? t("execution.legacyRemoved")
-                : action === "start" && defaultApplied
-                  ? t("execution.serviceStartedWithDefaultProfile", { name: appliedName })
-                  : t("execution.serviceActionDone"),
+              : action === "migrate-from-legacy-on-restart"
+                ? t("execution.migrationScheduled")
+                : action === "remove-legacy"
+                  ? t("execution.legacyRemoved")
+                  : action === "start" && defaultApplied
+                    ? t("execution.serviceStartedWithDefaultProfile", { name: appliedName })
+                    : t("execution.serviceActionDone"),
       );
       setError(null);
     } catch (caught: unknown) {
       setError(operationErrorMessage(
         caught,
         t,
-        action === "migrate-from-legacy" ? "execution.migrationFailed" : "execution.operationFailed",
+        isLegacyMigration(action) ? "execution.migrationFailed" : "execution.operationFailed",
       ));
       setMessage(null);
     } finally {
@@ -309,19 +320,22 @@ export function useExecutionModel({ ciSmoke = false, onReady }: ExecutionModelOp
   };
 
   const restoreMigrationTriggerFocus = () => {
-    window.requestAnimationFrame(() => migrationTriggerRef.current?.focus());
+    window.requestAnimationFrame(() => migrationOpenerRef.current.current?.focus());
   };
 
-  const openMigrationConfirmation = () => setMigrationConfirmationOpen(true);
+  const openMigrationConfirmation = (opener: RefObject<HTMLButtonElement | null>) => {
+    migrationOpenerRef.current = opener;
+    setMigrationConfirmationOpen(true);
+  };
 
   const closeMigrationConfirmation = () => {
     setMigrationConfirmationOpen(false);
     restoreMigrationTriggerFocus();
   };
 
-  const confirmMigration = async () => {
+  const confirmMigration = async (action: LegacyMigrationAction) => {
     setMigrationConfirmationOpen(false);
-    await manageService("migrate-from-legacy");
+    await manageService(action);
     restoreMigrationTriggerFocus();
   };
 
@@ -367,8 +381,8 @@ export function useExecutionModel({ ciSmoke = false, onReady }: ExecutionModelOp
   const targetName = target ? target.split(/[\\/]/).pop() ?? target : "";
 
   const runSummaryAction = (command: SystemServiceAction) => {
-    if (command === "migrate-from-legacy") {
-      setMigrationConfirmationOpen(true);
+    if (isLegacyMigration(command)) {
+      openMigrationConfirmation(migrationTriggerRef);
       return;
     }
     void manageService(command);
@@ -424,6 +438,7 @@ export function useExecutionModel({ ciSmoke = false, onReady }: ExecutionModelOp
       handleMigrationDialogKeyDown,
       migrationCancelRef,
       migrationConfirmationOpen,
+      migrationDetailTriggerRef,
       migrationTriggerRef,
       openMigrationConfirmation,
     },

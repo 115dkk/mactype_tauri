@@ -1,4 +1,4 @@
-import { AlertTriangle, CircleCheck, Info, Layers, ListChecks, Power, PowerOff, RefreshCw, Terminal } from "lucide-react";
+import { AlertTriangle, CircleCheck, Info, Layers, ListChecks, Power, PowerOff, RefreshCw, ShieldAlert, Terminal } from "lucide-react";
 import { useState } from "react";
 import type { ShellProps } from "../../app/shell";
 import { SwitchControl } from "../../components/SwitchControl";
@@ -13,6 +13,7 @@ export function FluentExecution({ shell }: { shell: ShellProps }) {
   const { t } = useI18n();
   const model = useExecutionModel({ ciSmoke: shell.operations.ciSmoke, onReady: () => shell.operations.reportReady("execution") });
   const { status, serviceSummary, systemInjectionAction } = model.service;
+  const restartNotice = serviceSummary.notice?.kind === "restart-pending" && !model.legacy.legacyTrayResolution ? serviceSummary.notice : null;
   const [expanded, setExpanded] = useState<Expanded>("system");
   const toggle = (kind: Exclude<Expanded, null>) => {
     const next = expanded === kind ? null : kind;
@@ -44,6 +45,7 @@ export function FluentExecution({ shell }: { shell: ShellProps }) {
             title={t(serviceSummary.statusKey)}
             tone={serviceSummary.tone}
           />
+          {restartNotice && <FluentCard dataKind="restart-notice" description={restartNotice.descriptionKey && t(restartNotice.descriptionKey)} icon={<ShieldAlert aria-hidden="true" className="warning" size={20} strokeWidth={1.6} />} title={t(restartNotice.titleKey)} />}
           <LegacyTrayConflict model={model} />
         </div>
       </FluentCards>

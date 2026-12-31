@@ -245,6 +245,28 @@ pub(super) fn migration_stop() -> Result<(), String> {
     set_start_type(SERVICE_DISABLED)
 }
 
+pub(super) fn migration_retire_at_restart() -> Result<(), String> {
+    let status = query(false);
+    if !matches!(
+        status.presence,
+        ServicePresence::Owned | ServicePresence::CompatibleUnquoted
+    ) || status.state != ServiceRuntimeState::Running
+    {
+        return Err("only a running owned legacy service can be retired at a restart".to_owned());
+    }
+    set_start_type(SERVICE_DISABLED)
+}
+
+pub(super) fn migration_restore_start_type(snapshot: &LegacyScmSnapshot) -> Result<(), String> {
+    if !matches!(
+        query(false).presence,
+        ServicePresence::Owned | ServicePresence::CompatibleUnquoted
+    ) {
+        return Err("only an owned legacy service can have its start type restored".to_owned());
+    }
+    set_start_type(snapshot.configuration.start_type)
+}
+
 pub(super) fn migration_remove() -> Result<(), String> {
     let status = query(false);
     if !matches!(

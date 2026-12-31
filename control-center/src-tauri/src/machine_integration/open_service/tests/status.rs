@@ -21,6 +21,7 @@ fn stale_legacy_migration_requires_a_stopped_service_or_a_restartable_binary() {
         win32_error: None,
         trusted_binary_available: false,
         registry_conflict: false,
+        start_disabled: false,
         can_remove: true,
         can_stop: false,
     };
@@ -38,6 +39,40 @@ fn stale_legacy_migration_requires_a_stopped_service_or_a_restartable_binary() {
     status.state = ServiceRuntimeState::Stopped;
     status.registry_conflict = true;
     assert!(!legacy_migration_available(&status));
+}
+
+#[test]
+fn a_restart_is_pending_only_while_the_retired_legacy_service_still_runs() {
+    let legacy = LegacyServiceStatus {
+        presence: ServicePresence::Owned,
+        state: ServiceRuntimeState::Running,
+        binary_path: None,
+        win32_error: None,
+        trusted_binary_available: true,
+        registry_conflict: false,
+        start_disabled: true,
+        can_remove: false,
+        can_stop: true,
+    };
+    let mut installed = absent_status();
+    installed.installation = InstallationState::Current;
+    assert!(legacy_restart_pending(&legacy, &installed));
+
+    assert!(!legacy_restart_pending(&legacy, &absent_status()));
+    let mut drifted = installed.clone();
+    drifted.configuration_drift = true;
+    assert!(!legacy_restart_pending(&legacy, &drifted));
+
+    let starts_again = LegacyServiceStatus {
+        start_disabled: false,
+        ..legacy.clone()
+    };
+    assert!(!legacy_restart_pending(&starts_again, &installed));
+    let retired = LegacyServiceStatus {
+        state: ServiceRuntimeState::Stopped,
+        ..legacy
+    };
+    assert!(!legacy_restart_pending(&retired, &installed));
 }
 
 #[test]

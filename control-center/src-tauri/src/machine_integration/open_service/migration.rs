@@ -30,12 +30,16 @@ pub(super) trait MigrationBackend {
     fn legacy_backup_is_valid(&mut self) -> bool;
     fn capture_open_service(&mut self) -> Result<Self::OpenServiceSnapshot, String>;
     fn stop_legacy(&mut self) -> Result<(), String>;
+    fn retire_legacy_at_restart(&mut self) -> Result<(), String>;
     fn publish_profile(
         &mut self,
         snapshot: &Self::OpenServiceSnapshot,
         profile: &[u8],
     ) -> Result<(), String>;
     fn activate_open_service(&mut self, snapshot: &Self::OpenServiceSnapshot)
+    -> Result<(), String>;
+    /// Installs the service for the next Windows start and leaves it stopped.
+    fn register_open_service(&mut self, snapshot: &Self::OpenServiceSnapshot)
     -> Result<(), String>;
     fn strict_ready(&mut self, expected_digest: &str) -> Result<bool, String>;
     fn verify_injection_smoke(&mut self, expected_digest: &str) -> Result<bool, String>;
@@ -45,6 +49,7 @@ pub(super) trait MigrationBackend {
         snapshot: &Self::OpenServiceSnapshot,
     ) -> Result<(), ActionFailure>;
     fn restore_legacy(&mut self) -> Result<(), String>;
+    fn cancel_legacy_retirement(&mut self) -> Result<(), String>;
     fn removal_verification(
         &mut self,
         expected_digest: &str,
@@ -67,10 +72,23 @@ pub(super) fn migration_activation_actions(
     }
 }
 
-pub(super) fn migrate_from_legacy(
-    backend: &mut impl MigrationBackend,
-    profile: &[u8],
-) -> Result<(), ActionFailure> {
+pub(super) fn migration_registration_actions(
+    status: &SystemServiceStatus,
+) -> Result<&'static [SystemServiceAction], String> {
+    match status.installation {
+        InstallationState::Absent => Ok(&[SystemServiceAction::Install]),
+        InstallationState::Outdated => Ok(&[SystemServiceAction::Upgrade]),
+        InstallationState::Current if status.configuration_drift => {
+            Ok(&[SystemServiceAction::Repair])
+        }
+        InstallationState::Current => Ok(&[]),
+        _ => Err("the open service snapshot cannot be registered safely".to_owned()),
+    }
+}
+
+fn begin_migration<B: MigrationBackend>(
+    backend: &mut B,
+) -> Result<B::OpenServiceSnapshot, ActionFailure> {
     backend.prepare_legacy_backup().map_err(|failure| {
         if matches!(
             failure.kind,
@@ -90,12 +108,50 @@ pub(super) fn migrate_from_legacy(
             "validate legacy backup: backup receipt is invalid",
         ));
     }
-    let snapshot = backend.capture_open_service().map_err(|error| {
+    backend.capture_open_service().map_err(|error| {
         ActionFailure::internal_at(
             "capture open service state",
             format!("capture open service state: {error}"),
         )
-    })?;
+    })
+}
+
+/// Hands over at the next Windows restart. Stopping the legacy service unloads
+/// its module from every running program, and a program still inside that
+/// module crashes, so it keeps running until the restart ends all of them.
+pub(super) fn migrate_from_legacy_at_restart(
+    backend: &mut impl MigrationBackend,
+    profile: &[u8],
+) -> Result<(), ActionFailure> {
+    let snapshot = begin_migration(backend)?;
+    let failed = if let Err(error) = backend.retire_legacy_at_restart() {
+        Some(("retire legacy service at restart", error))
+    } else if let Err(error) = backend.publish_profile(&snapshot, profile) {
+        Some(("publish active profile", error))
+    } else if let Err(error) = backend.register_open_service(&snapshot) {
+        Some(("register open service", error))
+    } else if let Err(error) = backend.complete_migration(&snapshot) {
+        Some(("complete migration runtime protection", error))
+    } else {
+        None
+    };
+    failed.map_or(Ok(()), |(stage, error)| {
+        let open_rollback = backend.rollback_open_service(&snapshot).err();
+        let legacy_rollback = backend.cancel_legacy_retirement().err();
+        Err(rolled_back_failure(
+            stage,
+            error,
+            open_rollback,
+            legacy_rollback,
+        ))
+    })
+}
+
+pub(super) fn migrate_from_legacy(
+    backend: &mut impl MigrationBackend,
+    profile: &[u8],
+) -> Result<(), ActionFailure> {
+    let snapshot = begin_migration(backend)?;
     if let Err(error) = backend.stop_legacy() {
         return Err(rollback_migration_failure(
             backend,
@@ -178,6 +234,15 @@ fn rollback_migration_failure<B: MigrationBackend>(
 ) -> ActionFailure {
     let open_rollback = backend.rollback_open_service(snapshot).err();
     let legacy_rollback = backend.restore_legacy().err();
+    rolled_back_failure(stage, primary, open_rollback, legacy_rollback)
+}
+
+fn rolled_back_failure(
+    stage: &str,
+    primary: String,
+    open_rollback: Option<ActionFailure>,
+    legacy_rollback: Option<String>,
+) -> ActionFailure {
     let rollback_failed = open_rollback.is_some() || legacy_rollback.is_some();
     let mut error = format!("{stage}: {primary}");
     if let Some(rollback) = open_rollback {

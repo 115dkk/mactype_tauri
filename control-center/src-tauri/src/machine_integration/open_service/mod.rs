@@ -28,9 +28,9 @@ use identity::{
     LiveHealthReport, classify_owned_installation, configured_service_binary, same_path,
     select_service_health, validated_reveal_binary,
 };
-#[cfg(test)]
-use legacy_status::legacy_migration_available;
 pub(crate) use legacy_status::{LegacyMacTrayStatus, legacy_status};
+#[cfg(test)]
+use legacy_status::{legacy_migration_available, legacy_restart_pending};
 pub(crate) use request::SystemServiceAction;
 use request::{
     BROKER_SWITCH, BROKER_TRANSFER_SWITCH, PROFILE_TRANSFER_HEADER_BYTES, PROFILE_TRANSFER_MAGIC,
@@ -292,8 +292,8 @@ fn absent_status() -> SystemServiceStatus {
 }
 
 use migration::{
-    MigrationBackend, MigrationVerification, migrate_from_legacy, migration_activation_actions,
-    remove_legacy_after_verification,
+    MigrationBackend, MigrationVerification, migrate_from_legacy, migrate_from_legacy_at_restart,
+    migration_activation_actions, migration_registration_actions, remove_legacy_after_verification,
 };
 #[cfg(windows)]
 mod broker;

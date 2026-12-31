@@ -26,6 +26,10 @@ impl MigrationBackend for SystemMigrationBackend {
         legacy_migration::stop_legacy().map(|_| ())
     }
 
+    fn retire_legacy_at_restart(&mut self) -> Result<(), String> {
+        legacy_migration::retire_legacy_at_restart()
+    }
+
     fn publish_profile(
         &mut self,
         snapshot: &Self::OpenServiceSnapshot,
@@ -61,6 +65,47 @@ impl MigrationBackend for SystemMigrationBackend {
         combine_mutation_recording(operation, record_protected_mutations(snapshot, profile))
     }
 
+    fn register_open_service(
+        &mut self,
+        snapshot: &Self::OpenServiceSnapshot,
+    ) -> Result<(), String> {
+        ensure_open_service_unchanged(snapshot)?;
+        let profile = self
+            .published_profile
+            .as_deref()
+            .ok_or_else(|| "migration registration has no published profile receipt".to_owned())?;
+        let operation = (|| {
+            for action in migration_registration_actions(&snapshot.status)? {
+                run_setup(*action, None)?;
+            }
+            // Nothing starts the service here to prove it can, so check what the
+            // host refuses to start without: the profile beside its module.
+            let runtime = active_runtime_root(&fixed_machine_paths()?)?
+                .ok_or_else(|| "the registered runtime is unavailable".to_owned())?;
+            if read_bounded_regular_file(
+                &runtime.join("MacType.ini"),
+                MAX_PROFILE_BYTES as u64,
+                "registered runtime profile",
+            )? != profile
+            {
+                return Err("the registered runtime carries a different profile".to_owned());
+            }
+            let registered = query();
+            if registered.installation == InstallationState::Current
+                && !registered.configuration_drift
+                && registered.runtime == RuntimeState::Stopped
+            {
+                Ok(())
+            } else {
+                Err(format!(
+                    "the open service is not registered for the next start: installation={:?}, runtime={:?}, drift={}",
+                    registered.installation, registered.runtime, registered.configuration_drift
+                ))
+            }
+        })();
+        combine_mutation_recording(operation, record_protected_mutations(snapshot, profile))
+    }
+
     fn strict_ready(&mut self, expected_digest: &str) -> Result<bool, String> {
         wait_for_strict_ready_with(expected_digest, 200, query, || {
             std::thread::sleep(std::time::Duration::from_millis(50))
@@ -84,6 +129,10 @@ impl MigrationBackend for SystemMigrationBackend {
 
     fn restore_legacy(&mut self) -> Result<(), String> {
         legacy_migration::rollback().map(|_| ())
+    }
+
+    fn cancel_legacy_retirement(&mut self) -> Result<(), String> {
+        legacy_migration::cancel_retirement_at_restart()
     }
 
     fn removal_verification(

@@ -12,8 +12,8 @@ pub(crate) use startup_receipt::{
 };
 pub(super) use transaction::prepare_backup;
 pub(crate) use transaction::{
-    abandon_pending_retirement, cancel_retirement_at_restart, remove_after_verified,
-    retire_legacy_at_restart, rollback, stop_legacy,
+    cancel_retirement_at_restart, remove_after_verified, retire_legacy_at_restart,
+    retire_restored_legacy_at_restart, retirement_is_prepared, rollback, stop_legacy,
 };
 
 #[cfg(test)]

@@ -148,31 +148,35 @@ pub(crate) fn retire_legacy_at_restart() -> Result<(), String> {
     legacy_mactray::retire_at_restart()
 }
 
+/// The start type decides what runs after the restart, so it is restored even
+/// when the receipt cannot be read or advanced. A receipt left at
+/// `BackupPrepared` authorises nothing for a service that starts automatically.
 pub(crate) fn cancel_retirement_at_restart() -> Result<(), String> {
-    let (generation_root, mut receipt) = current_receipt()?;
-    legacy_mactray::restore_start_type_after_migration(&receipt.service)?;
-    append_stage(
-        &generation_root,
-        &mut receipt,
-        MigrationStage::BackupPrepared,
-        MigrationStage::RollbackCompleted,
-    )
+    legacy_mactray::resume_automatic_start()?;
+    if let Ok((generation_root, mut receipt)) = current_receipt() {
+        let _ = append_stage(
+            &generation_root,
+            &mut receipt,
+            MigrationStage::BackupPrepared,
+            MigrationStage::RollbackCompleted,
+        );
+    }
+    Ok(())
 }
 
-/// Undoes a retirement this program prepared. A service disabled by hand has no
-/// prepared receipt and is left as it is.
-pub(crate) fn abandon_pending_retirement() -> Result<(), String> {
-    let status = legacy_mactray::status(crate::machine_integration::registry_conflict_detected());
-    let pending = status.state == ServiceRuntimeState::Running
-        && status.start_disabled
-        && current_receipt().is_ok_and(|(_, receipt)| {
-            receipt.current_stage() == Some(MigrationStage::BackupPrepared)
-        });
-    if pending {
-        cancel_retirement_at_restart()
-    } else {
-        Ok(())
-    }
+/// Makes a legacy service that a rollback has just restarted wait for the
+/// restart again. Its start is disabled before the new backup is attempted,
+/// because the restored new service already starts automatically.
+pub(crate) fn retire_restored_legacy_at_restart() -> Result<(), String> {
+    legacy_mactray::retire_at_restart()?;
+    prepare_backup()
+        .map(|_| ())
+        .map_err(|failure| failure.to_string())
+}
+
+/// Whether this program, not the user, disabled the legacy start.
+pub(crate) fn retirement_is_prepared() -> Result<bool, String> {
+    Ok(current_receipt()?.1.current_stage() == Some(MigrationStage::BackupPrepared))
 }
 
 pub(crate) fn remove_after_verified(

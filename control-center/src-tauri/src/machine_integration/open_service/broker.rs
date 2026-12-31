@@ -33,7 +33,9 @@ use super::{
         receive_profile_from_pipe_bounded,
     },
     remove_legacy_after_verification,
-    windows::{SystemMigrationBackend, resume_legacy_without_successor},
+    windows::{
+        SystemMigrationBackend, restart_is_pending, resume_legacy, resume_legacy_without_successor,
+    },
 };
 
 pub(super) fn run_privileged(
@@ -70,21 +72,31 @@ pub(super) fn run_privileged(
                     })
                 }
                 SystemServiceAction::RestoreLegacyTrayAutostart => {
-                    crate::machine_integration::legacy_migration::restore_startup_scope(
+                    let service = resume_legacy_without_successor();
+                    let tray = crate::machine_integration::legacy_migration::restore_startup_scope(
                         crate::machine_integration::legacy_migration::StartupReceiptScope::LocalMachine,
                     )
                     .map_err(|error| {
                         ActionFailure::internal_at("restore-legacy-tray-autostart", error)
-                    })?;
-                    resume_legacy_without_successor()
+                    });
+                    match (service, tray) {
+                        (Err(service), Err(tray)) => {
+                            Err(service.append_detail(format!("; {tray}")))
+                        }
+                        (service, tray) => service.and(tray),
+                    }
                 }
                 SystemServiceAction::Install | SystemServiceAction::Start => {
                     refuse_conflicting_environment_for_activation()?;
                     run_setup_typed(action, None)
                 }
                 SystemServiceAction::Remove => {
+                    let restart_was_pending = restart_is_pending();
                     run_setup_typed(action, None)?;
-                    resume_legacy_without_successor()
+                    if restart_was_pending {
+                        resume_legacy()?;
+                    }
+                    Ok(())
                 }
                 _ => run_setup_typed(action, None),
             }

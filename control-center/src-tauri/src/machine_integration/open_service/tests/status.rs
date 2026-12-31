@@ -42,7 +42,7 @@ fn stale_legacy_migration_requires_a_stopped_service_or_a_restartable_binary() {
 }
 
 #[test]
-fn a_restart_is_pending_only_while_the_retired_legacy_service_still_runs() {
+fn a_restart_hands_over_only_while_the_retired_legacy_service_still_runs() {
     let legacy = LegacyServiceStatus {
         presence: ServicePresence::Owned,
         state: ServiceRuntimeState::Running,
@@ -56,23 +56,26 @@ fn a_restart_is_pending_only_while_the_retired_legacy_service_still_runs() {
     };
     let mut installed = absent_status();
     installed.installation = InstallationState::Current;
-    assert!(legacy_restart_pending(&legacy, &installed));
+    assert!(legacy_waits_for_restart(&legacy, &installed));
 
-    assert!(!legacy_restart_pending(&legacy, &absent_status()));
-    let mut drifted = installed.clone();
-    drifted.configuration_drift = true;
-    assert!(!legacy_restart_pending(&legacy, &drifted));
+    assert!(!legacy_waits_for_restart(&legacy, &absent_status()));
+    let mut outdated = installed.clone();
+    outdated.installation = InstallationState::Outdated;
+    assert!(
+        legacy_waits_for_restart(&legacy, &outdated),
+        "an older registered service still starts at the restart"
+    );
 
     let starts_again = LegacyServiceStatus {
         start_disabled: false,
         ..legacy.clone()
     };
-    assert!(!legacy_restart_pending(&starts_again, &installed));
+    assert!(!legacy_waits_for_restart(&starts_again, &installed));
     let retired = LegacyServiceStatus {
         state: ServiceRuntimeState::Stopped,
         ..legacy
     };
-    assert!(!legacy_restart_pending(&retired, &installed));
+    assert!(!legacy_waits_for_restart(&retired, &installed));
 }
 
 #[test]

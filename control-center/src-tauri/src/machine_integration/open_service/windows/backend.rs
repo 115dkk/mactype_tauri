@@ -1,23 +1,38 @@
 use super::*;
 use crate::machine_integration::{legacy_mactray, legacy_migration};
 
-fn restart_is_pending() -> bool {
-    legacy_restart_pending(&legacy_mactray::status(false), &query())
+pub(in crate::machine_integration::open_service) fn restart_is_pending() -> bool {
+    legacy_waits_for_restart(&legacy_mactray::status(false), &query())
 }
 
-/// Lets the legacy service start again when nothing is registered to take over
-/// from it: the new service was removed, or a broker died before installing it.
+pub(in crate::machine_integration::open_service) fn resume_legacy() -> Result<(), ActionFailure> {
+    legacy_migration::cancel_retirement_at_restart().map_err(resume_failure)
+}
+
+/// Lets the legacy service start again when a broker died after disabling its
+/// start and before registering the service that takes over.
 pub(in crate::machine_integration::open_service) fn resume_legacy_without_successor()
 -> Result<(), ActionFailure> {
-    if restart_is_pending() {
+    let legacy = legacy_mactray::status(false);
+    let has_successor = !matches!(
+        query().installation,
+        InstallationState::Absent | InstallationState::DeletePending
+    );
+    if has_successor
+        || legacy.state != legacy_mactray::ServiceRuntimeState::Running
+        || !legacy.start_disabled
+        || !legacy_migration::retirement_is_prepared().map_err(resume_failure)?
+    {
         return Ok(());
     }
-    legacy_migration::abandon_pending_retirement().map_err(|error| {
-        ActionFailure::internal_at(
-            "restore legacy automatic start",
-            format!("the legacy service will not start after a restart: {error}"),
-        )
-    })
+    resume_legacy()
+}
+
+fn resume_failure(error: String) -> ActionFailure {
+    ActionFailure::internal_at(
+        "restore legacy automatic start",
+        format!("the legacy service will not start after a restart: {error}"),
+    )
 }
 
 #[derive(Default)]
@@ -156,6 +171,10 @@ impl MigrationBackend for SystemMigrationBackend {
 
     fn cancel_legacy_retirement(&mut self) -> Result<(), String> {
         legacy_migration::cancel_retirement_at_restart()
+    }
+
+    fn retire_restored_legacy(&mut self) -> Result<(), String> {
+        legacy_migration::retire_restored_legacy_at_restart()
     }
 
     fn removal_verification(

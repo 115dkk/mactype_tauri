@@ -21,7 +21,10 @@ pub(crate) struct LegacyMacTrayStatus {
     pub restart_pending: bool,
 }
 
-pub(super) fn legacy_restart_pending(
+/// Whether the next Windows restart hands over from the legacy service. A
+/// registered new service counts in any version: it starts at that restart,
+/// so the legacy one must not start with it.
+pub(super) fn legacy_waits_for_restart(
     legacy: &legacy_mactray::LegacyServiceStatus,
     new_service: &SystemServiceStatus,
 ) -> bool {
@@ -31,8 +34,10 @@ pub(super) fn legacy_restart_pending(
             | legacy_mactray::ServicePresence::CompatibleUnquoted
     ) && legacy.state == legacy_mactray::ServiceRuntimeState::Running
         && legacy.start_disabled
-        && new_service.installation == InstallationState::Current
-        && !new_service.configuration_drift
+        && matches!(
+            new_service.installation,
+            InstallationState::Current | InstallationState::Outdated
+        )
 }
 
 pub(super) fn legacy_migration_available(status: &legacy_mactray::LegacyServiceStatus) -> bool {
@@ -67,7 +72,8 @@ pub(crate) fn legacy_status(
     );
     let backup_available = legacy_migration::backup_is_valid();
     let migration_available = blocks_activation && legacy_migration_available(&status);
-    let restart_pending = legacy_restart_pending(&status, new_service);
+    let restart_pending =
+        legacy_waits_for_restart(&status, new_service) && !new_service.configuration_drift;
     Some(LegacyMacTrayStatus {
         presence: status.presence,
         state: status.state,

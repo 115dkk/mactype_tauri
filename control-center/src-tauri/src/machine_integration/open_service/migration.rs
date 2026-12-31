@@ -52,6 +52,7 @@ pub(super) trait MigrationBackend {
     ) -> Result<(), ActionFailure>;
     fn restore_legacy(&mut self) -> Result<(), String>;
     fn cancel_legacy_retirement(&mut self) -> Result<(), String>;
+    fn retire_restored_legacy(&mut self) -> Result<(), String>;
     fn removal_verification(
         &mut self,
         expected_digest: &str,
@@ -262,10 +263,7 @@ fn restore_legacy_state(
 ) -> Result<(), String> {
     backend.restore_legacy()?;
     if restart_was_pending {
-        backend
-            .prepare_legacy_backup()
-            .map_err(|failure| failure.to_string())?;
-        backend.retire_legacy_at_restart()?;
+        backend.retire_restored_legacy()?;
     }
     Ok(())
 }
@@ -292,6 +290,20 @@ fn rolled_back_failure(
     ActionFailure::internal_at(stage, error).with_rollback(rollback)
 }
 
+fn removal_verification(
+    backend: &mut impl MigrationBackend,
+    expected: &GenerationId,
+) -> Result<MigrationVerification, ActionFailure> {
+    backend
+        .removal_verification(expected.as_str())
+        .map_err(|error| {
+            ActionFailure::internal_at(
+                "verify legacy removal gate",
+                format!("verify legacy removal gate: {error}"),
+            )
+        })
+}
+
 pub(super) fn remove_legacy_after_verification(
     backend: &mut impl MigrationBackend,
     profile: &[u8],
@@ -303,27 +315,28 @@ pub(super) fn remove_legacy_after_verification(
         ));
     }
     let expected = GenerationId::from_profile_bytes(profile);
-    // A hand-over completed by a restart has not proved an injection yet, and
-    // a machine without x86 programs never would on its own.
-    let smoke = match backend.verify_injection_smoke(expected.as_str()) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("both fixed-architecture marker processes were not injected".to_owned()),
-        Err(error) => Err(error),
-    };
-    smoke.map_err(|error| {
-        ActionFailure::internal_at(
-            "verify x86/x64 injection smoke",
-            format!("verify x86/x64 injection smoke: {error}"),
-        )
-    })?;
-    let verification = backend
-        .removal_verification(expected.as_str())
-        .map_err(|error| {
+    let mut verification = removal_verification(backend, &expected)?;
+    // After a restart nothing has proved an injection yet, and a machine that
+    // starts x86 programs only through the relay never records one by itself.
+    if verification.scm_running_ready
+        && verification.active_digest_match
+        && !verification.telemetry_verified
+    {
+        let smoke = match backend.verify_injection_smoke(expected.as_str()) {
+            Ok(true) => Ok(()),
+            Ok(false) => {
+                Err("both fixed-architecture marker processes were not injected".to_owned())
+            }
+            Err(error) => Err(error),
+        };
+        smoke.map_err(|error| {
             ActionFailure::internal_at(
-                "verify legacy removal gate",
-                format!("verify legacy removal gate: {error}"),
+                "verify x86/x64 injection smoke",
+                format!("verify x86/x64 injection smoke: {error}"),
             )
         })?;
+        verification = removal_verification(backend, &expected)?;
+    }
     if !verification.permits_removal() {
         return Err(ActionFailure::internal_at(
             "verify legacy removal gate",

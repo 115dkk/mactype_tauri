@@ -14,7 +14,7 @@ use windows_sys::Win32::{
         ERROR_DUPLICATE_SERVICE_NAME, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_EXISTS,
         ERROR_SERVICE_MARKED_FOR_DELETE,
     },
-    System::Services::SERVICE_DISABLED,
+    System::Services::{SERVICE_AUTO_START, SERVICE_DISABLED},
 };
 
 fn inaccessible(code: u32, trusted: bool, registry: bool) -> LegacyServiceStatus {
@@ -257,14 +257,14 @@ pub(super) fn migration_retire_at_restart() -> Result<(), String> {
     set_start_type(SERVICE_DISABLED)
 }
 
-pub(super) fn migration_restore_start_type(snapshot: &LegacyScmSnapshot) -> Result<(), String> {
+pub(super) fn migration_resume_automatic_start() -> Result<(), String> {
     if !matches!(
         query(false).presence,
         ServicePresence::Owned | ServicePresence::CompatibleUnquoted
     ) {
-        return Err("only an owned legacy service can have its start type restored".to_owned());
+        return Err("only an owned legacy service can start automatically again".to_owned());
     }
-    set_start_type(snapshot.configuration.start_type)
+    set_start_type(SERVICE_AUTO_START)
 }
 
 pub(super) fn migration_remove() -> Result<(), String> {

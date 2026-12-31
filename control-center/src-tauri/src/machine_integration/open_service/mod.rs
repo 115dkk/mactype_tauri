@@ -31,7 +31,7 @@ use identity::{
 #[cfg(test)]
 use legacy_status::legacy_migration_available;
 #[cfg(any(windows, test))]
-use legacy_status::legacy_restart_pending;
+use legacy_status::legacy_waits_for_restart;
 pub(crate) use legacy_status::{LegacyMacTrayStatus, legacy_status};
 pub(crate) use request::SystemServiceAction;
 use request::{

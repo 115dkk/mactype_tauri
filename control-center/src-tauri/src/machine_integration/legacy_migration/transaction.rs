@@ -159,8 +159,8 @@ pub(crate) fn cancel_retirement_at_restart() -> Result<(), String> {
     )
 }
 
-/// Removing the new service while a restart is pending abandons the hand-over,
-/// and the legacy service has to start again after that restart.
+/// Undoes a retirement this program prepared. A service disabled by hand has no
+/// prepared receipt and is left as it is.
 pub(crate) fn abandon_pending_retirement() -> Result<(), String> {
     let status = legacy_mactray::status(crate::machine_integration::registry_conflict_detected());
     let pending = status.state == ServiceRuntimeState::Running

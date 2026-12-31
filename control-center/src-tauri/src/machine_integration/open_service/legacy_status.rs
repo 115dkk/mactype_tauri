@@ -1,4 +1,3 @@
-use super::MigrationVerification;
 use crate::machine_integration::{legacy_mactray, legacy_migration};
 use crate::service_contract::{InstallationState, SystemServiceStatus};
 use serde::Serialize;
@@ -54,7 +53,6 @@ pub(super) fn legacy_migration_available(status: &legacy_mactray::LegacyServiceS
 pub(crate) fn legacy_status(
     registry_conflict: bool,
     system_service_active: bool,
-    expected_profile_digest: Option<&str>,
     blocks_activation: bool,
     new_service: &SystemServiceStatus,
 ) -> Option<LegacyMacTrayStatus> {
@@ -68,8 +66,6 @@ pub(crate) fn legacy_status(
             | legacy_mactray::ServicePresence::CompatibleUnquoted
     );
     let backup_available = legacy_migration::backup_is_valid();
-    let migration_verified =
-        system_service_active && expected_profile_digest.is_some_and(migration_removal_verified);
     let migration_available = blocks_activation && legacy_migration_available(&status);
     let restart_pending = legacy_restart_pending(&status, new_service);
     Some(LegacyMacTrayStatus {
@@ -81,28 +77,16 @@ pub(crate) fn legacy_status(
         registry_conflict: status.registry_conflict,
         // Removal also requires the legacy service currently Stopped: the backend
         // deletes only a stopped service, so a resumed/auto-restarted legacy must
-        // not offer an enabled "Remove" the command would reject.
+        // not offer an enabled "Remove" the command would reject. The command
+        // proves an x86 and an x64 injection itself before it deletes anything.
         can_remove: owned
             && matches!(status.state, legacy_mactray::ServiceRuntimeState::Stopped)
             && backup_available
-            && migration_verified,
+            && system_service_active,
         can_stop: status.can_stop,
         migration_available,
         migration_backup_available: backup_available,
         blocks_activation,
         restart_pending,
     })
-}
-
-fn migration_removal_verified(expected: &str) -> bool {
-    #[cfg(windows)]
-    {
-        super::windows::system_removal_verification(expected)
-            .is_ok_and(MigrationVerification::permits_removal)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = expected;
-        false
-    }
 }

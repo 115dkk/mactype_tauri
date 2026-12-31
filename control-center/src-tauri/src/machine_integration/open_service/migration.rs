@@ -26,6 +26,8 @@ impl MigrationVerification {
 pub(super) trait MigrationBackend {
     type OpenServiceSnapshot;
 
+    /// Whether an earlier hand-over already waits for a Windows restart.
+    fn restart_is_pending(&mut self) -> bool;
     fn prepare_legacy_backup(&mut self) -> Result<(), ActionFailure>;
     fn legacy_backup_is_valid(&mut self) -> bool;
     fn capture_open_service(&mut self) -> Result<Self::OpenServiceSnapshot, String>;
@@ -86,9 +88,15 @@ pub(super) fn migration_registration_actions(
     }
 }
 
+struct MigrationStart<S> {
+    open_service: S,
+    restart_was_pending: bool,
+}
+
 fn begin_migration<B: MigrationBackend>(
     backend: &mut B,
-) -> Result<B::OpenServiceSnapshot, ActionFailure> {
+) -> Result<MigrationStart<B::OpenServiceSnapshot>, ActionFailure> {
+    let restart_was_pending = backend.restart_is_pending();
     backend.prepare_legacy_backup().map_err(|failure| {
         if matches!(
             failure.kind,
@@ -108,11 +116,15 @@ fn begin_migration<B: MigrationBackend>(
             "validate legacy backup: backup receipt is invalid",
         ));
     }
-    backend.capture_open_service().map_err(|error| {
+    let open_service = backend.capture_open_service().map_err(|error| {
         ActionFailure::internal_at(
             "capture open service state",
             format!("capture open service state: {error}"),
         )
+    })?;
+    Ok(MigrationStart {
+        open_service,
+        restart_was_pending,
     })
 }
 
@@ -123,21 +135,26 @@ pub(super) fn migrate_from_legacy_at_restart(
     backend: &mut impl MigrationBackend,
     profile: &[u8],
 ) -> Result<(), ActionFailure> {
-    let snapshot = begin_migration(backend)?;
+    let start = begin_migration(backend)?;
+    let snapshot = &start.open_service;
     let failed = if let Err(error) = backend.retire_legacy_at_restart() {
         Some(("retire legacy service at restart", error))
-    } else if let Err(error) = backend.publish_profile(&snapshot, profile) {
+    } else if let Err(error) = backend.publish_profile(snapshot, profile) {
         Some(("publish active profile", error))
-    } else if let Err(error) = backend.register_open_service(&snapshot) {
+    } else if let Err(error) = backend.register_open_service(snapshot) {
         Some(("register open service", error))
-    } else if let Err(error) = backend.complete_migration(&snapshot) {
+    } else if let Err(error) = backend.complete_migration(snapshot) {
         Some(("complete migration runtime protection", error))
     } else {
         None
     };
     failed.map_or(Ok(()), |(stage, error)| {
-        let open_rollback = backend.rollback_open_service(&snapshot).err();
-        let legacy_rollback = backend.cancel_legacy_retirement().err();
+        let open_rollback = backend.rollback_open_service(snapshot).err();
+        let legacy_rollback = if start.restart_was_pending {
+            None
+        } else {
+            backend.cancel_legacy_retirement().err()
+        };
         Err(rolled_back_failure(
             stage,
             error,
@@ -151,27 +168,27 @@ pub(super) fn migrate_from_legacy(
     backend: &mut impl MigrationBackend,
     profile: &[u8],
 ) -> Result<(), ActionFailure> {
-    let snapshot = begin_migration(backend)?;
+    let start = begin_migration(backend)?;
     if let Err(error) = backend.stop_legacy() {
         return Err(rollback_migration_failure(
             backend,
-            &snapshot,
+            &start,
             "stop legacy service",
             error,
         ));
     }
-    if let Err(error) = backend.publish_profile(&snapshot, profile) {
+    if let Err(error) = backend.publish_profile(&start.open_service, profile) {
         return Err(rollback_migration_failure(
             backend,
-            &snapshot,
+            &start,
             "publish active profile",
             error,
         ));
     }
-    if let Err(error) = backend.activate_open_service(&snapshot) {
+    if let Err(error) = backend.activate_open_service(&start.open_service) {
         return Err(rollback_migration_failure(
             backend,
-            &snapshot,
+            &start,
             "activate open service",
             error,
         ));
@@ -182,7 +199,7 @@ pub(super) fn migrate_from_legacy(
         Ok(false) => {
             return Err(rollback_migration_failure(
                 backend,
-                &snapshot,
+                &start,
                 "verify open service readiness",
                 "strict Ready or profile digest mismatch".to_owned(),
             ));
@@ -190,7 +207,7 @@ pub(super) fn migrate_from_legacy(
         Err(error) => {
             return Err(rollback_migration_failure(
                 backend,
-                &snapshot,
+                &start,
                 "verify open service readiness",
                 error,
             ));
@@ -201,7 +218,7 @@ pub(super) fn migrate_from_legacy(
         Ok(false) => {
             return Err(rollback_migration_failure(
                 backend,
-                &snapshot,
+                &start,
                 "verify x86/x64 injection smoke",
                 "both fixed-architecture marker processes were not injected".to_owned(),
             ));
@@ -209,16 +226,16 @@ pub(super) fn migrate_from_legacy(
         Err(error) => {
             return Err(rollback_migration_failure(
                 backend,
-                &snapshot,
+                &start,
                 "verify x86/x64 injection smoke",
                 error,
             ));
         }
     }
-    if let Err(error) = backend.complete_migration(&snapshot) {
+    if let Err(error) = backend.complete_migration(&start.open_service) {
         return Err(rollback_migration_failure(
             backend,
-            &snapshot,
+            &start,
             "complete migration runtime protection",
             error,
         ));
@@ -228,13 +245,29 @@ pub(super) fn migrate_from_legacy(
 
 fn rollback_migration_failure<B: MigrationBackend>(
     backend: &mut B,
-    snapshot: &B::OpenServiceSnapshot,
+    start: &MigrationStart<B::OpenServiceSnapshot>,
     stage: &str,
     primary: String,
 ) -> ActionFailure {
-    let open_rollback = backend.rollback_open_service(snapshot).err();
-    let legacy_rollback = backend.restore_legacy().err();
+    let open_rollback = backend.rollback_open_service(&start.open_service).err();
+    let legacy_rollback = restore_legacy_state(backend, start.restart_was_pending).err();
     rolled_back_failure(stage, primary, open_rollback, legacy_rollback)
+}
+
+/// The restored open service starts at the next restart again, so a legacy
+/// service that was waiting for that restart must not start with it.
+fn restore_legacy_state(
+    backend: &mut impl MigrationBackend,
+    restart_was_pending: bool,
+) -> Result<(), String> {
+    backend.restore_legacy()?;
+    if restart_was_pending {
+        backend
+            .prepare_legacy_backup()
+            .map_err(|failure| failure.to_string())?;
+        backend.retire_legacy_at_restart()?;
+    }
+    Ok(())
 }
 
 fn rolled_back_failure(
@@ -270,6 +303,19 @@ pub(super) fn remove_legacy_after_verification(
         ));
     }
     let expected = GenerationId::from_profile_bytes(profile);
+    // A hand-over completed by a restart has not proved an injection yet, and
+    // a machine without x86 programs never would on its own.
+    let smoke = match backend.verify_injection_smoke(expected.as_str()) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("both fixed-architecture marker processes were not injected".to_owned()),
+        Err(error) => Err(error),
+    };
+    smoke.map_err(|error| {
+        ActionFailure::internal_at(
+            "verify x86/x64 injection smoke",
+            format!("verify x86/x64 injection smoke: {error}"),
+        )
+    })?;
     let verification = backend
         .removal_verification(expected.as_str())
         .map_err(|error| {

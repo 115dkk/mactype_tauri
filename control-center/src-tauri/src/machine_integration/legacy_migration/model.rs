@@ -148,13 +148,11 @@ pub(super) fn require_owned_legacy_service(
     }
 }
 
-/// The service state a rollback restores. A running service whose start is
-/// disabled is waiting for a restart to retire it, and an owned service has no
-/// other start type than automatic to go back to.
+/// The service state a rollback restores. A disabled start is what retirement
+/// leaves behind, and an owned service has no other start type than automatic
+/// to go back to.
 pub(super) fn restorable_snapshot(mut snapshot: LegacyScmSnapshot) -> LegacyScmSnapshot {
-    if snapshot.state == ServiceRuntimeState::Running {
-        snapshot.configuration.start_type = LEGACY_AUTOMATIC_START;
-    }
+    snapshot.configuration.start_type = LEGACY_AUTOMATIC_START;
     snapshot
 }
 

@@ -112,13 +112,13 @@ pub(crate) fn stop_for_migration() -> Result<(), String> {
     }
 }
 
-/// Leaves the running service alone and only keeps it from starting again, so
-/// the next Windows restart retires it without unloading its module from any
-/// live program.
-pub(crate) fn retire_at_restart() -> Result<(), String> {
+/// Leaves the service in its current state and only keeps it from starting
+/// again, so the next Windows restart retires a running one without unloading
+/// its module from any live program.
+pub(crate) fn disable_automatic_start() -> Result<(), String> {
     #[cfg(windows)]
     {
-        windows::migration_retire_at_restart()
+        windows::migration_disable_automatic_start()
     }
     #[cfg(not(windows))]
     {
@@ -126,7 +126,7 @@ pub(crate) fn retire_at_restart() -> Result<(), String> {
     }
 }
 
-/// Undoes [`retire_at_restart`]. An owned service has no start type besides
+/// Undoes [`disable_automatic_start`]. An owned service has no start type besides
 /// automatic to go back to, so this needs no receipt.
 pub(crate) fn resume_automatic_start() -> Result<(), String> {
     #[cfg(windows)]

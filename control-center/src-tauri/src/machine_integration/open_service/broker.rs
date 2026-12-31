@@ -33,9 +33,7 @@ use super::{
         receive_profile_from_pipe_bounded,
     },
     remove_legacy_after_verification,
-    windows::{
-        SystemMigrationBackend, restart_is_pending, resume_legacy, resume_legacy_without_successor,
-    },
+    windows::{SystemMigrationBackend, remove_open_service, resume_legacy_without_successor},
 };
 
 pub(super) fn run_privileged(
@@ -91,12 +89,7 @@ pub(super) fn run_privileged(
                     run_setup_typed(action, None)
                 }
                 SystemServiceAction::Remove => {
-                    let restart_was_pending = restart_is_pending();
-                    run_setup_typed(action, None)?;
-                    if restart_was_pending {
-                        resume_legacy()?;
-                    }
-                    Ok(())
+                    remove_open_service(|| run_setup_typed(action, None))
                 }
                 _ => run_setup_typed(action, None),
             }

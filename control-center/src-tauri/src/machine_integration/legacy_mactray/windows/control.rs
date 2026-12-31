@@ -245,14 +245,12 @@ pub(super) fn migration_stop() -> Result<(), String> {
     set_start_type(SERVICE_DISABLED)
 }
 
-pub(super) fn migration_retire_at_restart() -> Result<(), String> {
-    let status = query(false);
+pub(super) fn migration_disable_automatic_start() -> Result<(), String> {
     if !matches!(
-        status.presence,
+        query(false).presence,
         ServicePresence::Owned | ServicePresence::CompatibleUnquoted
-    ) || status.state != ServiceRuntimeState::Running
-    {
-        return Err("only a running owned legacy service can be retired at a restart".to_owned());
+    ) {
+        return Err("only an owned legacy service can be retired".to_owned());
     }
     set_start_type(SERVICE_DISABLED)
 }

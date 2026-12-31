@@ -263,11 +263,14 @@ fn restore_legacy_state(
     backend: &mut impl MigrationBackend,
     restart_was_pending: bool,
 ) -> Result<(), String> {
-    backend.restore_legacy()?;
-    if restart_was_pending {
-        backend.retire_restored_legacy()?;
+    let restored = backend.restore_legacy();
+    if !restart_was_pending {
+        return restored;
     }
-    Ok(())
+    match (restored, backend.retire_restored_legacy()) {
+        (Err(restored), Err(retired)) => Err(format!("{restored}; {retired}")),
+        (restored, retired) => restored.and(retired),
+    }
 }
 
 fn rolled_back_failure(

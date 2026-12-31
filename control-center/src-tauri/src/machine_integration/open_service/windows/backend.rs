@@ -1,12 +1,64 @@
 use super::*;
 use crate::machine_integration::{legacy_mactray, legacy_migration};
 
-pub(in crate::machine_integration::open_service) fn restart_is_pending() -> bool {
+fn restart_is_pending() -> bool {
     legacy_waits_for_restart(&legacy_mactray::status(false), &query())
 }
 
-pub(in crate::machine_integration::open_service) fn resume_legacy() -> Result<(), ActionFailure> {
+fn resume_legacy() -> Result<(), ActionFailure> {
     legacy_migration::cancel_retirement_at_restart().map_err(resume_failure)
+}
+
+/// Removes the new service. While a restart is pending that abandons the
+/// hand-over, so the legacy service has to start again after it.
+pub(in crate::machine_integration::open_service) fn remove_open_service(
+    remove: impl FnOnce() -> Result<(), ActionFailure>,
+) -> Result<(), ActionFailure> {
+    let restart_was_pending = restart_is_pending();
+    let removed = remove();
+    if !restart_was_pending || !open_service_goes_away() {
+        return removed;
+    }
+    match (removed, resume_legacy()) {
+        (Err(removed), Err(resumed)) => Err(removed.append_detail(format!("; {resumed}"))),
+        (removed, resumed) => removed.and(resumed),
+    }
+}
+
+/// Whether the new service will not exist after a restart. A program that holds
+/// it open, such as the Services console, keeps a deleted service visible, and
+/// only a configuration change tells it from an installed one.
+fn open_service_goes_away() -> bool {
+    use mactype_service_platform::{ServiceAccess, ServiceControlManager, ServiceManagerAccess};
+    use windows_sys::Win32::{
+        Foundation::ERROR_SERVICE_MARKED_FOR_DELETE, System::Services::SERVICE_AUTO_START,
+    };
+
+    let status = query();
+    if matches!(
+        status.installation,
+        InstallationState::Absent | InstallationState::DeletePending
+    ) {
+        return true;
+    }
+    if status.backend != ServiceBackend::OpenSource {
+        return false;
+    }
+    let changed = ServiceControlManager::connect(ServiceManagerAccess::Connect)
+        .and_then(|manager| {
+            manager.open(
+                mactype_service_contract::effective_service_name(),
+                ServiceAccess::ChangeStartType,
+            )
+        })
+        .and_then(|service| match service {
+            Some(service) => service.set_start_type(SERVICE_AUTO_START).map(|()| true),
+            None => Ok(false),
+        });
+    match changed {
+        Ok(exists) => !exists,
+        Err(error) => error.raw_os_error() == Some(ERROR_SERVICE_MARKED_FOR_DELETE as i32),
+    }
 }
 
 /// Lets the legacy service start again when a broker died after disabling its
@@ -14,11 +66,7 @@ pub(in crate::machine_integration::open_service) fn resume_legacy() -> Result<()
 pub(in crate::machine_integration::open_service) fn resume_legacy_without_successor()
 -> Result<(), ActionFailure> {
     let legacy = legacy_mactray::status(false);
-    let has_successor = !matches!(
-        query().installation,
-        InstallationState::Absent | InstallationState::DeletePending
-    );
-    if has_successor
+    if !open_service_goes_away()
         || legacy.state != legacy_mactray::ServiceRuntimeState::Running
         || !legacy.start_disabled
         || !legacy_migration::retirement_is_prepared().map_err(resume_failure)?

@@ -144,8 +144,10 @@ pub(crate) fn retire_legacy_at_restart() -> Result<(), String> {
     if receipt.current_stage() != Some(MigrationStage::BackupPrepared) {
         return Err("legacy service can only be retired after a valid backup".to_owned());
     }
-    snapshot_matches(&receipt)?;
-    legacy_mactray::retire_at_restart()
+    if snapshot_matches(&receipt)?.state != ServiceRuntimeState::Running {
+        return Err("only a running legacy service can be retired at a restart".to_owned());
+    }
+    legacy_mactray::disable_automatic_start()
 }
 
 /// The start type decides what runs after the restart, so it is restored even
@@ -168,7 +170,7 @@ pub(crate) fn cancel_retirement_at_restart() -> Result<(), String> {
 /// restart again. Its start is disabled before the new backup is attempted,
 /// because the restored new service already starts automatically.
 pub(crate) fn retire_restored_legacy_at_restart() -> Result<(), String> {
-    legacy_mactray::retire_at_restart()?;
+    legacy_mactray::disable_automatic_start()?;
     prepare_backup()
         .map(|_| ())
         .map_err(|failure| failure.to_string())
@@ -184,9 +186,15 @@ pub(crate) fn remove_after_verified(
 ) -> Result<MigrationReceipt, String> {
     let validated_backup = current_receipt();
     require_removal_verification(verification, validated_backup.is_ok())?;
-    let (generation_root, mut receipt) = validated_backup?;
+    let (mut generation_root, mut receipt) = validated_backup?;
     if receipt.current_stage() == Some(MigrationStage::LegacyRemoved) {
         return Ok(receipt);
+    }
+    if receipt.current_stage() == Some(MigrationStage::RollbackCompleted) {
+        // A rollback went back to waiting for the restart but could not take
+        // the backup that belongs to it.
+        prepare_backup().map_err(|failure| failure.to_string())?;
+        (generation_root, receipt) = current_receipt()?;
     }
     let snapshot = snapshot_matches(&receipt)?;
     if removal_starts_from(receipt.current_stage(), &snapshot)? == MigrationStage::BackupPrepared {

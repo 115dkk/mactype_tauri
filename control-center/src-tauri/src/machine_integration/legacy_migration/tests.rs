@@ -147,14 +147,16 @@ fn live_snapshot(state: ServiceRuntimeState, start_type: u32) -> LegacyScmSnapsh
 }
 
 #[test]
-fn a_backup_taken_while_a_restart_is_pending_restores_the_automatic_start() {
+fn a_backup_of_a_retired_service_restores_the_automatic_start() {
     let root = Path::new(r"C:\Program Files\MacType");
-    let pending = live_snapshot(ServiceRuntimeState::Running, 4);
-    assert!(validate_service_configuration(root, &pending.configuration).is_err());
+    for state in [ServiceRuntimeState::Running, ServiceRuntimeState::Stopped] {
+        let retired = live_snapshot(state, 4);
+        assert!(validate_service_configuration(root, &retired.configuration).is_err());
 
-    let backup = restorable_snapshot(pending);
+        let backup = restorable_snapshot(retired);
 
-    validate_service_configuration(root, &backup.configuration).unwrap();
+        validate_service_configuration(root, &backup.configuration).unwrap();
+    }
 }
 
 #[test]

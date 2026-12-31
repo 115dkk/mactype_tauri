@@ -20,6 +20,7 @@ use std::{
 use tauri::{AppHandle, Emitter};
 
 const DIAGNOSTIC_LIMIT: usize = 100;
+const PREVIEW_CORE: &str = "MacType64.dll";
 
 fn helper_path() -> Result<PathBuf, String> {
     if let Some(explicit) = env::var_os("MACTYPE_PREVIEW_HELPER") {
@@ -30,15 +31,15 @@ fn helper_path() -> Result<PathBuf, String> {
     }
     let executable = env::current_exe().map_err(|error| error.to_string())?;
     if let Some(parent) = executable.parent() {
-        let installed = parent.join("mactype-preview32.exe");
+        let installed = parent.join("mactype-preview.exe");
         if installed.is_file() {
             return Ok(installed);
         }
     }
     for ancestor in executable.ancestors() {
         for relative in [
-            Path::new("build/preview-helper/Release/mactype-preview32.exe"),
-            Path::new("preview-helper/build/Release/mactype-preview32.exe"),
+            Path::new("build/preview-helper/Release/mactype-preview.exe"),
+            Path::new("preview-helper/build/Release/mactype-preview.exe"),
         ] {
             let candidate = ancestor.join(relative);
             if candidate.is_file() {
@@ -47,7 +48,7 @@ fn helper_path() -> Result<PathBuf, String> {
         }
     }
     Err(
-        "mactype-preview32.exe was not found beside the app or in a development build directory"
+        "mactype-preview.exe was not found beside the app or in a development build directory"
             .to_owned(),
     )
 }
@@ -93,12 +94,17 @@ impl HelperProcess {
     ) -> Result<Self, String> {
         let mut command = Command::new(helper_path()?);
         command.arg("--install-root").arg(install_root);
-        if engine == PreviewEngine::Plain {
-            command.arg("--engine").arg("plain");
-            // Set the existing renderer opt-out before process creation: the
-            // service can inject before the helper reaches its plain startup.
-            command.env_remove("MACTYPE_FORCE_LOAD");
-            command.env("MACTYPE_FORCE_EXCLUDE", "1");
+        // The service injects its core into the helper as well, possibly before
+        // main runs, so the renderer opt-outs are set at process creation.
+        match engine {
+            PreviewEngine::Mactype => {
+                command.env("MACTYPE_RENDERER_OWNER", install_root.join(PREVIEW_CORE));
+            }
+            PreviewEngine::Plain => {
+                command.arg("--engine").arg("plain");
+                command.env_remove("MACTYPE_FORCE_LOAD");
+                command.env("MACTYPE_FORCE_EXCLUDE", "1");
+            }
         }
         command
             .stdin(Stdio::piped())
@@ -308,7 +314,7 @@ impl PreviewManager {
                 EventSeverity::Info,
                 "preview-helper-connected",
                 BTreeMap::from([
-                    ("architecture".to_owned(), "x86".to_owned()),
+                    ("architecture".to_owned(), "x64".to_owned()),
                     (
                         "coreVersion".to_owned(),
                         super::installation::format_core_version(metadata.core_version),

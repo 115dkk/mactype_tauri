@@ -102,7 +102,7 @@ function galleryEvents(): ReadonlyArray<EventRecord> {
     { v: 1, ts: now - 35 * minute, severity: "info", area: "injection", code: "injection-summary", params: { injected: "8", failed: "0", skipped: "1" }, detail: null, source: "service-host" },
     { v: 1, ts: now - 25 * minute, severity: "error", area: "control-center", code: "panic", params: { thread: "main", message: "cannot move state from Destroyed", location: "tao-0.35.3/src/platform_impl/windows/event_loop/runner.rs:371:25" }, detail: "0: gallery::event_loop::runner\n1: gallery::application::run", source: "control-center" },
     { v: 1, ts: now - 20 * minute, severity: "info", area: "injection", code: "injection-summary", params: { injected: "6", failed: "0", skipped: "0" }, detail: null, source: "service-host" },
-    { v: 1, ts: now - 12 * minute, severity: "info", area: "preview", code: "preview-helper-connected", params: { architecture: "x86", coreVersion: "1.2025.6.9" }, detail: null, source: "control-center" },
+    { v: 1, ts: now - 12 * minute, severity: "info", area: "preview", code: "preview-helper-connected", params: { architecture: "x64", coreVersion: "1.2025.6.9" }, detail: null, source: "control-center" },
     { v: 1, ts: now - 60_000, severity: "info", area: "profile", code: "profile-verified", params: { profile: "Default.ini" }, detail: null, source: "control-center" },
     /* The backend omits empty params and a missing detail on the wire; this
        line arrives exactly like that so the UI proves it copes. */

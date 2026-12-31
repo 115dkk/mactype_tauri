@@ -5,7 +5,7 @@ This bundle is for MacType maintainers, installer integrators, and Control Cente
 `installation-tree/` reproduces the complete application directory written by the standalone MacType Control Center installer. Keep the tree intact when integrating it into another installer:
 
 - `MacType Control Center.exe`
-- `mactype-preview32.exe`
+- `mactype-preview.exe`
 - the x86/x64 MacType core and loader files
 - `service-runtime/mactype-service-setup.exe`
 - `service-runtime/payload/manifest.json`

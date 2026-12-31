@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <tchar.h>
 #include "fteng.h"
+#include "engine_font.h"
+#include <optional>
 
 #ifdef _DLL
 #pragma comment(linker, "/nod:msvcprt.lib /nod:msvcprtd.lib")
@@ -436,10 +438,15 @@ FreeTypeFontInfo::FreeTypeFontInfo(
 	m_nMaxSizes = m_policy->free_type().cacheMaxSizes;
 	if (!m_nMaxSizes)
 		m_nMaxSizes = FTC_MAX_SIZES_DEFAULT;
-	m_ggoFont.reset(CreateFont(
-		10, 0, 0, 0, weight, italic, 0, 0, DEFAULT_CHARSET, 0,
-		m_policy->raster().substituteAllFonts ? 0 : FONT_MAGIC_NUMBER,
-		0, 0, name));
+	{
+		std::optional<renderer::engine_font::RequestScope> engineFont;
+		if (!m_policy->raster().substituteAllFonts)
+			engineFont.emplace();
+		m_ggoFont.reset(CreateFont(
+			10, 0, 0, 0, weight, italic, 0, 0, DEFAULT_CHARSET, 0,
+			engineFont ? FONT_MAGIC_NUMBER : 0,
+			0, 0, name));
+	}
 	renderer_raii::UniqueDeviceContext hdc(CreateCompatibleDC(nullptr));
 	auto selectedFont = renderer_raii::SelectObject(hdc.get(), m_ggoFont.get());
 	int nSize = hdc && selectedFont ? GetOutlineTextMetrics(hdc.get(), 0, nullptr) : 0;
@@ -998,6 +1005,7 @@ bool FreeTypeSysFontData::Init(LPCTSTR name, int weight, bool italic)
 	// 名前以外適当
 	if (!m_policy.substituteAllFonts)
 	{
+		const renderer::engine_font::RequestScope engineFont;
 		backing.font.reset(CreateFont(
 					12, 0, 0, 0, weight,
 					italic, FALSE, FALSE,

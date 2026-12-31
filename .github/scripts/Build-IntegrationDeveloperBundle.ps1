@@ -48,7 +48,7 @@ New-Item -ItemType Directory -Path $tree -Force | Out-Null
 
 $rootFiles = [ordered]@{
     $ApplicationExe = 'MacType Control Center.exe'
-    $PreviewHelper = 'mactype-preview32.exe'
+    $PreviewHelper = 'mactype-preview.exe'
     (Join-Path $CoreRoot 'MacType.dll') = 'MacType.dll'
     (Join-Path $CoreRoot 'MacType64.dll') = 'MacType64.dll'
     (Join-Path $CoreRoot 'MacType.Core.dll') = 'MacType.Core.dll'

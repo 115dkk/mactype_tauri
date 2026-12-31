@@ -21,7 +21,7 @@ bool regular_file(const std::wstring& path) {
   return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
-bool x86_image(const std::wstring& path) {
+bool x64_image(const std::wstring& path) {
   std::ifstream input(path, std::ios::binary);
   IMAGE_DOS_HEADER dos{};
   input.read(reinterpret_cast<char*>(&dos), sizeof(dos));
@@ -31,7 +31,7 @@ bool x86_image(const std::wstring& path) {
   IMAGE_FILE_HEADER header{};
   input.read(reinterpret_cast<char*>(&signature), sizeof(signature));
   input.read(reinterpret_cast<char*>(&header), sizeof(header));
-  return input && signature == IMAGE_NT_SIGNATURE && header.Machine == IMAGE_FILE_MACHINE_I386;
+  return input && signature == IMAGE_NT_SIGNATURE && header.Machine == IMAGE_FILE_MACHINE_AMD64;
 }
 
 }  // namespace mactype

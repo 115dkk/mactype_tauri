@@ -152,6 +152,17 @@ void TestAdmissionAndReload()
     Require(first->digest() != second->digest() && second->digest() != third->digest(),
         "admission changes must contribute to the policy digest");
 
+    const std::wstring owner = L"C:\\MacType\\MacType64.dll";
+    Require(renderer::ClassifyRendererOwnership(L"", owner) == renderer::RendererOwnership::unclaimed,
+        "a process that names no owner must keep its ordinary admission rules");
+    Require(renderer::ClassifyRendererOwnership(owner, L"c:\\mactype\\MACTYPE64.DLL") ==
+            renderer::RendererOwnership::self,
+        "the owner is its module path, compared like Windows compares paths");
+    Require(renderer::ClassifyRendererOwnership(owner, L"C:\\Service\\MacType64.dll") ==
+                renderer::RendererOwnership::other &&
+            renderer::ClassifyRendererOwnership(owner, L"") == renderer::RendererOwnership::other,
+        "a core that is not the named module must yield, even under the same file name");
+
     candidate.admission.includeOnly = false;
     candidate.admission.includeFonts.clear();
     candidate.hooks.unityFontMode = renderer::UnityFontHookMode::allGames;

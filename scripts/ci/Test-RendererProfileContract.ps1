@@ -35,22 +35,27 @@ $testRoot = Join-Path $resolvedBuildRoot "renderer-profile-contract-$Architectur
 $runtimeCore = Join-Path $testRoot $coreName
 $runtimeProfile = Join-Path $testRoot 'MacType.ini'
 $selectedProfile = Join-Path $testRoot 'selected-profile.ini'
+$yieldingRoot = "$testRoot-yielding"
+$yieldingCore = Join-Path $yieldingRoot $coreName
 $knownNames = @($coreName, 'MacType.ini', 'selected-profile.ini')
 
 function Remove-TestRoot {
-    if (-not (Test-Path -LiteralPath $testRoot)) { return }
-    $unexpected = @(Get-ChildItem -LiteralPath $testRoot -Force | Where-Object {
-        $_.Name -notin $knownNames
-    })
-    if ($unexpected.Count -ne 0) {
-        throw "Refusing to clean renderer profile test directory with unexpected contents: $($unexpected.FullName -join ', ')"
-    }
-    foreach ($path in @($selectedProfile, $runtimeProfile, $runtimeCore)) {
-        if (Test-Path -LiteralPath $path) {
-            Remove-Item -LiteralPath $path -Force
+    foreach ($directory in @($testRoot, $yieldingRoot)) {
+        if (-not (Test-Path -LiteralPath $directory)) { continue }
+        $unexpected = @(Get-ChildItem -LiteralPath $directory -Force | Where-Object {
+            $_.Name -notin $knownNames
+        })
+        if ($unexpected.Count -ne 0) {
+            throw "Refusing to clean renderer profile test directory with unexpected contents: $($unexpected.FullName -join ', ')"
         }
+        foreach ($name in $knownNames) {
+            $path = Join-Path $directory $name
+            if (Test-Path -LiteralPath $path) {
+                Remove-Item -LiteralPath $path -Force
+            }
+        }
+        Remove-Item -LiteralPath $directory -Force
     }
-    Remove-Item -LiteralPath $testRoot -Force
 }
 
 function Assert-Rejected([string] $Case) {
@@ -67,10 +72,20 @@ function Assert-Loaded([string] $Case) {
     }
 }
 
+function Assert-OwnerRenders([string] $Case) {
+    foreach ($order in @('owner-first', 'owner-last')) {
+        & $probe $runtimeCore $order $yieldingCore $selectedProfile
+        if ($LASTEXITCODE -ne 0) {
+            throw "A second renderer interfered with the owner in case '$Case', $order (probe exit $LASTEXITCODE)."
+        }
+    }
+}
+
 Remove-TestRoot
-New-Item -ItemType Directory -Path $testRoot | Out-Null
+New-Item -ItemType Directory -Path $testRoot, $yieldingRoot | Out-Null
 try {
     Copy-Item -LiteralPath $sourceCore -Destination $runtimeCore
+    Copy-Item -LiteralPath $sourceCore -Destination $yieldingCore
 
     Assert-Rejected 'missing'
 
@@ -101,6 +116,26 @@ try {
         "[General]`r`nAlternativeFile=selected-profile.ini`r`n"
     )
     Assert-Loaded 'stable selected profile'
+
+    $plain = "[General]`r`nDirectWrite=0`r`nFontSubstitutes=0`r`nHookChildProcesses=0`r`n"
+    $substituting = "[General]`r`nDirectWrite=0`r`nFontSubstitutes=1`r`nHookChildProcesses=0`r`n[FontSubstitutes]`r`nArial=Courier New`r`n"
+    $yieldingProfile = Join-Path $yieldingRoot 'MacType.ini'
+    [IO.File]::WriteAllText($runtimeProfile, $plain)
+    [IO.File]::WriteAllText($selectedProfile, $substituting)
+    [IO.File]::WriteAllText($yieldingProfile, $substituting)
+    Assert-OwnerRenders 'substituting profile'
+    [IO.File]::WriteAllText(
+        $yieldingProfile,
+        "${substituting}[UnloadDll]`r`nrenderer-profile-probe$suffix.exe`r`n"
+    )
+    Assert-OwnerRenders 'profile that unloads the process'
+
+    [IO.File]::WriteAllText($runtimeProfile, $substituting)
+    [IO.File]::WriteAllText($yieldingProfile, $substituting)
+    & $probe $runtimeCore both $yieldingCore
+    if ($LASTEXITCODE -ne 0) {
+        throw "Two active renderers do not coexist when both substitute fonts (probe exit $LASTEXITCODE)."
+    }
 
     $oversized = [IO.File]::Open($runtimeProfile, [IO.FileMode]::Create, [IO.FileAccess]::Write)
     try { $oversized.SetLength(4MB + 1) } finally { $oversized.Dispose() }

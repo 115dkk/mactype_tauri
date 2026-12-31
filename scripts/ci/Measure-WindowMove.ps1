@@ -4,8 +4,8 @@ param(
     [string] $Executable,
     [Parameter(Mandatory)]
     [string] $PreviewHelper,
-    # An installation root with MacType.dll and MacType.ini. When omitted, a
-    # root is assembled from the helper build's fake MacType.dll, which is
+    # An installation root with MacType64.dll and MacType.ini. When omitted, a
+    # root is assembled from the helper build's fake MacType64.dll, which is
     # enough for the helper to render specimens.
     [string] $InstallationRoot,
     [string] $OutputRoot = 'artifacts/window-move-probe',
@@ -50,11 +50,11 @@ if ($InstallationRoot) {
     }
 } else {
     $helperDirectory = Split-Path -Parent $resolvedPreviewHelper
-    $fakeCore = Join-Path $helperDirectory 'MacType.dll'
-    if (-not (Test-Path -LiteralPath $fakeCore)) { throw "No installation root was given and the helper build has no fake MacType.dll at $fakeCore (build the helper with -DBUILD_TESTING=ON)." }
-    Copy-Item -LiteralPath $fakeCore -Destination (Join-Path $fixtureRoot 'MacType.dll') -Force
-    $fakeHook = Join-Path $helperDirectory 'EasyHK32.dll'
-    if (Test-Path -LiteralPath $fakeHook) { Copy-Item -LiteralPath $fakeHook -Destination (Join-Path $fixtureRoot 'EasyHK32.dll') -Force }
+    $fakeCore = Join-Path $helperDirectory 'MacType64.dll'
+    if (-not (Test-Path -LiteralPath $fakeCore)) { throw "No installation root was given and the helper build has no fake MacType64.dll at $fakeCore (build the helper with -DBUILD_TESTING=ON)." }
+    Copy-Item -LiteralPath $fakeCore -Destination (Join-Path $fixtureRoot 'MacType64.dll') -Force
+    $fakeHook = Join-Path $helperDirectory 'EasyHK64.dll'
+    if (Test-Path -LiteralPath $fakeHook) { Copy-Item -LiteralPath $fakeHook -Destination (Join-Path $fixtureRoot 'EasyHK64.dll') -Force }
 }
 $defaultProfile = Join-Path $fixtureRoot 'ini\Default.ini'
 if (-not (Test-Path -LiteralPath $defaultProfile)) {

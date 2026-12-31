@@ -1,5 +1,6 @@
 #include "settings.h"
 
+#include "engine_font.h"
 #include "gdi_family_catalog.h"
 #include "renderer_raii.h"
 #include "sfnt_names.h"
@@ -211,7 +212,11 @@ bool ReadTypographicNames(
 	if (family.empty() ||
 		FAILED(StringCchCopyW(request.lfFaceName, LF_FACESIZE, family.c_str())))
 		return false;
-	renderer_raii::UniqueFont font(CreateFontIndirectW(&request));
+	renderer_raii::UniqueFont font;
+	{
+		const renderer::engine_font::RequestScope engineFont;
+		font.reset(CreateFontIndirectW(&request));
+	}
 	renderer_raii::UniqueDeviceContext dc(CreateCompatibleDC(nullptr));
 	if (!font || !dc)
 		return false;

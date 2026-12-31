@@ -487,6 +487,24 @@ bool fixed_module_identity_is_an_exact_normalized_full_path() {
                                LR"(C:\Program Files\MacType\MacType64.dll)");
 }
 
+bool module_presence_ignores_another_module_with_the_same_file_name() {
+    using mactype::injector::FixedModuleState;
+    using mactype::injector::fixed_module_presence;
+    using mactype::injector::fixed_module_state;
+
+    std::array<wchar_t, MAX_PATH> loaded{};
+    const DWORD length = GetModuleFileNameW(GetModuleHandleW(L"kernel32.dll"), loaded.data(),
+                                            static_cast<DWORD>(loaded.size()));
+    if (length == 0U || length >= loaded.size()) {
+        return false;
+    }
+    const std::filesystem::path elsewhere{LR"(C:\MacType\kernel32.dll)"};
+    const HANDLE process = GetCurrentProcess();
+    return fixed_module_state(process, elsewhere) == FixedModuleState::SameBasenameDifferentPath &&
+           fixed_module_presence(process, elsewhere) == FixedModuleState::Absent &&
+           fixed_module_presence(process, loaded.data()) == FixedModuleState::ExpectedModuleLoaded;
+}
+
 bool transient_inventory_failures_are_retried_only_within_the_bound() {
     using mactype::injector::inventory_failure_is_transient;
     using mactype::injector::inventory_retry_action;
@@ -591,6 +609,10 @@ int wmain() {
     if (!fixed_module_identity_is_an_exact_normalized_full_path()) {
         std::cerr << "fixed module identity accepted a basename or suffix match\n";
         return 9;
+    }
+    if (!module_presence_ignores_another_module_with_the_same_file_name()) {
+        std::cerr << "a module at another path changed whether the fixed module is present\n";
+        return 18;
     }
     if (!transient_inventory_failures_are_retried_only_within_the_bound()) {
         std::cerr << "transient module inventory failures were not retried within the bound\n";

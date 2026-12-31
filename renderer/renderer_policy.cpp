@@ -328,6 +328,16 @@ bool MatchesExe(const std::vector<std::wstring>& entries, const wchar_t* name)
 
 } // namespace
 
+RendererOwnership ClassifyRendererOwnership(
+	const std::wstring& owner, const std::wstring& self) noexcept
+{
+	if (owner.empty())
+		return RendererOwnership::unclaimed;
+	return CompareStringOrdinal(owner.c_str(), static_cast<int>(owner.size()),
+		self.c_str(), static_cast<int>(self.size()), TRUE) == CSTR_EQUAL
+		? RendererOwnership::self : RendererOwnership::other;
+}
+
 bool RendererPolicySnapshot::font_excluded(const wchar_t* family) const noexcept
 {
 	if (!family)

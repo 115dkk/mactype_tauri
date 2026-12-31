@@ -495,7 +495,7 @@ $($rootCleanupEntry.Value)
     $productOutputRoot = Join-Path $temporaryRoot 'product-output'
     New-Item -ItemType Directory -Path $productCoreRoot, $productPayloadRoot, $productOutputRoot -Force | Out-Null
     $productApp = Join-Path $productFixtureRoot 'MacType Control Center.exe'
-    $productPreview = Join-Path $productFixtureRoot 'mactype-preview32.exe'
+    $productPreview = Join-Path $productFixtureRoot 'mactype-preview.exe'
     foreach ($path in @(
         $productApp,
         $productPreview,

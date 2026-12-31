@@ -42,9 +42,9 @@ namespace renderer::path_text {
 	return true;
 }
 
-// Directory of module (no trailing backslash), read with a growing buffer so long paths
-// work; empty when the module path cannot be read or has no backslash.
-[[nodiscard]] inline std::optional<std::wstring> ModuleDirectory(HMODULE module)
+// Full path of module, read with a growing buffer so long paths work; empty when it
+// cannot be read.
+[[nodiscard]] inline std::optional<std::wstring> ModulePath(HMODULE module)
 {
 	std::vector<wchar_t> path(MAX_PATH);
 	constexpr std::size_t maxApiLength =
@@ -57,20 +57,27 @@ namespace renderer::path_text {
 		if (length == 0)
 			return std::nullopt;
 		if (length < capacity)
-		{
-			path[length] = L'\0';
-			std::wstring_view const modulePath(path.data(), length);
-			std::size_t const separator = modulePath.find_last_of(L'\\');
-			if (separator == std::wstring_view::npos)
-				return std::nullopt;
-			return std::wstring(modulePath.substr(0, separator));
-		}
+			return std::wstring(path.data(), length);
 
 		if (path.size() > maxApiLength / 2)
 			break;
 		path.resize(path.size() * 2);
 	}
 	return std::nullopt;
+}
+
+// Directory of module without a trailing backslash; empty when the module path cannot be
+// read or has no backslash.
+[[nodiscard]] inline std::optional<std::wstring> ModuleDirectory(HMODULE module)
+{
+	std::optional<std::wstring> path = ModulePath(module);
+	if (!path)
+		return std::nullopt;
+	std::size_t const separator = path->find_last_of(L'\\');
+	if (separator == std::wstring::npos)
+		return std::nullopt;
+	path->resize(separator);
+	return path;
 }
 
 } // namespace renderer::path_text

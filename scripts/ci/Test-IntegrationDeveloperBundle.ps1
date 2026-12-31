@@ -39,7 +39,7 @@ function Test-IntegrationDeveloperBundlePolicy {
         New-Item -ItemType Directory -Path $core, $runtimeFiles -Force | Out-Null
 
         $app = Join-Path $input 'MacType Control Center.exe'
-        $preview = Join-Path $input 'mactype-preview32.exe'
+        $preview = Join-Path $input 'mactype-preview.exe'
         Set-Content -LiteralPath $app -Value 'fixture app'
         Set-Content -LiteralPath $preview -Value 'fixture preview'
         foreach ($name in @(
@@ -87,7 +87,7 @@ function Test-IntegrationDeveloperBundlePolicy {
         foreach ($relative in @(
             'README.md',
             'installation-tree\MacType Control Center.exe',
-            'installation-tree\mactype-preview32.exe',
+            'installation-tree\mactype-preview.exe',
             'installation-tree\MacType.dll',
             'installation-tree\MacType64.dll',
             'installation-tree\MacType.Core.dll',

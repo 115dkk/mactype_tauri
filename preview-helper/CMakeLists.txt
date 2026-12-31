@@ -1,15 +1,15 @@
 cmake_minimum_required(VERSION 3.24)
-project(mactype_preview32 LANGUAGES CXX)
+project(mactype_preview LANGUAGES CXX)
 
 if(NOT WIN32)
-  message(FATAL_ERROR "mactype-preview32 is a Windows-only program")
+  message(FATAL_ERROR "mactype-preview is a Windows-only program")
 endif()
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
-  message(FATAL_ERROR "mactype-preview32 must be configured with -A Win32")
+if(NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+  message(FATAL_ERROR "mactype-preview must be configured with -A x64")
 endif()
 
-add_executable(mactype-preview32
+add_executable(mactype-preview
   main.cpp
   preview_runtime.cpp
   protocol.cpp
@@ -25,15 +25,13 @@ add_executable(mactype-preview32
   include/preview_runtime.h
   include/protocol.h
 )
-target_compile_features(mactype-preview32 PRIVATE cxx_std_20)
-target_include_directories(mactype-preview32 PRIVATE include)
-target_compile_definitions(mactype-preview32 PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(mactype-preview32 PRIVATE windowscodecs ole32 shlwapi comctl32 comdlg32 uxtheme)
+target_compile_features(mactype-preview PRIVATE cxx_std_20)
+target_include_directories(mactype-preview PRIVATE include)
+target_compile_definitions(mactype-preview PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(mactype-preview PRIVATE windowscodecs ole32 shlwapi comctl32 comdlg32 uxtheme)
 if(MSVC)
-  target_compile_options(mactype-preview32 PRIVATE /W4 /WX /permissive- /utf-8 /guard:cf)
-  # HIGHENTROPYVA is only valid for 64-bit images. This helper is deliberately
-  # Win32 so it can host the existing 32-bit MacType preview path.
-  target_link_options(mactype-preview32 PRIVATE /DYNAMICBASE /NXCOMPAT)
+  target_compile_options(mactype-preview PRIVATE /W4 /WX /permissive- /utf-8 /guard:cf)
+  target_link_options(mactype-preview PRIVATE /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT)
 endif()
 
 include(CTest)
@@ -50,12 +48,12 @@ if(BUILD_TESTING)
   target_include_directories(fake-mactype PRIVATE include)
   target_compile_features(fake-mactype PRIVATE cxx_std_20)
   target_compile_definitions(fake-mactype PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  set_target_properties(fake-mactype PROPERTIES OUTPUT_NAME MacType PREFIX "")
+  set_target_properties(fake-mactype PROPERTIES OUTPUT_NAME MacType64 PREFIX "")
 
   add_library(fake-easyhook SHARED tests/fake_easyhook.cpp)
   target_compile_features(fake-easyhook PRIVATE cxx_std_20)
   target_compile_definitions(fake-easyhook PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  set_target_properties(fake-easyhook PROPERTIES OUTPUT_NAME EasyHK32 PREFIX "")
+  set_target_properties(fake-easyhook PROPERTIES OUTPUT_NAME EasyHK64 PREFIX "")
 
   file(GENERATE OUTPUT "$<TARGET_FILE_DIR:fake-mactype>/MacType.ini"
        CONTENT "[FreeType]\r\nNormalWeight=0\r\nGammaValue=1.0\r\n")

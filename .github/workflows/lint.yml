@@ -105,8 +105,8 @@ jobs:
       - name: Enforce style only on new public helper code
         shell: pwsh
         run: scripts/ci/Test-NewCppStyle.ps1
-      - name: Configure x86 helper
-        run: cmake -S preview-helper -B build/preview-helper -A Win32 -DBUILD_TESTING=ON
+      - name: Configure x64 helper
+        run: cmake -S preview-helper -B build/preview-helper -A x64 -DBUILD_TESTING=ON
       - name: Build with warnings as errors
         run: cmake --build build/preview-helper --config Release --parallel
       - name: Run protocol tests

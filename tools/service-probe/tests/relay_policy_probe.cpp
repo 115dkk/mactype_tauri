@@ -134,9 +134,16 @@ int wmain(const int argc, wchar_t** argv) {
   const bool expect_console_skip =
       argc == 3 &&
       std::wstring_view(argv[2]) == L"--expect-console-skip";
-  if (argc != 2 && !expect_private_freetype_skip && !expect_console_skip) {
+  // The Control Center's elevated broker carries this switch; everything it
+  // starts is left to the service.
+  const bool expect_broker_skip =
+      argc == 3 &&
+      std::wstring_view(argv[2]) == L"--control-center-service-broker";
+  if (argc != 2 && !expect_private_freetype_skip && !expect_console_skip &&
+      !expect_broker_skip) {
     std::wcerr << L"Usage: relay-policy-probe{32|64}.exe <MacType DLL> "
-                  L"[--expect-private-freetype-skip|--expect-console-skip]\n";
+                  L"[--expect-private-freetype-skip|--expect-console-skip|"
+                  L"--control-center-service-broker]\n";
     return 64;
   }
   GetEnvironmentVariableW(kExplicitPrivateFreeTypeMarker, nullptr, 0);
@@ -161,6 +168,13 @@ int wmain(const int argc, wchar_t** argv) {
     return 2;
   }
   const std::wstring module_name = core.filename().wstring();
+
+  if (expect_broker_skip) {
+    return LaunchChild(self, module_name, false, false) &&
+                   LaunchChild(self, module_name, false, false, DETACHED_PROCESS)
+               ? 0
+               : 8;
+  }
 
   if (!LaunchChild(self, module_name, true, false)) {
     return 4;

@@ -41,6 +41,8 @@ SCM `Running` means only that the process is alive. Product UI may report system
 
 For each architecture the report carries `successCount`, `lastSuccess`, and `recentTargets`: the PID and creation time of up to 64 latest injections, all under the generation and profile of `lastSuccess`. A service draining its startup backlog replaces `lastSuccess` faster than an observer polls, so a caller looking for one particular process matches `recentTargets`. The migration smoke starts one detached x86 and one detached x64 marker together and waits up to 60 seconds, because a marker may queue behind a target whose helper runs to its 20-second bound. The markers are detached so the runtime's child relay leaves them to the service; a relayed process is skipped as already loaded and records no injection.
 
+`recentTargets` stays within protocol version 1. A reader that has it accepts reports without it. A Control Center or setup broker older than the field rejects a report that carries it and shows the service health as unknown; the installer always replaces the service, broker and Control Center together, so this lasts only until the older program is closed. Migration receipts keep schema version 4 with the same limit: a release that accepts only the display name `MacType`, or only the `legacy-stopped` stage, cannot continue a receipt written by a later one.
+
 ## Migration contract
 
 Migration is explicit and reversible. The 레거시 서비스 is accepted under both display names official installations carry, `MacType Service` (the name in `MacTray.exe`'s own service definition) and `MacType`; the image path, account, type, start type, error control, and the single `winmgmt` dependency pin its identity.
@@ -54,7 +56,7 @@ The restart route leaves the running service alone:
 3. publish the same profile and register the 신식 서비스 for automatic start without starting it;
 4. verify that it is registered, stopped, and free of configuration drift, or restore the original start type and the previous 신식 서비스 state without stopping the 레거시 서비스.
 
-Until Windows restarts, status reports `restartPending`, the 레거시 서비스 keeps blocking activation, and an immediate migration stays available. The restart ends the 레거시 서비스, the 신식 서비스 starts, and verified removal continues from the same backup receipt. No smoke evidence exists before the restart; removal still requires it afterwards. A hybrid shutdown (fast startup) resumes services instead of restarting them and does not complete the hand-over.
+Until Windows restarts, status reports `restartPending`, the 레거시 서비스 keeps blocking activation, and an immediate migration stays available. The restart ends the 레거시 서비스, the 신식 서비스 starts, and verified removal continues from the same backup receipt. No smoke evidence exists before the restart, so verified removal runs the x86/x64 smoke itself, on both routes, before it deletes anything. An immediate migration that fails while a restart is pending goes back to pending; it never leaves both services starting automatically. Removing the 신식 서비스 while a restart is pending, or a broker that died before registering it, restores the automatic start of the 레거시 서비스. A hybrid shutdown (fast startup) resumes services instead of restarting them and does not complete the hand-over.
 
 The immediate route:
 

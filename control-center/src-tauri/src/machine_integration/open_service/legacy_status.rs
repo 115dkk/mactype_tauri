@@ -40,6 +40,17 @@ pub(super) fn legacy_waits_for_restart(
         )
 }
 
+fn new_service_starts_with_windows() -> bool {
+    #[cfg(windows)]
+    {
+        super::windows::starts_with_windows().unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 pub(super) fn legacy_migration_available(status: &legacy_mactray::LegacyServiceStatus) -> bool {
     let owned = matches!(
         status.presence,
@@ -72,8 +83,9 @@ pub(crate) fn legacy_status(
     );
     let backup_available = legacy_migration::backup_is_valid();
     let migration_available = blocks_activation && legacy_migration_available(&status);
-    let restart_pending =
-        legacy_waits_for_restart(&status, new_service) && !new_service.configuration_drift;
+    let restart_pending = legacy_waits_for_restart(&status, new_service)
+        && !new_service.configuration_drift
+        && new_service_starts_with_windows();
     Some(LegacyMacTrayStatus {
         presence: status.presence,
         state: status.state,

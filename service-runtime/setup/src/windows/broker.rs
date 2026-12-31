@@ -4,11 +4,29 @@ mod service;
 use mactype_service_contract::{BrokerCommand, MachinePaths};
 
 use super::{known_folders, machine_lock, runtime_recovery, scm};
-use crate::{OpenServiceObservation, ProfileStore, SetupError};
+use crate::{OpenServiceObservation, ProfileStore, RuntimeInstaller, SetupError};
 
 struct BrokerContext {
     paths: MachinePaths,
     manager: scm::ServiceManager,
+}
+
+impl BrokerContext {
+    /// Leaves the runtime of a stopped service. Without a profile beside the
+    /// module, injected programs stop relaying and a start by SCM ends at once.
+    /// The one stop that keeps it is a finished migration that waits for a
+    /// Windows restart: SCM alone starts this service then.
+    fn settle_stopped_runtime(&self) -> Result<(), SetupError> {
+        let store = ProfileStore::new(self.paths.clone());
+        if self.manager.legacy_retires_at_restart()?
+            && !RuntimeInstaller::new(self.paths.clone()).migration_is_in_progress()?
+        {
+            store.materialize_active_runtime()?;
+        } else {
+            store.suspend_active_runtime()?;
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn run(
@@ -31,17 +49,17 @@ pub(super) fn run(
         .map_err(|error| {
             error.at_machine_path("recover protected profile state", paths.active_profile())
         })?;
-    let profile_store = ProfileStore::new(paths.clone());
-    match manager.observe_fixed_service() {
+    let context = BrokerContext { paths, manager };
+    match context.manager.observe_fixed_service() {
         OpenServiceObservation::OwnedRunning => {
-            profile_store.synchronize_active_runtime()?;
+            ProfileStore::new(context.paths.clone()).synchronize_active_runtime()?;
         }
-        OpenServiceObservation::Absent | OpenServiceObservation::OwnedStopped => {
-            profile_store.suspend_active_runtime()?;
+        OpenServiceObservation::Absent => {
+            ProfileStore::new(context.paths.clone()).suspend_active_runtime()?;
         }
+        OpenServiceObservation::OwnedStopped => context.settle_stopped_runtime()?,
         OpenServiceObservation::Foreign | OpenServiceObservation::Unknown => {}
     }
-    let context = BrokerContext { paths, manager };
 
     match command {
         BrokerCommand::Install => service::install(&context),

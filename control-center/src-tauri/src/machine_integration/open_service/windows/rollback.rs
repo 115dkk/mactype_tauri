@@ -168,6 +168,25 @@ pub(in crate::machine_integration::open_service) fn plan_generation_cleanup(
     Ok(removable)
 }
 
+/// Setup takes the generated profile away whenever it leaves the service
+/// stopped, so a receipt written while it was present still names this
+/// transaction's directory without it.
+pub(in crate::machine_integration::open_service) fn settled_receipts(
+    receipts: &BTreeMap<String, BTreeMap<String, String>>,
+    current: &BTreeMap<String, BTreeMap<String, String>>,
+) -> BTreeMap<String, BTreeMap<String, String>> {
+    let mut settled = receipts.clone();
+    for (name, receipt) in &mut settled {
+        if current
+            .get(name)
+            .is_some_and(|manifest| !manifest.contains_key("MacType.ini"))
+        {
+            receipt.remove("MacType.ini");
+        }
+    }
+    settled
+}
+
 fn restore_receipted_optional_file(
     path: &Path,
     before: Option<&[u8]>,
@@ -262,6 +281,7 @@ fn remove_receipted_generation_directories(
         };
         current.insert(name, manifest);
     }
+    let receipts = &settled_receipts(receipts, &current);
     let removable = plan_generation_cleanup(before, receipts, &current)?;
     for name in removable {
         let expected = receipts

@@ -270,6 +270,15 @@ impl ProfileStore {
         Ok(generation)
     }
 
+    /// Puts the active profile beside the active runtime when both exist.
+    pub fn materialize_active_runtime(&self) -> Result<Option<GenerationId>, SetupError> {
+        let generation = self.active_generation()?;
+        if let Some(generation) = &generation {
+            ProfileRuntimeBridge::new(self.paths.clone()).materialize_generation(generation)?;
+        }
+        Ok(generation)
+    }
+
     pub fn suspend_active_runtime(&self) -> Result<Option<GenerationId>, SetupError> {
         let generation = self.active_generation()?;
         let bridge = ProfileRuntimeBridge::new(self.paths.clone());

@@ -52,6 +52,7 @@ mod snapshot;
 
 pub(super) use backend::{
     SystemMigrationBackend, remove_open_service, resume_legacy_without_successor,
+    starts_with_windows,
 };
 use mutation::*;
 use runtime_pin::*;
@@ -65,6 +66,7 @@ use rollback::rollback_open_service_snapshot;
 #[cfg(test)]
 pub(super) use rollback::{
     FileRollbackAction, plan_file_rollback, plan_generation_cleanup, remove_empty_directory,
+    settled_receipts,
 };
 
 #[cfg(test)]

@@ -120,6 +120,41 @@ fn generation_cleanup_requires_an_exact_transaction_manifest_receipt() {
 
 #[cfg(windows)]
 #[test]
+fn a_profile_setup_took_away_does_not_make_this_transactions_runtime_foreign() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let manifest = |entries: &[(&str, &str)]| {
+        entries
+            .iter()
+            .map(|(name, digest)| ((*name).to_owned(), (*digest).to_owned()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let receipts = BTreeMap::from([(
+        "0.2.0".to_owned(),
+        manifest(&[("MacType.dll", "sha256:a"), ("MacType.ini", "sha256:b")]),
+    )]);
+    let removable = |current: BTreeMap<String, String>| {
+        let current = BTreeMap::from([("0.2.0".to_owned(), current)]);
+        let receipts = windows::settled_receipts(&receipts, &current);
+        windows::plan_generation_cleanup(&BTreeSet::new(), &receipts, &current)
+    };
+
+    assert_eq!(
+        removable(manifest(&[("MacType.dll", "sha256:a")])).unwrap(),
+        ["0.2.0"]
+    );
+    assert!(removable(manifest(&[("MacType.dll", "sha256:changed")])).is_err());
+    assert!(
+        removable(manifest(&[
+            ("MacType.dll", "sha256:a"),
+            ("MacType.ini", "sha256:changed")
+        ]))
+        .is_err()
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn absent_service_root_preserves_unreceipted_content_and_reports_cleanup_unknown() {
     let root = std::env::temp_dir().join(format!(
         "mactype-absent-root-{}-{}",

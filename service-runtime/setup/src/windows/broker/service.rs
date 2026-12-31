@@ -8,14 +8,14 @@ enum RepairStep {
     Stop,
     SuspendBeforeRepair,
     Repair,
-    SuspendAfterRepair,
+    SettleAfterRepair,
     StartReady,
 }
 
 struct RepairPlan(&'static [RepairStep]);
 
 fn repair_plan(was_running: bool) -> RepairPlan {
-    const STOPPED: &[RepairStep] = &[RepairStep::Repair, RepairStep::SuspendAfterRepair];
+    const STOPPED: &[RepairStep] = &[RepairStep::Repair, RepairStep::SettleAfterRepair];
     const RUNNING: &[RepairStep] = &[
         RepairStep::Stop,
         RepairStep::SuspendBeforeRepair,
@@ -30,14 +30,14 @@ enum UpgradeStep {
     Stop,
     SuspendBeforeUpgrade,
     Upgrade,
-    SuspendAfterUpgrade,
+    SettleAfterUpgrade,
     StartReady,
 }
 
 struct UpgradePlan(&'static [UpgradeStep]);
 
 fn upgrade_plan(was_running: bool) -> UpgradePlan {
-    const STOPPED: &[UpgradeStep] = &[UpgradeStep::Upgrade, UpgradeStep::SuspendAfterUpgrade];
+    const STOPPED: &[UpgradeStep] = &[UpgradeStep::Upgrade, UpgradeStep::SettleAfterUpgrade];
     const RUNNING: &[UpgradeStep] = &[
         UpgradeStep::Stop,
         UpgradeStep::SuspendBeforeUpgrade,
@@ -50,7 +50,7 @@ fn upgrade_plan(was_running: bool) -> UpgradePlan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UpgradeRecoveryStep {
     RecoverExactBinding,
-    SuspendChildRelay,
+    SettleChildRelay,
     StartPreviousReady,
 }
 
@@ -59,7 +59,7 @@ struct UpgradeRecoveryPlan(&'static [UpgradeRecoveryStep]);
 fn upgrade_recovery_plan(was_running: bool) -> UpgradeRecoveryPlan {
     const STOPPED: &[UpgradeRecoveryStep] = &[
         UpgradeRecoveryStep::RecoverExactBinding,
-        UpgradeRecoveryStep::SuspendChildRelay,
+        UpgradeRecoveryStep::SettleChildRelay,
     ];
     const RUNNING: &[UpgradeRecoveryStep] = &[
         UpgradeRecoveryStep::RecoverExactBinding,
@@ -76,13 +76,13 @@ pub(super) fn install(context: &BrokerContext) -> Result<String, SetupError> {
         .deploy_with_prepare_and_health_check(
             &payload,
             |binary| context.manager.install(binary),
-            |_, _| suspend_child_relay(context),
+            |_, _| settle_child_relay(context),
         );
     let installed = match installed {
         Ok((installed, ())) => installed,
         Err(operation) => {
             let restoration = runtime_recovery::recover(&context.paths, &context.manager)
-                .and_then(|_| suspend_child_relay(context));
+                .and_then(|_| settle_child_relay(context));
             if let Err(restoration) = restoration {
                 return Err(combine_operation_and_restore_error(operation, restoration));
             }
@@ -116,8 +116,8 @@ pub(super) fn upgrade(context: &BrokerContext) -> Result<String, SetupError> {
             |_, _| {
                 if plan.0.contains(&UpgradeStep::StartReady) {
                     synchronize_and_start(context)?;
-                } else if plan.0.contains(&UpgradeStep::SuspendAfterUpgrade) {
-                    suspend_child_relay(context)?;
+                } else if plan.0.contains(&UpgradeStep::SettleAfterUpgrade) {
+                    settle_child_relay(context)?;
                 }
                 Ok(())
             },
@@ -163,8 +163,8 @@ pub(super) fn repair(context: &BrokerContext) -> Result<String, SetupError> {
                 |_, _| {
                     if plan.0.contains(&RepairStep::StartReady) {
                         synchronize_and_start(context)
-                    } else if plan.0.contains(&RepairStep::SuspendAfterRepair) {
-                        suspend_child_relay(context)
+                    } else if plan.0.contains(&RepairStep::SettleAfterRepair) {
+                        settle_child_relay(context)
                     } else {
                         Ok(())
                     }
@@ -187,7 +187,7 @@ pub(super) fn repair(context: &BrokerContext) -> Result<String, SetupError> {
             if let Err(restoration) = synchronize_and_start(context) {
                 return Err(combine_operation_and_restore_error(operation, restoration));
             }
-        } else if let Err(restoration) = suspend_child_relay(context) {
+        } else if let Err(restoration) = settle_child_relay(context) {
             return Err(combine_operation_and_restore_error(operation, restoration));
         }
         crate::event_log::rollback_completed("repair");
@@ -217,7 +217,7 @@ pub(super) fn start(context: &BrokerContext) -> Result<String, SetupError> {
 
 pub(super) fn stop(context: &BrokerContext) -> Result<String, SetupError> {
     context.manager.stop()?;
-    suspend_child_relay(context)?;
+    settle_child_relay(context)?;
     Ok("{\"ok\":true,\"verb\":\"stop\"}".to_owned())
 }
 
@@ -248,8 +248,8 @@ fn restore_upgrade_state(
     }
     if plan.0.contains(&UpgradeRecoveryStep::StartPreviousReady) {
         synchronize_and_start(context)?;
-    } else if plan.0.contains(&UpgradeRecoveryStep::SuspendChildRelay) {
-        suspend_child_relay(context)?;
+    } else if plan.0.contains(&UpgradeRecoveryStep::SettleChildRelay) {
+        settle_child_relay(context)?;
     }
     Ok(())
 }
@@ -266,6 +266,15 @@ fn synchronize_and_start(context: &BrokerContext) -> Result<(), SetupError> {
     context.manager.start_and_wait_ready().map_err(|error| {
         error.at_machine_path(
             "start service and wait for Ready",
+            context.paths.service_root(),
+        )
+    })
+}
+
+fn settle_child_relay(context: &BrokerContext) -> Result<(), SetupError> {
+    context.settle_stopped_runtime().map_err(|error| {
+        error.at_machine_path(
+            "settle the runtime of the stopped service",
             context.paths.service_root(),
         )
     })
@@ -304,7 +313,7 @@ mod tests {
     fn repair_preserves_the_callers_runtime_state() {
         assert_eq!(
             repair_plan(false).0,
-            &[RepairStep::Repair, RepairStep::SuspendAfterRepair]
+            &[RepairStep::Repair, RepairStep::SettleAfterRepair]
         );
         assert_eq!(
             repair_plan(true).0,
@@ -321,7 +330,7 @@ mod tests {
     fn upgrade_preserves_the_callers_runtime_state() {
         assert_eq!(
             upgrade_plan(false).0,
-            &[UpgradeStep::Upgrade, UpgradeStep::SuspendAfterUpgrade]
+            &[UpgradeStep::Upgrade, UpgradeStep::SettleAfterUpgrade]
         );
         assert_eq!(
             upgrade_plan(true).0,
@@ -347,7 +356,7 @@ mod tests {
             upgrade_recovery_plan(false).0,
             &[
                 UpgradeRecoveryStep::RecoverExactBinding,
-                UpgradeRecoveryStep::SuspendChildRelay,
+                UpgradeRecoveryStep::SettleChildRelay,
             ]
         );
     }

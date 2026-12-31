@@ -3,6 +3,15 @@ use crate::machine_integration::{legacy_mactray, legacy_migration};
 
 fn restart_is_pending() -> bool {
     legacy_waits_for_restart(&legacy_mactray::status(false), &query())
+        && starts_with_windows().unwrap_or(false)
+}
+
+/// Whether SCM alone can start the installed service. Setup takes the profile
+/// away from beside the module of a stopped service, and the host then ends a
+/// start at once, so a registered service without it takes over from nothing.
+pub(in crate::machine_integration::open_service) fn starts_with_windows() -> Result<bool, String> {
+    Ok(active_runtime_root(&fixed_machine_paths()?)?
+        .is_some_and(|runtime| runtime.join("MacType.ini").is_file()))
 }
 
 fn resume_legacy() -> Result<(), ActionFailure> {
@@ -62,14 +71,14 @@ fn open_service_goes_away() -> bool {
 }
 
 /// Lets the legacy service start again when a broker died after disabling its
-/// start and before registering the service that takes over.
+/// start and before the service that takes over could start with Windows.
 pub(in crate::machine_integration::open_service) fn resume_legacy_without_successor()
 -> Result<(), ActionFailure> {
     let legacy = legacy_mactray::status(false);
     if legacy.state != legacy_mactray::ServiceRuntimeState::Running
         || !legacy.start_disabled
         || !legacy_migration::retirement_is_prepared().map_err(resume_failure)?
-        || !open_service_goes_away()
+        || (starts_with_windows().map_err(resume_failure)? && !open_service_goes_away())
     {
         return Ok(());
     }
@@ -87,6 +96,7 @@ fn resume_failure(error: String) -> ActionFailure {
 pub(in crate::machine_integration::open_service) struct SystemMigrationBackend {
     removal_digest: Option<String>,
     published_profile: Option<Vec<u8>>,
+    waits_for_restart: bool,
 }
 
 impl MigrationBackend for SystemMigrationBackend {
@@ -105,6 +115,12 @@ impl MigrationBackend for SystemMigrationBackend {
     }
 
     fn capture_open_service(&mut self) -> Result<Self::OpenServiceSnapshot, String> {
+        // The snapshot and its runtime pins describe a stopped service without
+        // the profile a pending restart keeps in place, so end that state first.
+        if restart_is_pending() {
+            legacy_mactray::resume_automatic_start()?;
+            run_setup(SystemServiceAction::Stop, None)?;
+        }
         capture_open_service_snapshot()
     }
 
@@ -164,18 +180,6 @@ impl MigrationBackend for SystemMigrationBackend {
             for action in migration_registration_actions(&snapshot.status)? {
                 run_setup(*action, None)?;
             }
-            // Nothing starts the service here to prove it can, so check what the
-            // host refuses to start without: the profile beside its module.
-            let runtime = active_runtime_root(&fixed_machine_paths()?)?
-                .ok_or_else(|| "the registered runtime is unavailable".to_owned())?;
-            if read_bounded_regular_file(
-                &runtime.join("MacType.ini"),
-                MAX_PROFILE_BYTES as u64,
-                "registered runtime profile",
-            )? != profile
-            {
-                return Err("the registered runtime carries a different profile".to_owned());
-            }
             let registered = query();
             if registered.installation == InstallationState::Current
                 && !registered.configuration_drift
@@ -189,6 +193,7 @@ impl MigrationBackend for SystemMigrationBackend {
                 ))
             }
         })();
+        self.waits_for_restart = operation.is_ok();
         combine_mutation_recording(operation, record_protected_mutations(snapshot, profile))
     }
 
@@ -203,7 +208,25 @@ impl MigrationBackend for SystemMigrationBackend {
     }
 
     fn complete_migration(&mut self, snapshot: &Self::OpenServiceSnapshot) -> Result<(), String> {
-        release_migration_runtime_pin(snapshot)
+        release_migration_runtime_pin(snapshot)?;
+        if !self.waits_for_restart {
+            return Ok(());
+        }
+        // Setup keeps the profile beside the module only now that no pin is
+        // left. Nothing starts the service here to prove it can, so check it.
+        run_setup(SystemServiceAction::Stop, None)?;
+        let runtime = active_runtime_root(&fixed_machine_paths()?)?
+            .ok_or_else(|| "the registered runtime is unavailable".to_owned())?;
+        let published = self.published_profile.as_deref();
+        let adjacent = read_bounded_regular_file(
+            &runtime.join("MacType.ini"),
+            MAX_PROFILE_BYTES as u64,
+            "registered runtime profile",
+        )?;
+        if Some(adjacent.as_slice()) != published {
+            return Err("the registered runtime carries a different profile".to_owned());
+        }
+        Ok(())
     }
 
     fn rollback_open_service(
@@ -222,7 +245,9 @@ impl MigrationBackend for SystemMigrationBackend {
     }
 
     fn retire_restored_legacy(&mut self) -> Result<(), String> {
-        legacy_migration::retire_restored_legacy_at_restart()
+        let retired = legacy_migration::retire_restored_legacy_at_restart();
+        run_setup(SystemServiceAction::Stop, None)?;
+        retired
     }
 
     fn removal_verification(

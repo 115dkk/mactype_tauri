@@ -145,6 +145,30 @@ fn suspending_the_active_runtime_removes_only_the_materialized_copy_and_can_resu
 }
 
 #[test]
+fn keeping_a_profile_for_the_next_start_needs_both_a_profile_and_a_runtime() {
+    let (_base, paths) = test_paths();
+    let store = ProfileStore::new(paths.clone());
+    assert_eq!(store.materialize_active_runtime().unwrap(), None);
+
+    let bytes = profile("1.25");
+    let generation = store
+        .publish_and_activate(&bytes, source("next start"))
+        .unwrap();
+    assert_eq!(
+        store.materialize_active_runtime().unwrap(),
+        Some(generation.clone()),
+        "a profile published before the runtime exists waits for it"
+    );
+
+    let runtime = install_active_runtime(&paths, "0.2.0");
+    assert_eq!(
+        store.materialize_active_runtime().unwrap(),
+        Some(generation)
+    );
+    assert_eq!(fs::read(runtime.join("MacType.ini")).unwrap(), bytes);
+}
+
+#[test]
 fn suspending_the_active_runtime_preserves_foreign_adjacent_profile_bytes() {
     let (_base, paths) = test_paths();
     let runtime = install_active_runtime(&paths, "0.2.0");

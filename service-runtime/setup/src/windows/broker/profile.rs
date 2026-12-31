@@ -25,7 +25,7 @@ pub(super) fn publish(
             display_name: "MacType Control Center".to_owned(),
         },
     )?;
-    suspend_if_service_stopped(context, &store)?;
+    settle_if_service_stopped(context)?;
     super::super::acl::harden_machine_directory(&data_root)?;
     harden_runtime_if_installed(context)?;
     Ok(format!(
@@ -37,7 +37,7 @@ pub(super) fn publish(
 pub(super) fn rollback(context: &BrokerContext) -> Result<String, SetupError> {
     let store = ProfileStore::new(context.paths.clone());
     let generation = store.rollback()?;
-    suspend_if_service_stopped(context, &store)?;
+    settle_if_service_stopped(context)?;
     harden_runtime_if_installed(context)?;
     crate::event_log::rollback_completed("rollback");
     Ok(match generation {
@@ -49,12 +49,9 @@ pub(super) fn rollback(context: &BrokerContext) -> Result<String, SetupError> {
     })
 }
 
-fn suspend_if_service_stopped(
-    context: &BrokerContext,
-    store: &ProfileStore,
-) -> Result<(), SetupError> {
+fn settle_if_service_stopped(context: &BrokerContext) -> Result<(), SetupError> {
     if !context.manager.is_running()? {
-        store.suspend_active_runtime()?;
+        context.settle_stopped_runtime()?;
     }
     Ok(())
 }

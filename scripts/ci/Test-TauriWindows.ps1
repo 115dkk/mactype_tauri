@@ -29,7 +29,7 @@ foreach ($name in @('MacLoader.exe', 'MacType.dll', 'MacLoader64.exe', 'MacType6
     $source = Join-Path $resolvedInstallation $name
     if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination (Join-Path $fixtureRoot $name) -Force }
 }
-foreach ($required in @('MacLoader.exe', 'MacType.dll')) {
+foreach ($required in @('MacLoader.exe', 'MacType64.dll')) {
     if (-not (Test-Path -LiteralPath (Join-Path $fixtureRoot $required))) { throw "Installation smoke fixture is missing $required." }
 }
 $sourceIni = Join-Path $resolvedInstallation 'ini'

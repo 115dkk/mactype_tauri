@@ -8,9 +8,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $helperBuild = Join-Path $root 'build\preview-helper'
-$helperOutput = Join-Path $helperBuild "$Configuration\mactype-preview32.exe"
+$helperOutput = Join-Path $helperBuild "$Configuration\mactype-preview.exe"
 
-cmake -S (Join-Path $root 'preview-helper') -B $helperBuild -A Win32 -DBUILD_TESTING=ON
+cmake -S (Join-Path $root 'preview-helper') -B $helperBuild -A x64 -DBUILD_TESTING=ON
 if ($LASTEXITCODE -ne 0) { throw "Preview helper configuration failed with exit code $LASTEXITCODE." }
 cmake --build $helperBuild --config $Configuration --parallel
 if ($LASTEXITCODE -ne 0) { throw "Preview helper build failed with exit code $LASTEXITCODE." }

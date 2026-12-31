@@ -63,7 +63,7 @@ jobs:
         run: |
           $arguments = @{
             Executable = 'control-center/src-tauri/target/release/mactype-control-center.exe'
-            PreviewHelper = 'build/preview-helper/Release/mactype-preview32.exe'
+            PreviewHelper = 'build/preview-helper/Release/mactype-preview.exe'
             Skins = '${{ inputs.skins }}'
             Steps = [int]'${{ inputs.steps }}'
             IntervalMs = [int]'${{ inputs.interval }}'

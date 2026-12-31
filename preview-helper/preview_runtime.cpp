@@ -400,7 +400,7 @@ struct PreviewRuntime::CanvasBitmap {
 PreviewRuntime::PreviewRuntime(std::wstring install_root, Engine engine)
     : engine_(engine),
       install_root_(engine == Engine::mactype ? full_path(install_root) : std::move(install_root)),
-      dll_path_(install_root_ + LR"(\MacType.dll)"),
+      dll_path_(install_root_ + LR"(\MacType64.dll)"),
       ladder_sizes_(kNativeLadderSizes.begin(), kNativeLadderSizes.end()) {
   for (std::size_t index = 0; index < kNativeLabelBindings.size(); ++index) {
     labels_.*(kNativeLabelBindings[index].member) = kNativeLabelDefaults[index];
@@ -436,15 +436,15 @@ bool PreviewRuntime::initialize(std::string& error) {
     return create_windows(error);
   }
   if (install_root_.empty() || !regular_file(dll_path_)) {
-    error = "MacType.dll was not found in the selected installation root";
+    error = "MacType64.dll was not found in the selected installation root";
     return false;
   }
   if (!regular_file(install_root_ + L"\\MacType.ini")) {
     error = "MacType.ini is missing from the selected installation root";
     return false;
   }
-  if (!x86_image(dll_path_)) {
-    error = "MacType.dll is not an x86 PE image";
+  if (!x64_image(dll_path_)) {
+    error = "MacType64.dll is not an x64 PE image";
     return false;
   }
   if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
@@ -459,13 +459,13 @@ bool PreviewRuntime::initialize(std::string& error) {
   SetEnvironmentVariableW(L"MACTYPE_FORCE_LOAD", L"1");
   module_ = LoadLibraryExW(dll_path_.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
   if (!module_) {
-    error = "LoadLibraryW failed for MacType.dll";
+    error = "LoadLibraryExW failed for MacType64.dll";
     return false;
   }
   const auto create = reinterpret_cast<CreateControlCenter>(GetProcAddress(module_, "CreateControlCenter"));
   const auto version = reinterpret_cast<DllGetVersion>(GetProcAddress(module_, "DllGetVersion"));
   if (!create) {
-    error = "MacType.dll does not export CreateControlCenter";
+    error = "MacType64.dll does not export CreateControlCenter";
     return false;
   }
   has_dll_get_version_ = version != nullptr;

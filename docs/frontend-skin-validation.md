@@ -11,7 +11,7 @@ system. `DESIGN.md`, `docs/skin-designs.md`, and their CSS tokens own visuals.
 
 The production target is the Windows Tauri 2 shell with the installed
 WebView2 provider. React owns DOM rendering, focus, controls, and the preview
-batch; Tauri owns windows and IPC; the x86 preview helper owns GDI/MacType
+batch; Tauri owns windows and IPC; the preview helper owns GDI/MacType
 bitmaps. Browser-gallery SVGs simulate that last owner. Browser screenshots
 cannot establish Windows GDI font metrics, WebView2 lifetime, or installed
 renderer compatibility. SEO is not applicable to this embedded desktop UI.

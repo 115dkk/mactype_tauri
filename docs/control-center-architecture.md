@@ -1,6 +1,6 @@
 # Control Center architecture
 
-The x64 Tauri process never loads `MacType.dll`. It owns profile files, validation, the child-process lifecycle, and the WebView. `mactype-preview32.exe` is the only process allowed to load the selected installation's x86 DLL.
+The Tauri process never loads a MacType core itself. It owns profile files, validation, the child-process lifecycle, and the WebView. `mactype-preview.exe` is the only process allowed to load the selected installation's `MacType64.dll`.
 
 ## Machine integration terminology
 
@@ -12,11 +12,11 @@ The x64 Tauri process never loads `MacType.dll`. It owns profile files, validati
 
 The parent starts the Helper directly with `std::process::Command`, redirected stdin/stdout/stderr, and no shell. MTPC v1 frames have fixed little-endian headers and bounded JSON/PNG lengths. A reader thread consumes responses while stderr is retained in a 100-line diagnostic buffer. Requests time out after two seconds; the parent terminates and restarts the Helper once before returning an error.
 
-The Helper validates an x86 PE image, `MacType.ini`, and `CreateControlCenter`. `EasyHK32.dll` is optional because the independent `Rel+Detours` package has no external EasyHook runtime dependency. Current public installers do not all export `DllGetVersion`, so that export is reported as an optional capability and `IControlCenter::GetVersion` is the authoritative core version. All `IControlCenter` mutation and GDI rendering remains in the x86 process.
+The Helper validates an x64 PE image, `MacType.ini`, and `CreateControlCenter`. `EasyHK64.dll` is optional because the independent `Rel+Detours` package has no external EasyHook runtime dependency. Current public installers do not all export `DllGetVersion`, so that export is reported as an optional capability and `IControlCenter::GetVersion` is the authoritative core version. All `IControlCenter` mutation and GDI rendering remains in the Helper process.
 
 The 신식 서비스 injects its own core into the Helper like into any other process, and a core hooks
 the whole process, so two active cores would mix the applied profile into every preview. The parent
-therefore starts the Helper with `MACTYPE_RENDERER_OWNER` set to the selected `MacType.dll`: a core
+therefore starts the Helper with `MACTYPE_RENDERER_OWNER` set to the selected `MacType64.dll`: a core
 loaded from any other path stays loaded but installs no hooks. The owner also hooks font creation
 whatever `MacType.ini` selects, because the profile being previewed decides whether families are
 substituted. `EnableRender(FALSE)` turns off both drawing and substitution, which is what the native

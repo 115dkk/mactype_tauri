@@ -91,7 +91,7 @@ bool installation_tests() {
     return check(false, "installation temp directory creation");
   }
   const auto regular = directory / L"regular.bin";
-  const auto pe = directory / L"x86.dll";
+  const auto pe = directory / L"x64.dll";
   {
     std::ofstream output(regular, std::ios::binary);
     output << "data";
@@ -104,15 +104,15 @@ bool installation_tests() {
     auto* signature = reinterpret_cast<DWORD*>(bytes.data() + dos->e_lfanew);
     *signature = IMAGE_NT_SIGNATURE;
     auto* header = reinterpret_cast<IMAGE_FILE_HEADER*>(signature + 1);
-    header->Machine = IMAGE_FILE_MACHINE_I386;
+    header->Machine = IMAGE_FILE_MACHINE_AMD64;
     std::ofstream output(pe, std::ios::binary);
     output.write(reinterpret_cast<const char*>(bytes.data()),
                  static_cast<std::streamsize>(bytes.size()));
   }
   const bool passed = check(mactype::regular_file(regular.wstring()), "installation regular file") &&
                       check(!mactype::regular_file(directory.wstring()), "installation directory rejected") &&
-                      check(mactype::x86_image(pe.wstring()), "installation x86 image") &&
-                      check(!mactype::x86_image(regular.wstring()), "installation invalid image rejected") &&
+                      check(mactype::x64_image(pe.wstring()), "installation x64 image") &&
+                      check(!mactype::x64_image(regular.wstring()), "installation invalid image rejected") &&
                       check(!mactype::full_path(regular.wstring()).empty(), "installation full path");
   std::filesystem::remove_all(directory, ignored);
   return passed;

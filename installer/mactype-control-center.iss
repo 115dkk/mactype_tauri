@@ -5,7 +5,7 @@
   #error AppExe must point to MacType Control Center.exe
 #endif
 #ifndef PreviewExe
-  #error PreviewExe must point to mactype-preview32.exe
+  #error PreviewExe must point to mactype-preview.exe
 #endif
 #ifndef CoreRoot
   #error CoreRoot must point to the source-built core artifact directory
@@ -96,7 +96,7 @@ Type: dirifempty; Name: "{app}"
 
 [Files]
 Source: "{#AppExe}"; DestDir: "{app}"; DestName: "{#ControlCenterExeName}"; Flags: ignoreversion
-Source: "{#PreviewExe}"; DestDir: "{app}"; DestName: "mactype-preview32.exe"; Flags: ignoreversion
+Source: "{#PreviewExe}"; DestDir: "{app}"; DestName: "mactype-preview.exe"; Flags: ignoreversion
 Source: "{#CoreRoot}\MacType.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#CoreRoot}\MacType64.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#CoreRoot}\MacType.Core.dll"; DestDir: "{app}"; Flags: ignoreversion

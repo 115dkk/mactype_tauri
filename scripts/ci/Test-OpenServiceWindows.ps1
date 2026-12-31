@@ -265,6 +265,11 @@ function Assert-GenerationBoundMarkerTelemetry(
             throw "$architecture marker has no matching generation-bound injection telemetry."
         }
         $success = $telemetry.lastSuccess
+        # Migration looks its own markers up by this list, so the exact marker
+        # has to be in it even after later targets replaced lastSuccess.
+        if (@($telemetry.recentTargets | ForEach-Object { [uint32] $_.pid }) -notcontains $marker.pid) {
+            throw "$architecture marker PID $($marker.pid) is missing from the recent injection targets."
+        }
         if ($success.profileDigest -cne "sha256:$ExpectedDigest") {
             throw "$architecture marker telemetry is bound to the wrong profile digest."
         }

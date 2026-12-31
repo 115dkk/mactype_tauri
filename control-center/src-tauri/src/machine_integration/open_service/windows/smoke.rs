@@ -52,9 +52,10 @@ struct MarkerProcess {
 }
 
 impl MarkerProcess {
-    /// Detached, because the runtime's child relay leaves detached children to
-    /// the service. A relayed marker already holds the runtime when the service
-    /// reaches it and is skipped, which records no injection.
+    /// Detached, so the service injects it at once instead of waiting out the
+    /// grace period of a console program. The child relay leaves everything
+    /// this broker starts to the service: a relayed marker would already hold
+    /// the runtime and be skipped, which records no injection.
     fn start(architecture: InjectionArchitecture, executable: &Path) -> Result<Self, String> {
         let child = Command::new(executable)
             .args(["-n", "90", "-w", "1000", "127.0.0.1"])
@@ -96,8 +97,6 @@ impl Drop for MarkerProcess {
 }
 
 pub(super) fn system_injection_smoke(expected_digest: &str) -> Result<bool, String> {
-    // Both markers start before anything else here: once the service reaches
-    // this very process in its backlog, a relay may claim later children.
     let mut markers = fixed_marker_executables()?
         .into_iter()
         .map(|(architecture, executable)| MarkerProcess::start(architecture, &executable))

@@ -27,6 +27,8 @@ constexpr DWORD kUnsupportedCreationFlags =
 constexpr DWORD kHelperTimeoutMilliseconds = 5'000;
 constexpr DWORD kRelayHelperQuietSkipBase = 0x2000'0000;
 constexpr WCHAR kRelayMarker[] = L"--mactype-relay-helper";
+// BROKER_SWITCH in the Control Center (open_service/request.rs).
+constexpr WCHAR kServiceBrokerSwitch[] = L"--control-center-service-broker";
 
 thread_local bool g_childRelayBypass = false;
 
@@ -775,6 +777,18 @@ EXTERN_C VOID CALLBACK RelayChildProcess(
     ExitProcess(injected ? ERROR_SUCCESS : ERROR_DLL_INIT_FAILED);
 }
 
+// The elevated Control Center broker starts fixed programs to prove that the
+// service injects them, and a relayed one proves nothing about the service.
+static bool IsControlCenterServiceBroker() noexcept
+{
+    static bool const broker = [] {
+        WCHAR const* const commandLine = GetCommandLineW();
+        return commandLine != nullptr &&
+            wcsstr(commandLine, kServiceBrokerSwitch) != nullptr;
+    }();
+    return broker;
+}
+
 ChildInjectionTransactionResult ExecuteVerifiedChildInjection(
     ChildProcessCreateCall const& call,
     CreateProcessInternalWFunction createProcess) noexcept
@@ -789,7 +803,7 @@ ChildInjectionTransactionResult ExecuteVerifiedChildInjection(
     bool const unsupportedCreationMode =
         (call.creationFlags & kUnsupportedCreationFlags) != 0;
     if (g_childRelayBypass || call.processInformation == nullptr ||
-        unsupportedCreationMode)
+        unsupportedCreationMode || IsControlCenterServiceBroker())
     {
         result.createResult = createProcess(
             call.token, call.applicationName, call.commandLine,

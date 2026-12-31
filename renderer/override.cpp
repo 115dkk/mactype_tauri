@@ -482,10 +482,8 @@ HFONT WINAPI IMPL_CreateFontIndirectExW(CONST ENUMLOGFONTEXDV *penumlfex)
 	if (renderer::engine_font::TakeRequest())
 	{
 		TRACE(L"Engine font, Ignored, ");
-		ENUMLOGFONTEXDV engineFont(*penumlfex);
-		engineFont.elfEnumLogfontEx.elfLogFont.lfClipPrecision = 0;
-		HFONT const font = ORIG_CreateFontIndirectExW(&engineFont);
-		return font;
+		const_cast<ENUMLOGFONTEXDV*>(penumlfex)->elfEnumLogfontEx.elfLogFont.lfClipPrecision = 0;
+		return ORIG_CreateFontIndirectExW(penumlfex);
 	}
 	// Another core's engine font keeps its mark until that core's own hook clears it.
 	if (penumlfex->elfEnumLogfontEx.elfLogFont.lfClipPrecision == FONT_MAGIC_NUMBER)

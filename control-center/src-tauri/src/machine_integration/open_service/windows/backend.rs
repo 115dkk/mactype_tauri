@@ -1,5 +1,24 @@
 use super::*;
-use crate::machine_integration::legacy_migration;
+use crate::machine_integration::{legacy_mactray, legacy_migration};
+
+fn restart_is_pending() -> bool {
+    legacy_restart_pending(&legacy_mactray::status(false), &query())
+}
+
+/// Lets the legacy service start again when nothing is registered to take over
+/// from it: the new service was removed, or a broker died before installing it.
+pub(in crate::machine_integration::open_service) fn resume_legacy_without_successor()
+-> Result<(), ActionFailure> {
+    if restart_is_pending() {
+        return Ok(());
+    }
+    legacy_migration::abandon_pending_retirement().map_err(|error| {
+        ActionFailure::internal_at(
+            "restore legacy automatic start",
+            format!("the legacy service will not start after a restart: {error}"),
+        )
+    })
+}
 
 #[derive(Default)]
 pub(in crate::machine_integration::open_service) struct SystemMigrationBackend {
@@ -9,6 +28,10 @@ pub(in crate::machine_integration::open_service) struct SystemMigrationBackend {
 
 impl MigrationBackend for SystemMigrationBackend {
     type OpenServiceSnapshot = SystemOpenServiceSnapshot;
+
+    fn restart_is_pending(&mut self) -> bool {
+        restart_is_pending()
+    }
 
     fn prepare_legacy_backup(&mut self) -> Result<(), ActionFailure> {
         legacy_migration::prepare_backup().map(|_| ())

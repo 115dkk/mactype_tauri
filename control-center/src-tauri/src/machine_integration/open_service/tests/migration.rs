@@ -14,6 +14,7 @@ struct FakeMigrationBackend {
     legacy_stopped: bool,
     legacy_removed: bool,
     open_service_installed: bool,
+    restart_pending: bool,
 }
 
 impl Default for FakeMigrationBackend {
@@ -26,6 +27,7 @@ impl Default for FakeMigrationBackend {
             legacy_stopped: false,
             legacy_removed: false,
             open_service_installed: false,
+            restart_pending: false,
         }
     }
 }
@@ -43,6 +45,10 @@ impl FakeMigrationBackend {
 
 impl MigrationBackend for FakeMigrationBackend {
     type OpenServiceSnapshot = FakeOpenServiceSnapshot;
+
+    fn restart_is_pending(&mut self) -> bool {
+        self.restart_pending
+    }
 
     fn prepare_legacy_backup(&mut self) -> Result<(), ActionFailure> {
         self.operation("prepare-backup")
@@ -223,6 +229,43 @@ fn a_failed_migration_at_restart_never_stops_the_legacy_service_while_rolling_ba
 }
 
 #[test]
+fn a_failed_immediate_migration_goes_back_to_waiting_for_the_restart() {
+    let mut backend = FakeMigrationBackend {
+        fail_at: Some("verify-injection-smoke"),
+        restart_pending: true,
+        ..FakeMigrationBackend::default()
+    };
+
+    let error = migrate_from_legacy(&mut backend, b"profile").unwrap_err();
+
+    assert_eq!(error.rollback, RollbackOutcome::Completed);
+    assert_eq!(
+        &backend.operations[backend.operations.len() - 4..],
+        [
+            "rollback-open-service",
+            "restore-legacy",
+            "prepare-backup",
+            "retire-legacy-at-restart",
+        ],
+        "the restored new service starts at the restart, so the legacy one must not"
+    );
+}
+
+#[test]
+fn repeating_a_scheduled_migration_never_reenables_the_legacy_start_on_failure() {
+    let mut backend = FakeMigrationBackend {
+        fail_at: Some("register-open-service"),
+        restart_pending: true,
+        ..FakeMigrationBackend::default()
+    };
+
+    migrate_from_legacy_at_restart(&mut backend, b"profile").unwrap_err();
+
+    assert_eq!(backend.operations.last(), Some(&"rollback-open-service"));
+    assert!(!backend.operations.contains(&"cancel-legacy-retirement"));
+}
+
+#[test]
 fn registration_never_starts_the_new_service() {
     let mut status = absent_status();
     for (installation, drift, expected) in [
@@ -288,7 +331,12 @@ fn legacy_removal_revalidates_backup_health_digest_and_telemetry() {
 
     assert_eq!(
         backend.operations,
-        ["validate-backup", "verify-removal", "remove-legacy"]
+        [
+            "validate-backup",
+            "verify-injection-smoke",
+            "verify-removal",
+            "remove-legacy"
+        ]
     );
     assert!(backend.legacy_removed);
 }
@@ -310,7 +358,12 @@ fn failed_legacy_removal_leaves_the_legacy_service_stopped_without_restarting_it
     assert!(error.contains("stopped and disabled"));
     assert_eq!(
         backend.operations,
-        ["validate-backup", "verify-removal", "remove-legacy"]
+        [
+            "validate-backup",
+            "verify-injection-smoke",
+            "verify-removal",
+            "remove-legacy"
+        ]
     );
     assert!(
         backend.legacy_stopped,
@@ -389,7 +442,7 @@ fn false_ready_or_profile_digest_rolls_back_migration() {
 }
 
 #[test]
-fn x86_only_or_other_partial_telemetry_never_permits_legacy_removal() {
+fn a_failed_injection_smoke_never_permits_legacy_removal() {
     let mut backend = FakeMigrationBackend {
         verification: MigrationVerification {
             telemetry_verified: false,
@@ -401,8 +454,11 @@ fn x86_only_or_other_partial_telemetry_never_permits_legacy_removal() {
 
     let error = remove_legacy_after_verification(&mut backend, b"profile").unwrap_err();
 
-    assert!(error.contains("x86/x64 telemetry"));
-    assert_eq!(backend.operations, ["validate-backup", "verify-removal"]);
+    assert!(error.contains("x86/x64 injection smoke"));
+    assert_eq!(
+        backend.operations,
+        ["validate-backup", "verify-injection-smoke"]
+    );
     assert!(!backend.legacy_removed);
 }
 

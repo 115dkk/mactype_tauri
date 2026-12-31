@@ -33,7 +33,7 @@ use super::{
         receive_profile_from_pipe_bounded,
     },
     remove_legacy_after_verification,
-    windows::SystemMigrationBackend,
+    windows::{SystemMigrationBackend, resume_legacy_without_successor},
 };
 
 pub(super) fn run_privileged(
@@ -75,7 +75,8 @@ pub(super) fn run_privileged(
                     )
                     .map_err(|error| {
                         ActionFailure::internal_at("restore-legacy-tray-autostart", error)
-                    })
+                    })?;
+                    resume_legacy_without_successor()
                 }
                 SystemServiceAction::Install | SystemServiceAction::Start => {
                     refuse_conflicting_environment_for_activation()?;
@@ -83,15 +84,7 @@ pub(super) fn run_privileged(
                 }
                 SystemServiceAction::Remove => {
                     run_setup_typed(action, None)?;
-                    crate::machine_integration::legacy_migration::abandon_pending_retirement()
-                        .map_err(|error| {
-                            ActionFailure::internal_at(
-                                "restore legacy automatic start",
-                                format!(
-                                    "the new service was removed, but the legacy service will not start after a restart: {error}"
-                                ),
-                            )
-                        })
+                    resume_legacy_without_successor()
                 }
                 _ => run_setup_typed(action, None),
             }

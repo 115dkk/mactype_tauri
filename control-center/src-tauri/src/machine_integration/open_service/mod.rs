@@ -28,9 +28,11 @@ use identity::{
     LiveHealthReport, classify_owned_installation, configured_service_binary, same_path,
     select_service_health, validated_reveal_binary,
 };
-pub(crate) use legacy_status::{LegacyMacTrayStatus, legacy_status};
 #[cfg(test)]
-use legacy_status::{legacy_migration_available, legacy_restart_pending};
+use legacy_status::legacy_migration_available;
+#[cfg(any(windows, test))]
+use legacy_status::legacy_restart_pending;
+pub(crate) use legacy_status::{LegacyMacTrayStatus, legacy_status};
 pub(crate) use request::SystemServiceAction;
 use request::{
     BROKER_SWITCH, BROKER_TRANSFER_SWITCH, PROFILE_TRANSFER_HEADER_BYTES, PROFILE_TRANSFER_MAGIC,

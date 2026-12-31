@@ -150,12 +150,14 @@ pub(super) fn migrate_from_legacy_at_restart(
         None
     };
     failed.map_or(Ok(()), |(stage, error)| {
-        let open_rollback = backend.rollback_open_service(snapshot).err();
+        // The start types decide what runs after a restart, so the legacy one
+        // is back before anything longer can fail.
         let legacy_rollback = if start.restart_was_pending {
             None
         } else {
             backend.cancel_legacy_retirement().err()
         };
+        let open_rollback = backend.rollback_open_service(snapshot).err();
         Err(rolled_back_failure(
             stage,
             error,

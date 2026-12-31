@@ -192,9 +192,13 @@ foreach ($node in $retiredTree.nodes) {
     }
 }
 
-& $policyProbe $stagedCore '--control-center-service-broker'
+& $policyProbe '--control-center-service-broker' $stagedCore
 if ($LASTEXITCODE -ne 0) {
     throw "The relay claimed a child of the Control Center service broker for $Architecture (exit code $LASTEXITCODE)."
+}
+& $policyProbe $stagedCore '--control-center-service-broker'
+if ($LASTEXITCODE -ne 0) {
+    throw "The broker switch in another argument stopped the relay for $Architecture (exit code $LASTEXITCODE)."
 }
 & $policyProbe $stagedCore
 if ($LASTEXITCODE -ne 0) {

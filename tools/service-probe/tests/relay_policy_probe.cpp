@@ -134,22 +134,42 @@ int wmain(const int argc, wchar_t** argv) {
   const bool expect_console_skip =
       argc == 3 &&
       std::wstring_view(argv[2]) == L"--expect-console-skip";
-  // The Control Center's elevated broker carries this switch; everything it
-  // starts is left to the service.
+  // The Control Center's elevated broker carries this switch as its first
+  // argument; everything it starts is left to the service. Anywhere else the
+  // text means nothing.
   const bool expect_broker_skip =
       argc == 3 &&
-      std::wstring_view(argv[2]) == L"--control-center-service-broker";
+      std::wstring_view(argv[1]) == L"--control-center-service-broker";
+  if (argc == 3 &&
+      std::wstring_view(argv[2]) == L"--control-center-service-broker") {
+    if (LoadLibraryW(argv[1]) == nullptr) {
+      return 2;
+    }
+    std::vector<wchar_t> own(32'768, L'\0');
+    if (GetModuleFileNameW(nullptr, own.data(),
+                           static_cast<DWORD>(own.size())) == 0) {
+      return 2;
+    }
+    return LaunchChild(own.data(),
+                       std::filesystem::path(argv[1]).filename().wstring(),
+                       false, true)
+               ? 0
+               : 9;
+  }
   if (argc != 2 && !expect_private_freetype_skip && !expect_console_skip &&
       !expect_broker_skip) {
     std::wcerr << L"Usage: relay-policy-probe{32|64}.exe <MacType DLL> "
                   L"[--expect-private-freetype-skip|--expect-console-skip|"
-                  L"--control-center-service-broker]\n";
+                  L"--control-center-service-broker]\n"
+                  L"       relay-policy-probe{32|64}.exe "
+                  L"--control-center-service-broker <MacType DLL>\n";
     return 64;
   }
   GetEnvironmentVariableW(kExplicitPrivateFreeTypeMarker, nullptr, 0);
 
   const std::filesystem::path core =
-      std::filesystem::absolute(std::filesystem::path(argv[1]));
+      std::filesystem::absolute(
+          std::filesystem::path(argv[expect_broker_skip ? 2 : 1]));
   const HMODULE loaded_core = LoadLibraryW(core.c_str());
   if (loaded_core == nullptr) {
     return 2;

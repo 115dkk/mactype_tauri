@@ -782,9 +782,23 @@ EXTERN_C VOID CALLBACK RelayChildProcess(
 static bool IsControlCenterServiceBroker() noexcept
 {
     static bool const broker = [] {
-        WCHAR const* const commandLine = GetCommandLineW();
-        return commandLine != nullptr &&
-            wcsstr(commandLine, kServiceBrokerSwitch) != nullptr;
+        WCHAR const* argument = GetCommandLineW();
+        if (argument == nullptr)
+            return false;
+        auto const isSpace = [](WCHAR value) {
+            return value == L' ' || value == L'\t';
+        };
+        for (bool quoted = false;
+             *argument != L'\0' && (quoted || !isSpace(*argument)); ++argument)
+        {
+            if (*argument == L'"')
+                quoted = !quoted;
+        }
+        while (isSpace(*argument))
+            ++argument;
+        size_t const length = _countof(kServiceBrokerSwitch) - 1;
+        return wcsncmp(argument, kServiceBrokerSwitch, length) == 0 &&
+            (argument[length] == L'\0' || isSpace(argument[length]));
     }();
     return broker;
 }

@@ -429,16 +429,18 @@ jobs:
         id: svc
         continue-on-error: true
         run: |
-          # MacTray registers itself, so the proofs meet the exact identity an
-          # installed machine has instead of a hand-written copy of it.
-          $registration = Start-Process $env:MACTRAY_PATH -ArgumentList '-service', '-install', '-silent' -PassThru
-          if (-not $registration.WaitForExit(30000)) {
-            Stop-Process -Id $registration.Id -Force
-            throw 'MacTray did not finish registering its service within 30 seconds'
-          }
+          # MacTray registers itself only from its wizard window. Its own service
+          # definition names the display name an installed machine carries, so
+          # read it from there instead of repeating it here.
+          $image = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($env:MACTRAY_PATH))
+          $definition = [regex]::Match($image, 'winmgmt[\s\S]{1,40}?DisplayName\x06([\x01-\xff])')
+          if (-not $definition.Success) { throw 'MacTray.exe carries no readable service definition' }
+          $displayName = $image.Substring($definition.Index + $definition.Length, [int][char]$definition.Groups[1].Value)
+          New-Service -Name MacType -DisplayName $displayName `
+            -BinaryPathName '"C:\Program Files\MacType\MacTray.exe" -service' `
+            -StartupType Automatic -DependsOn winmgmt | Out-Null
           $out = "$env:EVIDENCE_DIR\18-service-staged.txt"
           sc.exe qc MacType 2>&1 | Add-Content $out
-          Get-Content $out
           Start-Service MacType
           $deadline = (Get-Date).AddSeconds(15)
           do {

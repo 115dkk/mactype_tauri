@@ -66,10 +66,10 @@ fn open_service_goes_away() -> bool {
 pub(in crate::machine_integration::open_service) fn resume_legacy_without_successor()
 -> Result<(), ActionFailure> {
     let legacy = legacy_mactray::status(false);
-    if !open_service_goes_away()
-        || legacy.state != legacy_mactray::ServiceRuntimeState::Running
+    if legacy.state != legacy_mactray::ServiceRuntimeState::Running
         || !legacy.start_disabled
         || !legacy_migration::retirement_is_prepared().map_err(resume_failure)?
+        || !open_service_goes_away()
     {
         return Ok(());
     }

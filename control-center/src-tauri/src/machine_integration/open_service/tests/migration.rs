@@ -228,7 +228,7 @@ fn a_failed_migration_at_restart_never_stops_the_legacy_service_while_rolling_ba
         assert_eq!(error.rollback, RollbackOutcome::Completed);
         assert_eq!(
             &backend.operations[backend.operations.len() - 2..],
-            ["rollback-open-service", "cancel-legacy-retirement"],
+            ["cancel-legacy-retirement", "rollback-open-service"],
             "missing rollback after {stage}"
         );
         assert!(!backend.operations.contains(&"stop-legacy"));

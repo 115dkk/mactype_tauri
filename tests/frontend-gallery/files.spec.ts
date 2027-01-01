@@ -505,6 +505,7 @@ test("settings files present profile cards with thumbnails, apply ownership, and
   const cards = page.locator(".profile-card");
   await expect(cards).toHaveCount(3);
   await expect(page.locator(".profile-card-thumb img")).toHaveCount(3);
+  await expect(page.locator(".profile-card-thumb img").first()).toHaveAttribute("src", /^data:image\/svg\+xml/);
 
   const appliedCard = page.locator('.profile-card[data-applied="true"]');
   await expect(appliedCard).toHaveCount(1);

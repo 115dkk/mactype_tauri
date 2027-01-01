@@ -1,6 +1,6 @@
 import { useI18n } from "../../i18n/i18n";
 import { AlertTriangle, Check, ChevronDown, FileCode2, ListChecks, Power, PowerOff, RefreshCw, ServerCog, ShieldAlert } from "lucide-react";
-import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryNoticeAndActions, SystemServiceControls, SystemServiceDetails } from "../../features/execution/ExecutionParts";
+import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryNoticeAndActions, SystemInjectionButton, SystemServiceControls, SystemServiceDetails } from "../../features/execution/ExecutionParts";
 import { useExecutionModel } from "../../features/execution/useExecutionModel";
 
 export function ClassicExecution({ ciSmoke = false, onReady }: { ciSmoke?: boolean; onReady?: () => void }) {
@@ -52,14 +52,7 @@ export function ClassicExecution({ ciSmoke = false, onReady }: { ciSmoke?: boole
               <p>{t(systemInjectionAction.descriptionKey, { name: model.service.activeProfileName })}</p>
             </div>
           </div>
-          <button
-            className={systemInjectionAction.intent === "stop" ? "button secondary system-injection-action" : "button primary system-injection-action"}
-            disabled={!systemInjectionAction.enabled}
-            onClick={() => void model.service.manageService(systemInjectionAction.command)}
-            type="button"
-          >
-            {t(systemInjectionAction.labelKey)}
-          </button>
+          <SystemInjectionButton model={model} />
         </div>
         <SystemServiceDetails model={model} />
         <SystemServiceControls model={model} />
@@ -89,7 +82,7 @@ export function ClassicExecution({ ciSmoke = false, onReady }: { ciSmoke?: boole
         </div>
       </details>
 
-      <details className="service-row" data-kind="manual" onToggle={(event) => { if (event.currentTarget.open && model.targets.candidates === null) void model.targets.loadCandidates(); }}>
+      <details className="service-row" data-kind="manual" onToggle={(event) => model.targets.disclose(event.currentTarget.open ? "manual" : null)}>
         <summary>
           <span className="service-row-icon"><FileCode2 aria-hidden="true" size={19} /></span>
           <span className="service-row-copy"><h2>{t("execution.manualTitle")}</h2><p>{t("execution.manualDescription")}</p></span>

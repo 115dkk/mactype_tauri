@@ -42,6 +42,7 @@ export interface ExecutionService {
   serviceSummary: ServiceSummary;
   status: ExecutionStatus | null;
   systemInjectionAction: SystemInjectionPrimaryAction;
+  runSystemInjectionAction: () => void;
   toggleAutostart: (enabled: boolean) => Promise<void>;
 }
 
@@ -56,7 +57,7 @@ export interface ExecutionLegacy {
 export interface ExecutionTargets {
   argumentsText: string;
   candidateFilter: string;
-  candidates: readonly ManualLaunchCandidate[] | null;
+  disclose: (kind: string | null) => void;
   chooseTarget: () => Promise<void>;
   launch: () => Promise<void>;
   launchAll: () => Promise<void>;
@@ -406,6 +407,7 @@ export function useExecutionModel({ ciSmoke = false, onReady }: ExecutionModelOp
       serviceSummary,
       status,
       systemInjectionAction,
+      runSystemInjectionAction: () => void manageService(systemInjectionAction.command),
       toggleAutostart,
     },
     legacy: {
@@ -418,7 +420,9 @@ export function useExecutionModel({ ciSmoke = false, onReady }: ExecutionModelOp
     targets: {
       argumentsText,
       candidateFilter,
-      candidates,
+      disclose(kind) {
+        if (kind === "manual" && candidates === null) void loadCandidates();
+      },
       chooseTarget,
       launch,
       launchAll,

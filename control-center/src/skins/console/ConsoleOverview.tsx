@@ -1,7 +1,7 @@
 import { AppWindow, Contrast, ExternalLink, Eye, Pencil, RefreshCw } from "lucide-react";
 import { Segmented } from "../../components/Segmented";
 import { StatusDot } from "../../components/StatusDot";
-import { ExecutionMessages, MigrationConfirmation, ServiceSummaryButtons, ServiceSummaryNotice } from "../../features/execution/ExecutionParts";
+import { ExecutionMessages, MigrationConfirmation, ServiceSummaryButtons, ServiceSummaryNotice, SystemInjectionButton } from "../../features/execution/ExecutionParts";
 import { useAppliedProfileEntry } from "../../features/files/useAppliedProfileEntry";
 import { clockText, useOverviewModel } from "../../features/overview/useOverviewModel";
 import { useOverviewSpecimen } from "../../features/preview/useOverviewSpecimen";
@@ -69,7 +69,7 @@ export function ConsoleOverview() {
           footer={<>
             <button className="button secondary" onClick={() => shell.operations.editInTuner()} type="button">{t("files.editInTuner")}</button>
             <span className="console-spacer" />
-            <button className={`button ${execution.service.systemInjectionAction.intent === "stop" ? "secondary" : "primary"}`} disabled={!execution.service.systemInjectionAction.enabled} onClick={() => void execution.service.manageService(execution.service.systemInjectionAction.command)} type="button">{t(execution.service.systemInjectionAction.labelKey)}</button>
+            <SystemInjectionButton model={execution} />
           </>}
           scroll={false}
           title={t("nav.execution")}

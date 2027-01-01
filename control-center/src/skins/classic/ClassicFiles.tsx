@@ -1,6 +1,5 @@
 import { useI18n } from "../../i18n/i18n";
 import { FileInput, FileOutput, FolderOpen, Save, SaveAll, SlidersHorizontal } from "lucide-react";
-import { runtime } from "../../app/runtimeAdapter";
 import { CurrentFileSummary, FileDeleteDialog, FileNameDialog, DesignateAction, FileMessages, ProfileDeleteAction, RunProfileBadge } from "../../features/files/FileParts";
 import { THUMBNAIL_SAMPLE_TEXT, useFileSettingsModel } from "../../features/files/useFileSettingsModel";
 
@@ -50,7 +49,7 @@ export function ClassicFiles({ onEditInTuner }: ClassicFilesProps) {
                 <button aria-pressed={selected} className="profile-card-select" disabled={busy !== null} onClick={() => void model.profiles.chooseProfile(entry.path)} type="button">
                   <span className="profile-card-thumb">
                     {thumbnail
-                      ? <img alt={t("files.thumbnailAlt", { name: entry.name })} loading="lazy" src={runtime().previewImageUrl(thumbnail.imagePath)} />
+                      ? <img alt={t("files.thumbnailAlt", { name: entry.name })} loading="lazy" src={thumbnail} />
                       : <span aria-hidden="true" className="profile-card-thumb-fallback">{THUMBNAIL_SAMPLE_TEXT}</span>}
                   </span>
                   <span className="profile-card-title">

@@ -12,6 +12,7 @@ import {
 } from "../../control-center/src/app/runtimeAdapters/browserGalleryExecution";
 import { type ExecutionStatus } from "../../control-center/src/app/model";
 import { galleryRoot, defaultWindow, overflowingElements, openServiceDetails, openSharedServiceRow, openLegacyControls } from "./fixtures";
+import { installRuntimeFaults, runtimeFaultSnapshot } from "./runtimeFaults";
 
 const serviceCapabilityCases = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "..", "shared", "service-capability-cases.json"), "utf8"),
@@ -233,6 +234,21 @@ test("execution and new system service controls remain interactive", async ({ pa
   const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(horizontalOverflow, "execution controls must not have horizontal scrolling").toBe(false);
   expect(failures, failures.join("\n")).toEqual([]);
+});
+
+test("manual launch only scans on first disclosure and explicit refresh", async ({ page }) => {
+  await installRuntimeFaults(page, { view: "execution" });
+  await page.goto("/?lang=en", { waitUntil: "networkidle" });
+  const scans = async () => (await runtimeFaultSnapshot(page)).calls.filter(call => call.command === "list_manual_launch_candidates").length;
+  const toggle = page.locator('[data-kind="manual"] summary');
+  await expect(toggle).toBeVisible();
+  expect(await scans()).toBe(0);
+  await toggle.click();
+  await expect.poll(scans).toBe(1);
+  await toggle.click();
+  await toggle.click();
+  await page.locator(".process-picker-tools button").click();
+  await expect.poll(scans).toBe(2);
 });
 
 test.describe("shared manual launch offers running processes first and file browsing second", () => {

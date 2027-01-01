@@ -454,6 +454,19 @@ fn composite_health_publisher_updates_pipe_and_persisted_snapshot_together() {
 }
 
 #[test]
+fn persisted_health_remains_available_without_a_live_pipe() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("health.json");
+    let file = FileHealthPublisher::new(path.clone());
+    let composite = CompositeHealthPublisher::persisted_only(&file);
+    let report = HealthReport::ready("0.2.0", Some(PROFILE.to_owned()));
+
+    composite.publish(&report).unwrap();
+
+    assert_eq!(FileHealthPublisher::read(&path).unwrap(), report);
+}
+
+#[test]
 fn persisted_health_cleans_only_bounded_owned_staging_residue() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("health.json");

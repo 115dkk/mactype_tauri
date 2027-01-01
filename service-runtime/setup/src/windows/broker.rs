@@ -15,8 +15,8 @@ pub(super) fn run(
     command: BrokerCommand,
     profile_input: Option<&[u8]>,
 ) -> Result<String, SetupError> {
-    let _setup_lock = machine_lock::MachineSetupLock::acquire()?;
     let paths = known_folders::machine_paths()?;
+    let _setup_lock = machine_lock::MachineSetupLock::acquire(&paths)?;
     super::prepare_event_log_directory(&paths)?;
     prepare_machine_storage_for_command(command, paths.service_root())?;
     let manager =
@@ -68,18 +68,23 @@ mod tests {
 
     #[test]
     fn machine_setup_lock_rejects_a_concurrent_writer_with_a_bounded_wait() {
+        let directory = tempfile::tempdir().unwrap();
+        let lock_path = directory.path().join("setup.lock");
+        let holder_path = lock_path.clone();
         let (acquired_tx, acquired_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let holder = std::thread::spawn(move || {
-            let _guard =
-                match machine_lock::MachineSetupLock::acquire_for_test(Duration::from_secs(2)) {
-                    Ok(guard) => guard,
-                    Err(SetupError::Io(error)) if error.raw_os_error() == Some(1307) => {
-                        acquired_tx.send(false).unwrap();
-                        return;
-                    }
-                    Err(error) => panic!("failed to acquire the first setup lock: {error}"),
-                };
+            let _guard = match machine_lock::MachineSetupLock::acquire_path_for_test(
+                &holder_path,
+                Duration::from_secs(2),
+            ) {
+                Ok(guard) => guard,
+                Err(SetupError::Io(error)) if error.raw_os_error() == Some(1307) => {
+                    acquired_tx.send(false).unwrap();
+                    return;
+                }
+                Err(error) => panic!("failed to acquire the first setup lock: {error}"),
+            };
             acquired_tx.send(true).unwrap();
             release_rx.recv().unwrap();
         });
@@ -88,8 +93,11 @@ mod tests {
             return;
         }
 
-        let error = machine_lock::MachineSetupLock::acquire_for_test(Duration::from_millis(25))
-            .unwrap_err();
+        let error = machine_lock::MachineSetupLock::acquire_path_for_test(
+            &lock_path,
+            Duration::from_millis(25),
+        )
+        .unwrap_err();
         assert!(
             error
                 .to_string()

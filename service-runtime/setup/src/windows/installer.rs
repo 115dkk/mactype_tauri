@@ -12,8 +12,8 @@ use crate::{
 };
 
 pub fn run_bootstrap(policy: BootstrapStartPolicy) -> Result<BootstrapOutcome, SetupError> {
-    let _lock = machine_lock::MachineSetupLock::acquire()?;
     let paths = known_folders::machine_paths()?;
+    let _lock = machine_lock::MachineSetupLock::acquire(&paths)?;
     preflight::validate_and_harden_installer_root(&paths)?;
     let manager = scm::ServiceManager::connect(paths.service_root().to_owned())?;
     runtime_recovery::recover(&paths, &manager)?;
@@ -21,8 +21,8 @@ pub fn run_bootstrap(policy: BootstrapStartPolicy) -> Result<BootstrapOutcome, S
 }
 
 pub fn run_uninstall() -> Result<UninstallOutcome, SetupError> {
-    let _lock = machine_lock::MachineSetupLock::acquire()?;
     let paths = known_folders::machine_paths()?;
+    let _lock = machine_lock::MachineSetupLock::acquire(&paths)?;
     preflight::validate_and_harden_installer_root(&paths)?;
     let manager = scm::ServiceManager::connect(paths.service_root().to_owned())?;
     runtime_recovery::recover(&paths, &manager)?;

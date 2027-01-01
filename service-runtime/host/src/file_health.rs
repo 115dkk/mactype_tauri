@@ -155,20 +155,33 @@ fn cleanup_owned_staging(parent: &Path) -> io::Result<()> {
 }
 
 pub struct CompositeHealthPublisher<'a> {
-    live: &'a dyn HealthPublisher,
+    live: Option<&'a dyn HealthPublisher>,
     persisted: &'a dyn HealthPublisher,
 }
 
 impl<'a> CompositeHealthPublisher<'a> {
     pub const fn new(live: &'a dyn HealthPublisher, persisted: &'a dyn HealthPublisher) -> Self {
-        Self { live, persisted }
+        Self {
+            live: Some(live),
+            persisted,
+        }
+    }
+
+    pub const fn persisted_only(persisted: &'a dyn HealthPublisher) -> Self {
+        Self {
+            live: None,
+            persisted,
+        }
     }
 }
 
 impl HealthPublisher for CompositeHealthPublisher<'_> {
     fn publish(&self, report: &HealthReport) -> io::Result<()> {
         self.persisted.publish(report)?;
-        self.live.publish(report)
+        match self.live {
+            Some(live) => live.publish(report),
+            None => Ok(()),
+        }
     }
 }
 

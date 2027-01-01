@@ -48,8 +48,8 @@ pub use environment::expand_environment_strings;
 pub use etw::{ProcessStartEvent, ProcessStartTrace, running_process_ids};
 pub use event::ManualResetEvent;
 pub use file::{
-    PathChainError, delay_delete_until_reboot, file_attributes, is_reparse_point,
-    mark_open_file_for_deletion, move_to_recycle_bin, replace_file,
+    ExclusiveFileLock, PathChainError, delay_delete_until_reboot, file_attributes,
+    is_reparse_point, mark_open_file_for_deletion, move_to_recycle_bin, replace_file,
     replace_file_preserving_attributes, validate_path_chain, validate_path_chain_with,
 };
 pub use gdi::installed_font_families;

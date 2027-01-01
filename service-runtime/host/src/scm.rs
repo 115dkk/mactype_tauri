@@ -78,15 +78,14 @@ fn run_registered_service(
     #[cfg(feature = "ci-test-adapter")]
     spawn_crash_once_adapter(paths.clone());
     let initializer = WindowsOpenServiceInitializer::new(paths, events.clone());
-    let health =
-        NamedPipeHealthPublisher::start(effective_health_pipe_name()).map_err(|error| {
-            StructuredServiceError {
-                code: "health-pipe-start-failed".to_owned(),
-                message: format!("the service could not create its fixed health pipe: {error}"),
-                win32_error: error.raw_os_error().map(|value| value as u32),
-            }
-        })?;
-    let composite = CompositeHealthPublisher::new(&health, persisted);
+    // Live health is diagnostic transport over a public, predictable pipe
+    // name. Keep protected persisted health mandatory, but do not let a local
+    // process that reserved the pipe name prevent the service from running.
+    let live_health = NamedPipeHealthPublisher::start(effective_health_pipe_name()).ok();
+    let composite = match live_health.as_ref() {
+        Some(live_health) => CompositeHealthPublisher::new(live_health, persisted),
+        None => CompositeHealthPublisher::persisted_only(persisted),
+    };
     ServiceRuntime::new(service_runtime_version(), events)
         .run(&reporter, &composite, &initializer, &stop)
         .map_err(structured_host_error)

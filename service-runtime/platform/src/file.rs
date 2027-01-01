@@ -11,17 +11,54 @@ use std::path::{Component, Path, PathBuf};
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FileDispositionInfo, GetFileAttributesW,
-    INVALID_FILE_ATTRIBUTES, MOVEFILE_DELAY_UNTIL_REBOOT, MOVEFILE_REPLACE_EXISTING,
-    MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACEFILE_WRITE_THROUGH, ReplaceFileW,
-    SetFileInformationByHandle,
+    CreateFileW, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FileDispositionInfo,
+    GetFileAttributesW, INVALID_FILE_ATTRIBUTES, MOVEFILE_DELAY_UNTIL_REBOOT,
+    MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW, OPEN_ALWAYS,
+    REPLACEFILE_WRITE_THROUGH, ReplaceFileW, SetFileInformationByHandle,
 };
 use windows_sys::Win32::UI::Shell::{
     FO_DELETE, FOF_ALLOWUNDO, FOF_NO_CONNECTED_ELEMENTS, FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR,
     FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
 };
 
+use crate::handle::OwnedHandle;
+use crate::security::SecurityDescriptor;
 use crate::wide::wide_path;
+
+/// A file opened without sharing, suitable for serializing privileged work in
+/// a directory where unprivileged users cannot create entries.
+#[derive(Debug)]
+pub struct ExclusiveFileLock(OwnedHandle);
+
+impl ExclusiveFileLock {
+    /// Opens or creates `path` without read, write, or delete sharing. The
+    /// supplied descriptor is applied atomically when the file is created.
+    pub fn open_or_create(path: &Path, descriptor: &SecurityDescriptor) -> io::Result<Self> {
+        let path = wide_path(path);
+        let attributes = descriptor.attributes(false);
+        // SAFETY: `path` is NUL-terminated and the attribute block, with the
+        // descriptor it points at, outlives the call. A null template handle
+        // is valid for an ordinary file creation.
+        let handle = unsafe {
+            CreateFileW(
+                path.as_ptr(),
+                FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+                0,
+                attributes.as_ptr(),
+                OPEN_ALWAYS,
+                FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_OPEN_REPARSE_POINT,
+                null_mut(),
+            )
+        };
+        Ok(Self(OwnedHandle::from_creation(handle)?))
+    }
+
+    /// The owned handle, for security verification of the opened file.
+    pub fn handle(&self) -> &OwnedHandle {
+        &self.0
+    }
+}
 
 /// The raw attribute bits of `path`, read without following reparse points.
 pub fn file_attributes(path: &Path) -> io::Result<u32> {

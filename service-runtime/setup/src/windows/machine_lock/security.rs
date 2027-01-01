@@ -6,11 +6,11 @@ use mactype_service_platform::{
 };
 use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
 use windows_sys::Win32::Security::SE_DACL_PROTECTED;
-use windows_sys::Win32::System::Threading::MUTEX_ALL_ACCESS;
+use windows_sys::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
 
 use crate::SetupError;
 
-const MACHINE_SETUP_LOCK_SDDL: &str = "O:BAG:BAD:P(A;;0x001F0001;;;SY)(A;;0x001F0001;;;BA)";
+const MACHINE_SETUP_LOCK_SDDL: &str = "O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)";
 const SYSTEM_SID: &str = "S-1-5-18";
 const ADMINISTRATORS_SID: &str = "S-1-5-32-544";
 
@@ -19,7 +19,7 @@ pub(super) fn machine_setup_lock_descriptor() -> Result<SecurityDescriptor, Setu
 }
 
 pub(super) fn verify_machine_setup_lock(handle: &OwnedHandle) -> Result<(), SetupError> {
-    let descriptor = match LocalSecurityDescriptor::query_kernel_object(handle) {
+    let descriptor = match LocalSecurityDescriptor::query_file_object(handle) {
         Ok(descriptor) => descriptor,
         Err(ERROR_ACCESS_DENIED) => {
             return Err(foreign_lock_error(
@@ -78,14 +78,14 @@ pub(super) fn verify_machine_setup_lock(handle: &OwnedHandle) -> Result<(), Setu
             return Err(foreign_lock_error("DACL contains an unexpected ACE"));
         }
         if ace.trustee_matches(&expected.system) {
-            if saw_system || ace.mask() != MUTEX_ALL_ACCESS {
-                return Err(foreign_lock_error("SYSTEM mutex rights are not exact"));
+            if saw_system || ace.mask() != FILE_ALL_ACCESS {
+                return Err(foreign_lock_error("SYSTEM lock-file rights are not exact"));
             }
             saw_system = true;
         } else if ace.trustee_matches(&expected.administrators) {
-            if saw_administrators || ace.mask() != MUTEX_ALL_ACCESS {
+            if saw_administrators || ace.mask() != FILE_ALL_ACCESS {
                 return Err(foreign_lock_error(
-                    "BUILTIN\\Administrators mutex rights are not exact",
+                    "BUILTIN\\Administrators lock-file rights are not exact",
                 ));
             }
             saw_administrators = true;

@@ -200,6 +200,26 @@ impl LocalSecurityDescriptor {
         Self::from_query_result(status, descriptor)
     }
 
+    /// The owner and DACL of the file object behind `handle`.
+    pub fn query_file_object(handle: &OwnedHandle) -> Result<Self, u32> {
+        let mut descriptor = ptr::null_mut();
+        // SAFETY: the handle is a live file handle; all optional outputs are
+        // null and `descriptor` is a live out pointer.
+        let status = unsafe {
+            GetSecurityInfo(
+                handle.as_raw(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        Self::from_query_result(status, descriptor)
+    }
+
     fn from_query_result(status: u32, descriptor: PSECURITY_DESCRIPTOR) -> Result<Self, u32> {
         if status != ERROR_SUCCESS || descriptor.is_null() {
             if !descriptor.is_null() {

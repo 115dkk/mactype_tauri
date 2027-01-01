@@ -177,6 +177,7 @@ std::vector<BYTE> VariableSfnt()
     std::vector<BYTE> fvar(84, 0);
     sfnt::WriteU32(fvar, 0, 0x00010000);
     sfnt::WriteU16(fvar, 4, 16);
+    sfnt::WriteU16(fvar, 6, 2);
     sfnt::WriteU16(fvar, 8, 2);
     sfnt::WriteU16(fvar, 10, 20);
     sfnt::WriteU16(fvar, 12, 2);
@@ -232,6 +233,113 @@ std::vector<BYTE> VariableSfnt()
     return font;
 }
 
+void TestSfntView()
+{
+    auto font = VariableSfnt();
+    for (UINT32 scaler : {0x00010000U, 0x4F54544FU, 0x74727565U, 0x74797031U})
+    {
+        sfnt::WriteU32(font, 0, scaler);
+        sfnt::View const view(font);
+        auto const face = view.FaceAt(0);
+        Require(view.FaceCount() == 1 && !view.FaceAt(1) && face &&
+                face->scaler == scaler && face->tables.size() == 6 &&
+                face->tables.front().tag == kOs2 && face->Find(0).empty(),
+            "standalone face selection or directory order changed");
+        auto const variable = sfnt::ReadFvar(face->Find(kFvar));
+        Require(variable && variable->axes.size() == 2 &&
+                variable->axes[0].tag == DWRITE_FONT_AXIS_TAG_WEIGHT &&
+                variable->axes[0].defaultValue == (400 << 16) &&
+                variable->prefix.size() == 56 && variable->instances.size() == 2 &&
+                variable->Coordinate(1, 0) == (500 << 16) &&
+                variable->Coordinate(1, 1) == (100 << 16) &&
+                !variable->Coordinate(2, 0) && !variable->Coordinate(0, 2),
+            "axis order, signed fixed coordinates or instance bounds changed");
+    }
+    for (std::size_t size = 0; size < font.size(); ++size)
+        Require(!sfnt::View(std::span<const BYTE>(font).first(size)).FaceAt(0),
+            "a truncated directory or table escaped the file");
+    for (auto [offset, value] : std::vector<std::pair<size_t, UINT32>>{
+             {0, 0}, {4, 0}, {4, 4097U << 16}, {20, 0xFFFFFFFC}, {24, 0xFFFFFFFF}})
+    {
+        auto bad = font;
+        sfnt::WriteU32(bad, offset, value);
+        Require(!sfnt::View(bad).FaceAt(0), "an invalid table directory was accepted");
+    }
+
+    std::vector<BYTE> collection(20 + 2 * 28, 0);
+    sfnt::WriteU32(collection, 0, 0x74746366);
+    sfnt::WriteU32(collection, 4, 0x00010000);
+    sfnt::WriteU32(collection, 8, 2);
+    for (UINT32 index = 0; index < 2; ++index)
+    {
+        UINT32 const offset = 20 + index * 28;
+        sfnt::WriteU32(collection, 12 + index * 4, offset);
+        sfnt::WriteU32(collection, offset, 0x00010000);
+        sfnt::WriteU16(collection, offset + 4, 1);
+        sfnt::WriteU32(collection, offset + 12, kName);
+        auto const names = NameTable(index == 0 ? L"Regular" : L"Bold");
+        sfnt::WriteU32(collection, offset + 20, static_cast<UINT32>(collection.size()));
+        sfnt::WriteU32(collection, offset + 24, static_cast<UINT32>(names.size()));
+        collection.insert(collection.end(), names.begin(), names.end());
+    }
+    sfnt::View const ttc(collection);
+    Require(ttc.FaceCount() == 2 && !ttc.FaceAt(2), "incorrect collection extent");
+    for (UINT32 index = 0; index < 2; ++index)
+    {
+        auto const face = ttc.FaceAt(index);
+        Require(face.has_value(), "missing collection face");
+        auto const names = sfnt::ReadNameTable(face->Find(kName));
+        Require(names && names->records.size() == 6 &&
+                sfnt::DecodeName(names->records[1]) == (index == 0 ? L"Regular" : L"Bold"),
+            "the face did not use its file-relative name table");
+    }
+    sfnt::WriteU32(collection, 16, 0xFFFFFFFC);
+    Require(!ttc.FaceAt(1), "a wrapping collection offset was accepted");
+    sfnt::WriteU32(collection, 8, 0x40000001);
+    Require(!sfnt::View(collection).FaceAt(0), "a wrapping offset count was accepted");
+}
+
+void TestSfntRecords()
+{
+    struct Field { size_t offset; UINT16 value; };
+    std::vector<BYTE> const names = {
+        0,1, 0,2, 0,36,
+        0,3, 0,1, 128,0, 0,16, 0,2, 0,0,
+        0,0, 0,4, 0,0, 0,1, 0,2, 0,2,
+        0,1, 0,4, 0,4,
+        0,'A', 0,'B', 0,'e', 0,'n',
+    };
+    auto const table = sfnt::ReadNameTable(names);
+    Require(table && table->format == 1 && table->records.size() == 2 &&
+            table->records[0].language == 0x8000 && table->records[0].id == 16 &&
+            sfnt::DecodeName(table->records[0]) == L"A" &&
+            sfnt::DecodeName(table->records[1]) == L"B" &&
+            table->languageTags.size() == 1 && table->languageTags[0].size() == 4 &&
+            table->languageTags[0].back() == 'n',
+        "localized records or language tags changed order");
+    for (auto [offset, value] : std::initializer_list<Field>{
+             {0, 2}, {2, 65535}, {4, 29}, {4, 35}, {16, 65535}, {30, 65535}, {34, 5}})
+    {
+        auto bad = names;
+        sfnt::WriteU16(bad, offset, value);
+        Require(!sfnt::ReadNameTable(bad), "a name or language span escaped storage");
+    }
+    auto const font = VariableSfnt();
+    auto const face = sfnt::View(font).FaceAt(0);
+    Require(face.has_value(), "missing variable face");
+    auto const fvar = face->Find(kFvar);
+    for (std::size_t size = 0; size < fvar.size(); ++size)
+        Require(!sfnt::ReadFvar(fvar.first(size)), "a truncated fvar was accepted");
+    for (auto [offset, value] : std::initializer_list<Field>{
+             {0, 2}, {2, 1}, {4, 15}, {6, 0}, {8, 0}, {8, 65535}, {10, 19},
+             {10, 65535}, {12, 0}, {12, 65535}, {14, 13}, {20, 401}, {28, 399}})
+    {
+        std::vector<BYTE> bad(fvar.begin(), fvar.end());
+        sfnt::WriteU16(bad, offset, value);
+        Require(!sfnt::ReadFvar(bad), "an invalid axis or instance was accepted");
+    }
+}
+
 std::vector<BYTE> Table(std::vector<BYTE> const& font, UINT32 tag, bool verifyChecksum)
 {
     UINT16 const count = Read16(font, 4);
@@ -242,7 +350,7 @@ std::vector<BYTE> Table(std::vector<BYTE> const& font, UINT32 tag, bool verifyCh
         }
         UINT32 const offset = Read32(font, record + 8);
         UINT32 const length = Read32(font, record + 12);
-        Require(sfnt::CanRead(offset, length, font.size()), "table escapes the font");
+        Require(big_endian::CanRead(font, offset, length), "table escapes the font");
         std::vector<BYTE> table(font.begin() + offset, font.begin() + offset + length);
         std::vector<BYTE> summed = table;
         if (tag == kHead) {
@@ -260,12 +368,11 @@ std::vector<BYTE> Table(std::vector<BYTE> const& font, UINT32 tag, bool verifyCh
 
 std::wstring Name(std::vector<BYTE> const& font, UINT16 id)
 {
-    UINT16 format = 0;
-    std::vector<sfnt::NameRecord> records;
-    std::vector<sfnt::LanguageTagRecord> tags;
-    Require(sfnt::ReadNameTable(Table(font, kName, true), format, records, tags),
+    auto const bytes = Table(font, kName, true);
+    auto const names = sfnt::ReadNameTable(bytes);
+    Require(names.has_value(),
             "the rewritten name table must parse");
-    for (sfnt::NameRecord const& record : records) {
+    for (sfnt::NameRecord const& record : names->records) {
         if (record.id != id) {
             continue;
         }
@@ -280,13 +387,12 @@ std::wstring Name(std::vector<BYTE> const& font, UINT16 id)
 
 bool HasName(std::vector<BYTE> const& font, UINT16 id)
 {
-    UINT16 format = 0;
-    std::vector<sfnt::NameRecord> records;
-    std::vector<sfnt::LanguageTagRecord> tags;
-    Require(sfnt::ReadNameTable(Table(font, kName, true), format, records, tags),
+    auto const bytes = Table(font, kName, true);
+    auto const names = sfnt::ReadNameTable(bytes);
+    Require(names.has_value(),
         "the variable name table must parse");
     return std::any_of(
-        records.begin(), records.end(),
+        names->records.begin(), names->records.end(),
         [id](sfnt::NameRecord const& record) { return record.id == id; });
 }
 
@@ -588,8 +694,8 @@ int RewriteVariableFile(WCHAR const* input, WCHAR const* output, UINT16 weight)
     Require(sourceAxesOffset == rewrittenAxesOffset &&
             Read16(rewrittenFvar, 8) == axisCount &&
             Read16(rewrittenFvar, 10) == axisSize &&
-            sfnt::CanRead(sourceAxesOffset, axesBytes, sourceFvar.size()) &&
-            sfnt::CanRead(rewrittenAxesOffset, axesBytes, rewrittenFvar.size()) &&
+            big_endian::CanRead(sourceFvar, sourceAxesOffset, axesBytes) &&
+            big_endian::CanRead(rewrittenFvar, rewrittenAxesOffset, axesBytes) &&
             std::equal(
                 sourceFvar.begin() + sourceAxesOffset,
                 sourceFvar.begin() + sourceAxesOffset + axesBytes,
@@ -668,6 +774,8 @@ int wmain(int argc, WCHAR** argv)
         "usage: directwrite-virtual-font-tests.exe [font-file] | "
         "--rewrite-variable input output weight");
     TestBigEndianReader();
+    TestSfntView();
+    TestSfntRecords();
     TestCrc32();
     TestAliasFamilyFromNameTable();
 #ifndef MACTYPE_PROBE_HAVE_FREETYPE
@@ -744,6 +852,10 @@ int wmain(int argc, WCHAR** argv)
                 variableSource, 0, L"Alias", pinned, pinnedAlias, identity)),
             "the pinned variable alias must build");
     std::vector<BYTE> const pinnedFvar = Table(pinnedAlias, kFvar, true);
+    auto expected = Table(variableSource, kFvar, false);
+    expected.erase(expected.begin() + 56, expected.begin() + 70);
+    expected[13] = 1;
+    Require(pinnedFvar == expected, "pinning changed bytes outside the removed instance and count");
     Require(Read16(pinnedFvar, 12) == 1 && pinnedFvar.size() == 70 &&
                 Read16(pinnedFvar, 56) == 258 &&
                 Read32(pinnedFvar, 60) == (500U << 16) &&

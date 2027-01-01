@@ -482,6 +482,23 @@ int main()
     namedInstance = parseNamedInstance(variableTtc, 1);
     Require(namedInstance && *namedInstance == 2,
         "the second TTC face used the first face's fvar instance position");
+    std::vector<unsigned char> largeTtc(12 + 257 * 4, 0);
+    std::memcpy(largeTtc.data(), "ttcf", 4);
+    largeTtc[5] = 1;
+    largeTtc[10] = 1;
+    for (std::size_t offset = 12; offset < largeTtc.size(); offset += 4)
+    {
+        largeTtc[offset + 2] = 4;
+        largeTtc[offset + 3] = 16;
+    }
+    largeTtc.insert(largeTtc.end(), fvar.begin(), fvar.end());
+    largeTtc[1040 + 22] = 4;
+    largeTtc[1040 + 23] = 80;
+    Require(parseNamedInstance(largeTtc, 255) == 2,
+        "the last face at the catalog limit must resolve");
+    largeTtc[11] = 1;
+    Require(!parseNamedInstance(largeTtc, 0),
+        "the resolver accepted a collection beyond the catalog limit");
     std::vector<unsigned char> truncatedTtcHeader(
         variableTtc.begin(), variableTtc.begin() + 16);
     Require(!parseNamedInstance(truncatedTtcHeader, 0),

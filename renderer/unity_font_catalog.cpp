@@ -1,6 +1,6 @@
 #include "unity_font_catalog.h"
 
-#include "big_endian.h"
+#include "sfnt_names.h"
 #include "renderer_raii.h"
 
 #include <atlbase.h>
@@ -34,118 +34,32 @@ bool EqualOrdinalIgnoreCase(
 
 void Trim(std::wstring& value);
 
-std::optional<std::uint16_t> ReadBe16(
-	std::span<const unsigned char> bytes,
-	std::size_t offset) noexcept
-{
-	return big_endian::Read16(bytes, offset);
-}
-
-std::optional<std::uint32_t> ReadBe32(
-	std::span<const unsigned char> bytes,
-	std::size_t offset) noexcept
-{
-	return big_endian::Read32(bytes, offset);
-}
-
 bool AppendSfntFaceNames(
-	std::span<const unsigned char> bytes,
-	std::size_t faceOffset,
-	std::vector<std::wstring>& familyNames)
+	sfnt::Face const& face,
+	long faceIndex,
+	std::vector<SfntFamilyFace>& families)
 {
-	auto const scaler = ReadBe32(bytes, faceOffset);
-	auto const tableCount = ReadBe16(bytes, faceOffset + 4);
-	if (!scaler || !tableCount ||
-		(*scaler != 0x00010000 && *scaler != 0x4f54544f &&
-		 *scaler != 0x74727565 && *scaler != 0x74797031) ||
-		*tableCount == 0 || *tableCount > 4096)
+	auto const names = sfnt::ReadNameTable(face.Find(sfnt::kName));
+	if (!names || names->records.size() > 4096)
 		return false;
-	std::size_t const tableOffset = faceOffset + 12;
-	std::size_t const tableBytes =
-		static_cast<std::size_t>(*tableCount) * 16;
-	if (tableOffset > bytes.size() || tableBytes > bytes.size() - tableOffset)
-		return false;
-	std::uint32_t nameOffset = 0;
-	std::uint32_t nameLength = 0;
-	for (std::uint16_t index = 0; index < *tableCount; ++index)
+	auto const first = families.size();
+	for (auto const& record : names->records)
 	{
-		std::size_t const record = tableOffset +
-			static_cast<std::size_t>(index) * 16;
-		auto const tag = ReadBe32(bytes, record);
-		if (!tag)
-			return false;
-		if (*tag == 0x6e616d65)
-		{
-			auto const offset = ReadBe32(bytes, record + 8);
-			auto const length = ReadBe32(bytes, record + 12);
-			if (!offset || !length)
-				return false;
-			nameOffset = *offset;
-			nameLength = *length;
-			break;
-		}
-	}
-	if (nameOffset == 0 || nameLength < 6 || nameOffset > bytes.size() ||
-		nameLength > bytes.size() - nameOffset)
-		return false;
-	auto const format = ReadBe16(bytes, nameOffset);
-	auto const count = ReadBe16(bytes, nameOffset + 2);
-	auto const stringsOffset = ReadBe16(bytes, nameOffset + 4);
-	if (!format || *format > 1 || !count || !stringsOffset ||
-		*count == 0 || *count > 4096)
-		return false;
-	std::size_t const recordsOffset = static_cast<std::size_t>(nameOffset) + 6;
-	std::size_t const recordsBytes = static_cast<std::size_t>(*count) * 12;
-	std::size_t const tableEnd = static_cast<std::size_t>(nameOffset) + nameLength;
-	if (recordsOffset > tableEnd || recordsBytes > tableEnd - recordsOffset ||
-		*stringsOffset > nameLength)
-		return false;
-	bool appended = false;
-	for (std::uint16_t index = 0; index < *count; ++index)
-	{
-		std::size_t const record = recordsOffset +
-			static_cast<std::size_t>(index) * 12;
-		auto const platform = ReadBe16(bytes, record);
-		auto const nameId = ReadBe16(bytes, record + 6);
-		auto const length = ReadBe16(bytes, record + 8);
-		auto const offset = ReadBe16(bytes, record + 10);
-		if (!platform || !nameId || !length || !offset)
-			return false;
-		if ((*platform != 0 && *platform != 3) ||
-			(*nameId != 1 && *nameId != 16) || *length == 0 ||
-			(*length & 1) != 0 || *length > 4096)
+		if (!sfnt::IsUnicodeNameRecord(record) ||
+			(record.id != 1 && record.id != 16) || record.value.size() > 4096)
 			continue;
-		std::size_t const stringStart = static_cast<std::size_t>(nameOffset) +
-			*stringsOffset + *offset;
-		if (stringStart > tableEnd || *length > tableEnd - stringStart)
+		auto family = sfnt::DecodeName(record);
+		if (!family || family->find(L'\0') != std::wstring::npos)
 			continue;
-		std::wstring family;
-		family.reserve(*length / 2);
-		bool valid = true;
-		for (std::size_t unit = 0; unit < *length; unit += 2)
-		{
-			auto const character = ReadBe16(bytes, stringStart + unit);
-			if (!character || *character == 0)
-			{
-				valid = false;
-				break;
-			}
-			family.push_back(static_cast<wchar_t>(*character));
-		}
-		Trim(family);
-		if (!valid || family.empty())
-			continue;
-		if (std::none_of(
-			familyNames.begin(), familyNames.end(),
-			[&](const std::wstring& existing) {
-				return EqualOrdinalIgnoreCase(existing, family);
+		Trim(*family);
+		if (!family->empty() && std::none_of(
+			families.begin() + first, families.end(),
+			[&](SfntFamilyFace const& existing) {
+				return EqualOrdinalIgnoreCase(existing.family, *family);
 			}))
-		{
-			familyNames.push_back(std::move(family));
-			appended = true;
-		}
+			families.push_back({std::move(*family), faceIndex});
 	}
-	return appended;
+	return families.size() != first;
 }
 
 bool AppendUnique(
@@ -533,43 +447,12 @@ std::optional<std::vector<SfntFamilyFace>> ParseSfntFamilyFaces(
 {
 	try
 	{
-		auto const signature = ReadBe32(bytes, 0);
-		if (!signature)
-			return std::nullopt;
+		sfnt::View const view(bytes);
 		std::vector<SfntFamilyFace> familyFaces;
-		auto appendFace = [&](std::size_t faceOffset, long faceIndex) {
-			std::vector<std::wstring> names;
-			if (!AppendSfntFaceNames(bytes, faceOffset, names))
-				return false;
-			for (std::wstring& name : names)
-			{
-				if (std::none_of(
-					familyFaces.begin(), familyFaces.end(),
-					[&](const SfntFamilyFace& existing) {
-						return existing.faceIndex == faceIndex &&
-							EqualOrdinalIgnoreCase(existing.family, name);
-					}))
-					familyFaces.push_back({std::move(name), faceIndex});
-			}
-			return true;
-		};
-		if (*signature != 0x74746366)
+		for (UINT32 index = 0; index < view.FaceCount(); ++index)
 		{
-			if (!appendFace(0, 0))
-				return std::nullopt;
-			return familyFaces;
-		}
-		auto const faceCount = ReadBe32(bytes, 8);
-		if (!faceCount || *faceCount == 0 || *faceCount > 256 ||
-			12 > bytes.size() ||
-			static_cast<std::size_t>(*faceCount) * 4 > bytes.size() - 12)
-			return std::nullopt;
-		for (std::uint32_t index = 0; index < *faceCount; ++index)
-		{
-			auto const faceOffset = ReadBe32(
-				bytes, 12 + static_cast<std::size_t>(index) * 4);
-			if (!faceOffset || *faceOffset >= bytes.size() ||
-				!appendFace(*faceOffset, static_cast<long>(index)))
+			auto const face = view.FaceAt(index);
+			if (!face || !AppendSfntFaceNames(*face, static_cast<long>(index), familyFaces))
 				return std::nullopt;
 		}
 		if (familyFaces.empty())

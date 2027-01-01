@@ -9,10 +9,8 @@
 namespace renderer {
 namespace sfnt {
 
-bool CanRead(std::size_t offset, std::size_t length, std::size_t size) noexcept
-{
-	return offset <= size && length <= size - offset;
-}
+using big_endian::Read16;
+using big_endian::Read32;
 
 void WriteU16(std::vector<BYTE>& bytes, std::size_t offset, UINT16 value)
 {
@@ -45,6 +43,101 @@ UINT32 TableChecksum(std::span<const BYTE> bytes) noexcept
 	return checksum;
 }
 
+View::View(Bytes bytes) noexcept : bytes_(bytes)
+{
+	if (bytes.size() < 12)
+		return;
+	collection_ = *Read32(bytes, 0) == 0x74746366;
+	// Keep every consumer within the installed catalog's per-file work budget.
+	constexpr UINT32 kMaxFaces = 256;
+	UINT32 const count = collection_ ? *Read32(bytes, 8) : 1;
+	if (count <= kMaxFaces && (!collection_ || count <= (bytes.size() - 12) / 4))
+		count_ = count;
+}
+
+std::optional<Face> View::FaceAt(UINT32 index) const
+{
+	if (index >= count_)
+		return std::nullopt;
+	std::size_t const offset = collection_ ? *Read32(bytes_, 12 + index * 4) : 0;
+	if (!big_endian::CanRead(bytes_, offset, 12))
+		return std::nullopt;
+	UINT32 const scaler = *Read32(bytes_, offset);
+	if (scaler != 0x00010000 && scaler != 0x4F54544F &&
+		scaler != 0x74727565 && scaler != 0x74797031)
+		return std::nullopt;
+	UINT16 const count = *Read16(bytes_, offset + 4);
+	if (!count || count > 4096 || !big_endian::CanRead(bytes_, offset + 12, count * 16))
+		return std::nullopt;
+	Face face{scaler, {}};
+	face.tables.reserve(count);
+	std::size_t remaining = bytes_.size();
+	for (std::size_t i = 0; i < count; ++i)
+	{
+		std::size_t const record = offset + 12 + i * 16;
+		UINT32 const start = *Read32(bytes_, record + 8);
+		UINT32 const length = *Read32(bytes_, record + 12);
+		if ((!start && length) || length > remaining ||
+			!big_endian::CanRead(bytes_, start, length))
+			return std::nullopt;
+		remaining -= length;
+		face.tables.push_back({*Read32(bytes_, record), bytes_.subspan(start, length)});
+	}
+	return face;
+}
+
+Bytes Face::Find(UINT32 tag) const noexcept
+{
+	for (auto const& table : tables)
+		if (table.tag == tag)
+			return table.bytes;
+	return {};
+}
+
+std::optional<Fvar> ReadFvar(Bytes table)
+{
+	if (table.size() < 16 || *Read32(table, 0) != 0x00010000 || *Read16(table, 6) != 2)
+		return std::nullopt;
+	std::size_t const offset = *Read16(table, 4);
+	std::size_t const axes = *Read16(table, 8);
+	std::size_t const stride = *Read16(table, 10);
+	std::size_t const count = *Read16(table, 12);
+	std::size_t const size = *Read16(table, 14);
+	if (offset < 16 || !axes || stride < 20 || !count ||
+		(size != 4 + axes * 4 && size != 6 + axes * 4) ||
+		!big_endian::CanRead(table, offset, axes * stride))
+		return std::nullopt;
+	std::size_t const start = offset + axes * stride;
+	if (!big_endian::CanRead(table, start, count * size))
+		return std::nullopt;
+
+	Fvar result;
+	result.prefix = table.first(start);
+	result.axes.reserve(axes);
+	for (std::size_t i = 0; i < axes; ++i)
+	{
+		std::size_t const axis = offset + i * stride;
+		auto const minimum = static_cast<std::int32_t>(*Read32(table, axis + 4));
+		auto const value = static_cast<std::int32_t>(*Read32(table, axis + 8));
+		auto const maximum = static_cast<std::int32_t>(*Read32(table, axis + 12));
+		if (minimum > value || value > maximum)
+			return std::nullopt;
+		result.axes.push_back({_byteswap_ulong(*Read32(table, axis)), value});
+	}
+	result.instances.reserve(count);
+	for (std::size_t i = 0; i < count; ++i)
+		result.instances.push_back(table.subspan(start + i * size, size));
+	return result;
+}
+
+std::optional<std::int32_t> Fvar::Coordinate(
+	std::size_t instance, std::size_t axis) const noexcept
+{
+	if (instance >= instances.size() || axis >= axes.size())
+		return std::nullopt;
+	return static_cast<std::int32_t>(*Read32(instances[instance], 4 + axis * 4));
+}
+
 bool IsUnicodeNameRecord(NameRecord const& record) noexcept
 {
 	return record.platform == 0 || record.platform == 3;
@@ -60,9 +153,7 @@ std::optional<std::wstring> DecodeName(NameRecord const& record)
 		value.reserve(record.value.size() / 2);
 		for (std::size_t offset = 0; offset < record.value.size(); offset += 2)
 		{
-			value.push_back(static_cast<WCHAR>(
-				(static_cast<UINT16>(record.value[offset]) << 8) |
-				static_cast<UINT16>(record.value[offset + 1])));
+			value.push_back(static_cast<WCHAR>(*Read16(record.value, offset)));
 		}
 		return value;
 	}
@@ -84,88 +175,61 @@ std::optional<std::wstring> DecodeName(NameRecord const& record)
 	return value;
 }
 
-bool ReadNameTable(
-	std::vector<BYTE> const& table,
-	UINT16& format,
-	std::vector<NameRecord>& records,
-	std::vector<LanguageTagRecord>& languageTags)
+std::optional<NameTable> ReadNameTable(Bytes table)
 {
-	if (!CanRead(0, 6, table.size()))
-		return false;
-	format = *big_endian::Read16(table, 0);
-	if (format > 1)
-		return false;
-	UINT16 const count = *big_endian::Read16(table, 2);
-	UINT16 const stringOffset = *big_endian::Read16(table, 4);
-	std::size_t const recordsEnd = 6 + static_cast<std::size_t>(count) * 12;
-	if (!CanRead(6, static_cast<std::size_t>(count) * 12, table.size()) ||
-		stringOffset < recordsEnd || stringOffset > table.size())
-		return false;
-
-	records.reserve(count);
-	for (UINT16 index = 0; index < count; ++index)
+	if (table.size() < 6)
+		return std::nullopt;
+	NameTable result;
+	result.format = *Read16(table, 0);
+	std::size_t const count = *Read16(table, 2);
+	std::size_t const storage = *Read16(table, 4);
+	std::size_t const recordsEnd = 6 + count * 12;
+	if (result.format > 1 || storage < recordsEnd || storage > table.size())
+		return std::nullopt;
+	auto stringAt = [&](std::size_t field) -> std::optional<Bytes> {
+		std::size_t const length = *Read16(table, field);
+		std::size_t const start = storage + *Read16(table, field + 2);
+		if (!big_endian::CanRead(table, start, length))
+			return std::nullopt;
+		return table.subspan(start, length);
+	};
+	result.records.reserve(count);
+	for (std::size_t offset = 6; offset < recordsEnd; offset += 12)
 	{
-		std::size_t const offset = 6 + static_cast<std::size_t>(index) * 12;
-		NameRecord record;
-		record.platform = *big_endian::Read16(table, offset);
-		record.encoding = *big_endian::Read16(table, offset + 2);
-		record.language = *big_endian::Read16(table, offset + 4);
-		record.id = *big_endian::Read16(table, offset + 6);
-		UINT16 const length = *big_endian::Read16(table, offset + 8);
-		UINT16 const valueOffset = *big_endian::Read16(table, offset + 10);
-		std::size_t const absolute =
-			static_cast<std::size_t>(stringOffset) + valueOffset;
-		if (!CanRead(absolute, length, table.size()))
-			return false;
-		record.value.assign(
-			table.begin() + absolute,
-			table.begin() + absolute + length);
-		records.emplace_back(std::move(record));
+		auto const value = stringAt(offset + 8);
+		if (!value)
+			return std::nullopt;
+		result.records.push_back({*Read16(table, offset), *Read16(table, offset + 2),
+			*Read16(table, offset + 4), *Read16(table, offset + 6), *value});
 	}
-
-	if (format == 1)
+	if (result.format == 1)
 	{
-		if (!CanRead(recordsEnd, 2, table.size()))
-			return false;
-		UINT16 const countTags = *big_endian::Read16(table, recordsEnd);
+		auto const countTags = Read16(table, recordsEnd);
 		std::size_t const tagsOffset = recordsEnd + 2;
-		if (!CanRead(tagsOffset, static_cast<std::size_t>(countTags) * 4,
-				table.size()) ||
-			stringOffset < tagsOffset + static_cast<std::size_t>(countTags) * 4)
-			return false;
-		languageTags.reserve(countTags);
-		for (UINT16 index = 0; index < countTags; ++index)
+		if (!countTags || storage < tagsOffset + *countTags * 4)
+			return std::nullopt;
+		result.languageTags.reserve(*countTags);
+		for (std::size_t index = 0; index < *countTags; ++index)
 		{
-			std::size_t const offset =
-				tagsOffset + static_cast<std::size_t>(index) * 4;
-			UINT16 const length = *big_endian::Read16(table, offset);
-			UINT16 const valueOffset = *big_endian::Read16(table, offset + 2);
-			std::size_t const absolute =
-				static_cast<std::size_t>(stringOffset) + valueOffset;
-			if (!CanRead(absolute, length, table.size()))
-				return false;
-			LanguageTagRecord tag;
-			tag.value.assign(
-				table.begin() + absolute,
-				table.begin() + absolute + length);
-			languageTags.emplace_back(std::move(tag));
+			auto const tag = stringAt(tagsOffset + index * 4);
+			if (!tag)
+				return std::nullopt;
+			result.languageTags.push_back(*tag);
 		}
 	}
-	return true;
+	return result;
 }
 
 std::optional<std::vector<std::wstring>> ReadTypographicFamilyNames(
 	std::vector<BYTE> const& table)
 {
-	UINT16 format = 0;
-	std::vector<NameRecord> records;
-	std::vector<LanguageTagRecord> languageTags;
-	if (!ReadNameTable(table, format, records, languageTags))
+	auto const names = ReadNameTable(table);
+	if (!names)
 		return std::nullopt;
 	std::vector<std::wstring> families;
 	for (UINT16 const wanted : std::array<UINT16, 2>{{16, 1}})
 	{
-		for (NameRecord const& record : records)
+		for (NameRecord const& record : names->records)
 		{
 			if (record.id != wanted)
 				continue;

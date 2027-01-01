@@ -228,6 +228,7 @@ target_link_libraries(profile-text-tests PRIVATE advapi32)
 
 add_renderer_test(unity-font-hook-tests
   tests/unity_font_hook_tests.cpp
+  ../../renderer/sfnt_names.cpp
   ../../renderer/unity_font_catalog.cpp
   ../../renderer/unity_font_evidence.cpp
   ../../renderer/unity_font_hook_core.cpp
@@ -238,6 +239,7 @@ add_renderer_test(unity-font-hook-tests
 
 add_executable(unity-font-catalog-probe
   tests/unity_font_catalog_probe.cpp
+  ../../renderer/sfnt_names.cpp
   ../../renderer/unity_font_catalog.cpp
   ../../renderer/unity_font_evidence.cpp
   ../../renderer/unity_font_hook_core.cpp

@@ -803,7 +803,9 @@ fn shadow_offset_limits_apply_only_to_changed_shadows() {
     }
     let shadow = edit.shadow.as_mut().unwrap();
     shadow.offset_x = 128;
-    shadow.offset_y = -128;
+    shadow.offset_y = -300;
+    document.update_advanced(edit.clone()).unwrap();
+    edit.shadow.as_mut().unwrap().offset_y = -128;
     document.update_advanced(edit).unwrap();
     let _ = fs::remove_file(path);
 }

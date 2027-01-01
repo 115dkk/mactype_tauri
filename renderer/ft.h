@@ -94,7 +94,7 @@ public:
 	}
 	int TransformXCoordinateAB(int nX)
 	{
-		return ROUND(static_cast<float>(nX)*fXZoomFactor/*+m_xfm.eDx*/);
+		return ROUND(static_cast<float>(nX)*fXZoomFactor);
 	}
 	int TransformXBA(int nX)
 	{
@@ -102,7 +102,7 @@ public:
 	}
 	int TransformXCoordinateBA(int nX)
 	{
-		return ROUND((static_cast<float>(nX)/*-m_xfm.eDx*/)/fXZoomFactor);
+		return ROUND(static_cast<float>(nX)/fXZoomFactor);
 	}
 	int TransformYAB(int nY)
 	{
@@ -110,7 +110,7 @@ public:
 	}
 	int TransformYCoordinateAB(int nY)
 	{
-		return ROUND(static_cast<float>(nY)*fYZoomFactor/*+m_xfm.eDy*/);
+		return ROUND(static_cast<float>(nY)*fYZoomFactor);
 	}
 	int TransformYBA(int nY)
 	{
@@ -118,7 +118,7 @@ public:
 	}
 	int TransformYCoordinateBA(int nY)
 	{
-		return ROUND((static_cast<float>(nY)/*-m_xfm.eDy*/)/fYZoomFactor);
+		return ROUND(static_cast<float>(nY)/fYZoomFactor);
 	}
 	void TransformlpDx(const int* lpDx, int* outlpDx, int szDx)
 	{
@@ -145,7 +145,6 @@ private:
 public:
 	ControlIder() : unicode(0xffff, 0)
 	{
-		//memset(unicode, 2, sizeof(char)*32);
 		for (int i=0;i<0x3000;i++)
 			unicode[i]=!!iswcntrl(i);
 		for (int i=0xa000;i<0xffff;i++)
@@ -156,9 +155,6 @@ public:
 		memset(&unicode[0xFB50],CNTRL_COMPLEX_TEXT,sizeof(char)*(0xFDFF-0xFB50+1));		//Arabic Presentation Forms-A
 		memset(&unicode[0xFE70],CNTRL_COMPLEX_TEXT,sizeof(char)*(0xFEFF-0xFE70+1));		//Arabic Presentation Forms-B
 		memset(&unicode[0x0E00],CNTRL_COMPLEX_TEXT,sizeof(char)*(0x0E7F-0x0E00+1));		//thai
-//		unicode[0xa] = 0;
-// 		unicode[0xd] = 0;
-// 		unicode[0x9] = 0;
 		// Set width for some special control chars. They have zero width, but GetCharABCWidth gives wrong results for them.
 	}
 	~ControlIder() = default;
@@ -356,7 +352,6 @@ struct FreeTypeDrawInfo
 		{
 			CCriticalSectionLock sectionLock(CCriticalSectionLock::CS_MANAGER);
 			FT_Size font_size;
-			//FTC_ScalerRec fscaler={face_id_list[index], 1,1,1,0,0};
 			scaler.face_id = face_id_list[index];
 			if (FTC_Manager_LookupSize(cache_man, &scaler, &font_size))
 				freetype_face_list[index] = nullptr;

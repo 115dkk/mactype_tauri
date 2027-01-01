@@ -5,7 +5,7 @@
 #endif
 #include <windows.h>
 
-#include <cstdlib>
+#include "test_support.h"
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -14,15 +14,6 @@
 namespace {
 
 namespace fs = std::filesystem;
-
-void Require(bool condition, char const* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 class TempTree
 {

@@ -1,6 +1,6 @@
 #include "../../../renderer/image_subsystem.h"
 
-#include <cstdlib>
+#include "test_support.h"
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -12,15 +12,6 @@
 #include <windows.h>
 
 namespace {
-
-void Require(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 std::filesystem::path Expand(const wchar_t* value)
 {
@@ -98,7 +89,57 @@ int main()
             ImageSubsystem::unavailable,
         "an optional header truncated from the bytes read must be unavailable");
 
+    const auto image = fixtureRoot / "machine.exe";
+    constexpr std::size_t pe = 0x80;
+    std::vector<unsigned char> bytes(pe + sizeof(IMAGE_NT_HEADERS64));
+    Store<WORD>(bytes, 0, IMAGE_DOS_SIGNATURE);
+    Store<LONG>(bytes, 0x3c, pe);
+    Store<DWORD>(bytes, pe, IMAGE_NT_SIGNATURE);
+    Store<WORD>(bytes, pe + 4, IMAGE_FILE_MACHINE_AMD64);
+    Store<WORD>(bytes, pe + 20, sizeof(IMAGE_OPTIONAL_HEADER64));
+    Store<WORD>(bytes, pe + 24, IMAGE_NT_OPTIONAL_HDR64_MAGIC);
+    bool passed = true;
+    auto check = [&](std::size_t size, bool x64, const char* name) {
+        std::ofstream output(image, std::ios::binary | std::ios::trunc);
+        output.write(reinterpret_cast<const char*>(bytes.data()),
+                     static_cast<std::streamsize>(size));
+        output.close();
+        Require(output.good(), "could not write the PE fixture");
+        if (renderer::image_subsystem::IsX64PE(image.c_str()) != x64) {
+            std::cerr << "incorrect x64 decision: " << name << '\n';
+            passed = false;
+        }
+    };
+    check(bytes.size(), true, "AMD64");
+    constexpr std::size_t distantPe = 0x12000;
+    bytes.insert(bytes.begin() + pe, distantPe - pe, 0);
+    Store<LONG>(bytes, 0x3c, distantPe);
+    check(bytes.size(), true, "AMD64 with PE header beyond 64 KiB");
+    Require(renderer::image_subsystem::Classify(image.c_str()) == ImageSubsystem::unavailable,
+            "subsystem admission must stay within the first 64 KiB");
+    check(bytes.size() - 1, false, "short distant optional header");
+    bytes.erase(bytes.begin() + pe, bytes.begin() + distantPe);
+    Store<LONG>(bytes, 0x3c, pe);
+    check(0x3f, false, "short DOS header");
+    check(pe + 6, false, "truncated after AMD64 machine");
+    check(bytes.size() - 1, false, "short optional header");
+    Store<DWORD>(bytes, pe, 0);
+    check(bytes.size(), false, "bad NT signature");
+    Store<DWORD>(bytes, pe, IMAGE_NT_SIGNATURE);
+    Store<WORD>(bytes, 0, 0);
+    check(bytes.size(), false, "bad DOS signature");
+    Store<WORD>(bytes, 0, IMAGE_DOS_SIGNATURE);
+    Store<LONG>(bytes, 0x3c, -1);
+    check(bytes.size(), false, "negative PE offset");
+    Store<LONG>(bytes, 0x3c, 0x7fffffff);
+    check(bytes.size(), false, "PE offset outside file");
+    Store<LONG>(bytes, 0x3c, pe);
+    Store<WORD>(bytes, pe + 4, IMAGE_FILE_MACHINE_I386);
+    Store<WORD>(bytes, pe + 20, sizeof(IMAGE_OPTIONAL_HEADER32));
+    Store<WORD>(bytes, pe + 24, IMAGE_NT_OPTIONAL_HDR32_MAGIC);
+    check(pe + sizeof(IMAGE_NT_HEADERS32), false, "x86");
+
     std::error_code ignored;
     std::filesystem::remove_all(fixtureRoot, ignored);
-    return 0;
+    return passed ? 0 : 1;
 }

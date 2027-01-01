@@ -46,8 +46,7 @@ function Test-DistributionPolicy {
     foreach ($commit in @(
         'ef771574d04721baf45a1b66bfb4692193603088',
         'a457397ffa9d20e8df43e2c143c60da78c16c059',
-        'd644ce94e8c7f7f5a31591577c78134ea3ac1fae',
-        '667359c7967249dd9d28d8f8cef65b60e7e2d963'
+        'd644ce94e8c7f7f5a31591577c78134ea3ac1fae'
     )) {
         if (-not $buildScript.Contains($commit)) { $failures.Add("Core dependency is not pinned: $commit") }
     }

@@ -2,7 +2,6 @@
 #include "settings.h"
 renderer_raii::CriticalSection CCriticalSectionLock::m_cs[20];
 OwnedCriticalSectionResource COwnedCriticalSectionLock::m_cs[2];
-LONG CThreadCounter::interlock;	//snowie!! C++还需要额外申明，汗
 TCHAR CGdippSettings::m_szexeName[MAX_PATH+1] = {0};
 
 #ifdef _UNICODE
@@ -156,7 +155,7 @@ LPTSTR WINAPI PathCombine(LPTSTR pszDest, LPCTSTR pszDir, LPCTSTR pszFile)
 	return pszDest;
 }
 
-LPWSTR _StrDupExAtoW(LPCSTR pszMB, int cchMB /*= -1*/, LPWSTR pszStack /*= nullptr*/, int cchStack /*= 0*/, int* pcchWC /*= nullptr*/, int nACP)
+LPWSTR _StrDupExAtoW(LPCSTR pszMB, int cchMB, LPWSTR pszStack, int cchStack, int* pcchWC, int nACP)
 {
 	int _cchWC;
 	if (!pcchWC) {

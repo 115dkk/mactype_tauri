@@ -106,6 +106,8 @@ constexpr USHORT kExpectedMachine = IMAGE_FILE_MACHINE_I386;
         error = GetLastError();
     }
 
+    // Raw flags match the relay's masked flags: the shared classifier checks
+    // each query's success before using its bits (audit #173 TD-41).
     return classify_hook_compatibility(HookCompatibilityEvidence{
         dynamic_code_query_succeeded,
         dynamic_code.ProhibitDynamicCode != 0U,

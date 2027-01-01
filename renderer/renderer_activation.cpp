@@ -1,6 +1,7 @@
 #include "renderer_activation.h"
 
 #include "hook_lifecycle.h"
+#include "hookCounter.h"
 #include "profile_runtime.h"
 #include "unload_lifecycle.h"
 
@@ -242,6 +243,7 @@ DWORD BuildRendererActivationEvidence(
 extern "C" DWORD WINAPI MacTypeQueryActivationEvidenceV1(
 	MacTypeRendererActivationEvidenceV1* evidence) noexcept
 {
+	HCounter exportLease;
 	if (evidence == nullptr)
 		return ERROR_INVALID_PARAMETER;
 	MacTypeRendererActivationEvidenceV1 request{};

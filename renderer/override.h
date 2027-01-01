@@ -4,7 +4,6 @@
 #include "common.h"
 #include "tlsdata.h"
 #include "undocAPI.h"
-#include "gdiPlusFlat2.h"
 
 #include "cache.h"
 #include "settings.h"
@@ -12,21 +11,6 @@
 #include <dwrite_1.h>
 #include <dwrite_2.h>
 #include <dwrite_3.h>
-
-/*
-typedef struct _STRING {
-	USHORT  Length;
-	USHORT  MaximumLength;
-	PCHAR  Buffer;
-} ANSI_STRING, *PANSI_STRING;
-
-typedef int 
-(WINAPI *PFNLdrGetProcedureAddress)(
-									IN HMODULE              ModuleHandle,
-									IN PANSI_STRING         FunctionName OPTIONAL,
-									IN WORD                 Oridinal OPTIONAL,
-									OUT PVOID               *FunctionAddress );
-*/
 
 struct CFontSubResult
 {
@@ -136,10 +120,4 @@ void AddFontToFT(HFONT hf, LPCTSTR lpszFace, int weight, bool italic);
 void AddFontToFT(LPCTSTR lpszFace, int weight, bool italic);
 int MyGetProcAddress(HMODULE dll, LPSTR funcname);
 
-#define HOOK_MANUALLY(rettype, name, argtype, arglist) \
-	LONG hook_demand_##name(bool bForce);
-#define HOOK_DEFINE(rettype, name, argtype, arglist) ;
-#include "hooklist.h"
-#undef HOOK_DEFINE
-#undef HOOK_MANUALLY
 //EOF

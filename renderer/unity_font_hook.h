@@ -12,8 +12,9 @@ enum class UnityFontHookStopPreparation : unsigned char
 	unsafeToUnload,
 };
 
-void StartUnityFontHookLifecycle();
+void StartUnityFontHookLifecycle(bool resumeInterrupted = false);
 UnityFontHookStopPreparation PrepareUnityFontHookLifecycleStop(
 	DWORD timeoutMilliseconds = 3000);
 void AbortUnityFontHookLifecycleStop();
-bool CommitUnityFontHookLifecycleStop();
+bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds);
+void FinishUnityFontHookLifecycleStop();

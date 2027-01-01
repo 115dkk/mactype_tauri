@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdlib>
+#include "test_support.h"
 #include <iostream>
 #include <span>
 #include <string>
@@ -10,15 +10,6 @@
 #include <vector>
 
 namespace {
-
-void Require(bool condition, char const* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 void TestReplaceFileName()
 {

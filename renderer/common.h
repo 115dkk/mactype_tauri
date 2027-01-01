@@ -280,31 +280,6 @@ public:
 	}
 };
 
-class CThreadCounter
-{
-private:
-	static LONG interlock;
-public:
-	CThreadCounter() noexcept
-	{
-		InterlockedIncrement(&interlock);
-	}
-	~CThreadCounter() noexcept
-	{
-		InterlockedDecrement(&interlock);
-	}
-	CThreadCounter(const CThreadCounter&) = delete;
-	CThreadCounter& operator=(const CThreadCounter&) = delete;
-	static void Init()
-	{
-		InterlockedExchange(&interlock, 0);
-	}
-	static LONG Count() noexcept
-	{
-		return InterlockedCompareExchange(&interlock, 0, 0);
-	}
-};
-
 // 使用後はfreeで開放する事
 LPWSTR _StrDupExAtoW(LPCSTR pszMB, int cchMB, LPWSTR pszStack, int cchStack, int* pcchWC, int nACP = CP_ACP);
 static inline LPWSTR _StrDupAtoW(LPCSTR pszMB, int cchMB = -1, int* pcchWC = nullptr)
@@ -452,8 +427,4 @@ public:
 #endif
 
 
-void StartDirectWriteLifecycle();
-bool HookD2D1();
-void HookGdiplus();
 std::wstring MakeUniqueFontName(const std::wstring& strFullName, const std::wstring& strFamilyName, const std::wstring& strStyleName);
-std::string WstringToString(const std::wstring& str);

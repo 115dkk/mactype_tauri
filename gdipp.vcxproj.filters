@@ -51,9 +51,6 @@
     <ClCompile Include="renderer\ftref.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="renderer\gdiPlusFlat2.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="renderer\hash_list.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -184,6 +181,9 @@
     <ClInclude Include="renderer\dll.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="renderer\memory_checks.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="renderer\ft.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -229,9 +229,6 @@
     <ClInclude Include="renderer\unity_font_selection_context.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="renderer\gdiPlusFlat2.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="renderer\hash_list.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -268,16 +265,10 @@
     <ClInclude Include="renderer\runtime_pointer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="renderer\resource.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="renderer\settings.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="shared\hook_compatibility.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="renderer\stdint.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer\strtoken.h">
@@ -326,9 +317,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer\EventLogging.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="renderer\wow64ext.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer\crc32.h">

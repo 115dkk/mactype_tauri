@@ -12,7 +12,6 @@
 #include <thread>
 
 namespace mactype::service_probe {
-namespace {
 
 bool ParseUnsigned(const wchar_t* text, DWORD& value) {
   if (text == nullptr || *text == L'\0') {
@@ -26,6 +25,8 @@ bool ParseUnsigned(const wchar_t* text, DWORD& value) {
   value = static_cast<DWORD>(parsed);
   return true;
 }
+
+namespace {
 
 void PumpPendingWindowMessages() {
   MSG message{};

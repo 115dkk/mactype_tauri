@@ -9,9 +9,8 @@
     Mactype depends on
      - [Freetype](https://www.freetype.org/download.html)
        - For the lastest version of Mactype, a customized version of FreeType is required, which can be obtained from https://github.com/snowie2000/freetype    
-     - [EasyHook](http://easyhook.github.io/) / [Detours](https://github.com/microsoft/Detours)
+     - [Detours](https://github.com/microsoft/Detours)
      - [IniParser (fork)](https://github.com/snowie2000/IniParser)
-     - [wow64ext (fork)](https://github.com/snowie2000/rewolf-wow64ext)
      - Windows SDK (10.0.14393.0 or later)
 
  3. **Building dependencies**
@@ -33,18 +32,6 @@
     - iniParser
 
         Build as iniparser.lib and iniparser64.lib. Set `INI_PARSER_PATH` environment variable to root of IniParser project.
-
-    - wow64ext
-
-        Build as wow64ext.lib. x64 library is not required. Shared library also works if you prefer that.
-
-    - EasyHook
-
-        Only EasyHookDll project is required.
-
-        Build it as easyhook32.lib and easyhook64.lib, or get the binary distributions.
-
-        Dll filename is not important but you'd better give it a special name to avoid dll confliction as stated above. Do not forget to modify filename in `renderer/hook.cpp` of MacType.
 
     - Detours
 

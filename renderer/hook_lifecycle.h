@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <vector>
@@ -92,6 +93,8 @@ public:
     bool BeginStart() noexcept;
     bool CompleteStart() noexcept;
     bool FailStart(long status) noexcept;
+    [[nodiscard]] std::unique_lock<std::mutex> TryAdmitInstallation() noexcept;
+    static std::uint64_t ThreadStopRefusals() noexcept;
     bool BeginStop() noexcept;
     bool AbortStop() noexcept;
     bool CompleteStop() noexcept;
@@ -118,6 +121,7 @@ private:
     };
 
     mutable std::mutex mutex_;
+    std::mutex installationMutex_;
     RuntimePhase phase_ = RuntimePhase::uninitialized;
     RuntimePhase phaseBeforeStop_ = RuntimePhase::uninitialized;
     long failureStatus_ = 0;
@@ -130,5 +134,22 @@ private:
 // Process-owned hook state intentionally outlives DLL static destruction. The
 // explicit unload path drains it before releasing the renderer image.
 HookCoordinator& ProcessHookCoordinator();
+
+template<typename Discover>
+void DiscoverHooksOnce(Discover discover)
+{
+    static std::atomic<bool> loaded{false};
+    static std::mutex mutex;
+    if (loaded.load(std::memory_order_acquire))
+        return;
+    std::lock_guard lock(mutex);
+    if (loaded.load(std::memory_order_relaxed))
+        return;
+    // A nested discovery can be refused and the stop rolled back before we return.
+    const auto before = HookCoordinator::ThreadStopRefusals();
+    discover();
+    if (before == HookCoordinator::ThreadStopRefusals())
+        loaded.store(true, std::memory_order_release);
+}
 
 } // namespace renderer

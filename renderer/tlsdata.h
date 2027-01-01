@@ -63,9 +63,6 @@ public:
 			pArray = nullptr;
 		}
 	}
-//	bool ThreadInit()
-//	{
-//	}
 	void ThreadTerm()
 	{
 		T* pT = reinterpret_cast<T*>(::TlsGetValue(tlsindex));

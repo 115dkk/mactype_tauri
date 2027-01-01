@@ -8,6 +8,27 @@ async function source(path) {
   return readFile(new URL(path, root), 'utf8');
 }
 
+test('Unity callback leases cover trampoline reads until return', async () => {
+  const unity = await source('renderer/unity_font_hook.cpp');
+  const callbacks = [...unity.matchAll(/\b(Hook\w+)\([^)]*\) noexcept\s*\{\s*([^;]+);/g)];
+  assert.equal(callbacks.length, 9);
+  for (const [, name, firstStatement] of callbacks) {
+    assert.match(firstStatement, /UnityTrampolineLease\b/, name);
+  }
+  assert.ok(unity.includes('DetachAfterUnityCalls('));
+});
+
+test('provider detachment never waits on another attached provider', async () => {
+  const [directWrite, unity] = await Promise.all([
+    source('renderer/directwrite.cpp'),
+    source('renderer/unity_font_hook.cpp'),
+  ]);
+  const commits = [directWrite, unity].map(text =>
+    text.match(/bool Commit\w+LifecycleStop\([^)]*\)\s*\{[\s\S]*?\n\}/)[0]);
+  assert.deepEqual(commits.map(body =>
+    /HCounter::wait|RestoreDirectWriteVtableHooks\(/.test(body)), [false, false]);
+});
+
 test('the DirectWrite lifecycle owns existing, future, and teardown paths', async () => {
   const [
     hookList,
@@ -63,9 +84,9 @@ test('the DirectWrite lifecycle owns existing, future, and teardown paths', asyn
     /#define HOOK_MANUALLY HOOK_DEFINE[\s\S]+transaction\.Commit\(\)[\s\S]+providerDrain\.Commit\(\)/,
   );
   assert.match(unloadProviders, /PrepareDirectWriteLifecycleStop\(timeout\)/);
-  assert.match(unloadProviders, /CommitDirectWriteLifecycleStop\(timeout\)/);
+  assert.match(unloadProviders, /CommitDirectWriteLifecycleStop\(\)/);
   assert.match(unloadProviders, /PrepareUnityFontHookLifecycleStop\(timeout\)/);
-  assert.match(unloadProviders, /CommitUnityFontHookLifecycleStop\(\)/);
+  assert.match(unloadProviders, /CommitUnityFontHookLifecycleStop\(timeout\)/);
   assert.match(
     unloadProviders,
     /PrepareDirectWrite[\s\S]+PrepareUnity[\s\S]+RendererProviderDrainTransaction/,

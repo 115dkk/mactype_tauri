@@ -180,4 +180,19 @@ void DiscoverHooksOnce(Discover discover)
         loaded.store(true, std::memory_order_release);
 }
 
+// Only the worker that was refused knows what a rolled-back stop left undone,
+// so it asks again until the hooks are admitted or its own provider stops.
+template<typename Install, typename Wait>
+bool InstallUnlessStopped(Install install, Wait wait)
+{
+    for (;;) {
+        const auto before = HookCoordinator::ThreadStopRefusals();
+        install();
+        if (before == HookCoordinator::ThreadStopRefusals())
+            return true;
+        if (!wait())
+            return false;
+    }
+}
+
 } // namespace renderer

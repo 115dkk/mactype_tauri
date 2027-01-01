@@ -468,7 +468,23 @@ bool TestDemandOriginalAndStopRollback()
         return false;
     renderer::DiscoverHooksOnce(discover);
     renderer::DiscoverHooksOnce(discover);
-    return Expect(detour_attach_calls == 1, "the next discovery must install after rollback");
+    if (!Expect(detour_attach_calls == 1, "the next discovery must install after rollback"))
+        return false;
+
+    ResetDetours();
+    target = nullptr;
+    int waits = 0;
+    if (!Expect(coordinator.BeginStop(), "cannot prepare the refused worker") ||
+        !Expect(renderer::InstallUnlessStopped(discover, [&] { return ++waits == 1 && coordinator.AbortStop(); }) &&
+                    waits == 1 && detour_attach_calls == 1,
+                "a worker refused by a stop must install once that stop is rolled back"))
+        return false;
+    ResetDetours();
+    target = nullptr;
+    return Expect(coordinator.BeginStop(), "cannot prepare the stopping provider") &&
+        Expect(!renderer::InstallUnlessStopped(discover, [] { return false; }) && detour_attach_calls == 0,
+               "a worker whose provider stops must leave without its hooks") &&
+        Expect(coordinator.AbortStop(), "the last stop did not roll back");
 }
 
 bool TestLateInstallationAfterDetach()

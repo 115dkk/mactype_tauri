@@ -258,7 +258,8 @@ AlphaBlendTable::AlphaBlendTable(const RasterPolicy& policy) noexcept
 		float const adjusted = weighted < 0.5f
 			? std::pow(weighted * 2, policy.contrast) / 2.0f
 			: 1.0f - std::pow((1.0f - weighted) * 2, policy.contrast) / 2.0f;
-		alpha[i] = static_cast<int>(adjusted * BASE);
+		// Runtime settings may set a negative contrast, which the INI parser refuses.
+		alpha[i] = (std::max)(0, static_cast<int>(adjusted * BASE));
 
 		float linear = input;
 		if (policy.gammaMode == 1 || policy.gammaMode == 2)

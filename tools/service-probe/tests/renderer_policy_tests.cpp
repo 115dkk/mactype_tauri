@@ -421,6 +421,10 @@ int main()
 
     renderer::ProfilePublication second = runtime.Publish(
         Candidate(1.5f, L"Segoe UI"));
+    renderer::RasterPolicy inverted = retained->raster();
+    inverted.contrast = -1.0f;
+    for (int const coverage : renderer::AlphaBlendTable(inverted).solid.gray)
+        Require(coverage >= 0, "a negative contrast reached the blender as negative coverage");
     Require(retained->alpha_blend().conv1(128) > second.snapshot->alpha_blend().conv1(128),
         "reload changed the alpha table of a retained draw");
     Require(second.published() && second.generation == 2 && second.revision == 2,

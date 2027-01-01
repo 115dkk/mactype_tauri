@@ -1,28 +1,8 @@
 name: Open service disposable VM verification
 
 on:
-  workflow_dispatch:
-    inputs:
-      scenario:
-        description: Select one documented disposable-VM phase
-        required: true
-        type: choice
-        options:
-          - lifecycle
-          - prepare-reboot
-          - verify-after-reboot
-          - verify-appinit-conflict
-          - verify-migration
-          - verify-multi-session
-          - cleanup
-      confirmation:
-        description: Type I_UNDERSTAND_DISPOSABLE_VM
-        required: true
-        type: string
-      session_evidence_path:
-        description: Optional absolute path to the two-session marker JSON on the runner
-        required: false
-        type: string
+  repository_dispatch:
+    types: [open-service-disposable-vm]
 
 permissions:
   contents: read
@@ -33,20 +13,36 @@ concurrency:
 
 jobs:
   verify:
+    if: github.event_name == 'repository_dispatch' && github.event.action == 'open-service-disposable-vm' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: [self-hosted, Windows, X64, mactype-disposable-vm]
+    environment: open-service-disposable-vm
     timeout-minutes: 120
     env:
-      MACTYPE_DISPOSABLE_VM_CONFIRM: ${{ inputs.confirmation }}
-      MACTYPE_DISPOSABLE_VM_SCENARIO: ${{ inputs.scenario }}
-      MACTYPE_DISPOSABLE_VM_SESSION_EVIDENCE: ${{ inputs.session_evidence_path }}
+      MACTYPE_DISPOSABLE_VM_CONFIRM: ${{ github.event.client_payload.confirmation }}
+      MACTYPE_DISPOSABLE_VM_SCENARIO: ${{ github.event.client_payload.scenario }}
+      MACTYPE_DISPOSABLE_VM_SESSION_EVIDENCE: ${{ github.event.client_payload.session_evidence_path }}
     steps:
-      - name: Reject invalid confirmation
+      - name: Reject invalid dispatch request
         shell: pwsh
         run: |
           if ($env:MACTYPE_DISPOSABLE_VM_CONFIRM -cne 'I_UNDERSTAND_DISPOSABLE_VM') {
             throw 'Disposable VM confirmation must exactly match I_UNDERSTAND_DISPOSABLE_VM.'
           }
+          $allowedScenarios = @(
+            'lifecycle',
+            'prepare-reboot',
+            'verify-after-reboot',
+            'verify-appinit-conflict',
+            'verify-migration',
+            'verify-multi-session',
+            'cleanup'
+          )
+          if ($env:MACTYPE_DISPOSABLE_VM_SCENARIO -cnotin $allowedScenarios) {
+            throw 'Disposable VM scenario is not in the documented allowlist.'
+          }
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.99.0'
@@ -77,6 +73,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: open-service-disposable-vm-${{ inputs.scenario }}-${{ github.run_id }}
+          name: open-service-disposable-vm-${{ github.run_id }}
           path: ${{ runner.temp }}/open-service-disposable-evidence
           if-no-files-found: warn

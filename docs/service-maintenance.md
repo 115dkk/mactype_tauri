@@ -36,7 +36,23 @@ The service-injector must also pass x86 and x64 Release build, CTest, and MSVC `
 
 ## Disposable VM workflow
 
-`.github/workflows/open-service-disposable-vm.yml` is `workflow_dispatch`-only and requires a self-hosted Windows x64 runner labeled `mactype-disposable-vm`. Type `I_UNDERSTAND_DISPOSABLE_VM`; never add `push`, `pull_request`, `schedule`, or `workflow_call` triggers.
+`.github/workflows/open-service-disposable-vm.yml` is `repository_dispatch`-only and requires a self-hosted Windows x64 runner labeled `mactype-disposable-vm`. Repository dispatch always loads the workflow and source SHA from the default branch, so the administrator runner never checks out a caller-selected ref. Never add `workflow_dispatch`, `push`, `pull_request`, `schedule`, or `workflow_call` triggers.
+
+Before enabling the runner, repository administrators must configure the `open-service-disposable-vm` environment with required reviewers and restrict its deployment branches to the protected default branch. An authorized maintainer can request a phase with the repository dispatch API; change only `scenario` and the optional absolute `session_evidence_path`:
+
+```powershell
+$payload = @{
+    event_type = 'open-service-disposable-vm'
+    client_payload = @{
+        scenario = 'lifecycle'
+        confirmation = 'I_UNDERSTAND_DISPOSABLE_VM'
+        session_evidence_path = ''
+    }
+} | ConvertTo-Json -Depth 3
+$payload | gh api --method POST repos/115dkk/mactype_tauri/dispatches --input -
+```
+
+The workflow rejects unknown scenarios before checkout. The accepted values are `lifecycle`, `prepare-reboot`, `verify-after-reboot`, `verify-appinit-conflict`, `verify-migration`, `verify-multi-session`, and `cleanup`.
 
 Recommended order:
 

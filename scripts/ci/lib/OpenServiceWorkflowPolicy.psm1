@@ -177,11 +177,12 @@ function Test-OpenServiceWorkflowPolicy {
         $failures.Add('.github/workflows/open-service-disposable-vm.yml is missing.')
     } else {
         $disposableWorkflow = Read-GitHubWorkflow -Path $disposableWorkflowPath
-        if ($disposableWorkflow.On -match '(?m)^  (?:push|pull_request|schedule|workflow_call):') {
-            $failures.Add('open-service-disposable-vm.yml must be workflow_dispatch-only.')
+        if ($disposableWorkflow.On -match '(?m)^  (?:push|pull_request|schedule|workflow_call|workflow_dispatch):') {
+            $failures.Add('open-service-disposable-vm.yml must be repository_dispatch-only so a selected ref cannot replace the privileged workflow.')
         }
-        if ($disposableWorkflow.On -notmatch '(?m)^  workflow_dispatch:') {
-            $failures.Add("open-service-disposable-vm.yml is missing 'workflow_dispatch:'.")
+        if ($disposableWorkflow.On -notmatch '(?m)^  repository_dispatch:' -or
+            $disposableWorkflow.On -notmatch '(?m)^    types: \[open-service-disposable-vm\]$') {
+            $failures.Add("open-service-disposable-vm.yml must accept only the 'open-service-disposable-vm' repository dispatch type.")
         }
         $verifyJob = Get-WorkflowJob -Workflow $disposableWorkflow -Id 'verify'
         if (-not $verifyJob) {
@@ -190,11 +191,20 @@ function Test-OpenServiceWorkflowPolicy {
             if ('mactype-disposable-vm' -notin @($verifyJob.RunsOn)) {
                 $failures.Add("open-service-disposable-vm.yml is missing runner label 'mactype-disposable-vm'.")
             }
-            if ($verifyJob.If -match 'inputs\.confirmation\s*==') {
-                $failures.Add('open-service-disposable-vm.yml must not skip the verification job on an invalid confirmation.')
+            foreach ($token in @(
+                "github.event_name == 'repository_dispatch'",
+                "github.event.action == 'open-service-disposable-vm'",
+                "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+            )) {
+                if (-not $verifyJob.If.Contains($token)) {
+                    $failures.Add("open-service-disposable-vm.yml must gate the self-hosted job with '$token'.")
+                }
+            }
+            if ($verifyJob.Environment -ne 'open-service-disposable-vm') {
+                $failures.Add("open-service-disposable-vm.yml must use the protected 'open-service-disposable-vm' environment.")
             }
             $guardStep = @(Get-WorkflowStep -Job $verifyJob `
-                -NameLike 'Reject invalid confirmation') | Select-Object -First 1
+                -NameLike 'Reject invalid dispatch request') | Select-Object -First 1
             $checkoutStep = @(Get-WorkflowStep -Job $verifyJob `
                 -Uses 'actions/checkout@v7') | Select-Object -First 1
             $guardIndex = if ($guardStep) {
@@ -205,15 +215,20 @@ function Test-OpenServiceWorkflowPolicy {
             } else { -1 }
             if ($guardIndex -lt 0 -or $checkoutIndex -lt 0 -or
                 $guardIndex -gt $checkoutIndex) {
-                $failures.Add('open-service-disposable-vm.yml must reject an invalid confirmation in the first step before checkout or build work.')
+                $failures.Add('open-service-disposable-vm.yml must reject an invalid dispatch request in the first step before checkout or build work.')
             }
             foreach ($token in @(
                 "-cne 'I_UNDERSTAND_DISPOSABLE_VM'",
-                "throw 'Disposable VM confirmation must exactly match I_UNDERSTAND_DISPOSABLE_VM.'"
+                "throw 'Disposable VM confirmation must exactly match I_UNDERSTAND_DISPOSABLE_VM.'",
+                '$allowedScenarios',
+                '-cnotin $allowedScenarios'
             )) {
                 if (-not $guardStep -or -not $guardStep.Run.Contains($token)) {
-                    $failures.Add("open-service-disposable-vm.yml is missing strict confirmation guard '$token'.")
+                    $failures.Add("open-service-disposable-vm.yml is missing strict dispatch guard '$token'.")
                 }
+            }
+            if (-not $checkoutStep -or $checkoutStep.With.ref -ne '${{ github.sha }}') {
+                $failures.Add("open-service-disposable-vm.yml must check out the immutable repository_dispatch SHA.")
             }
             if (-not @(Get-WorkflowStep -Job $verifyJob `
                 -RunLike '*Test-OpenServiceDisposableVm.ps1*').Count) {

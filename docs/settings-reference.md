@@ -12,3 +12,21 @@ exact executable with a bounded streaming reader. An explicit Qt
 `windows:fontengine=freetype` selection becomes a quiet process-local skip.
 Ambiguous evidence remains eligible, and an enabled Unity font-hook target is
 not skipped.
+
+## Environment variables
+
+These variables change the behaviour of a shipped build without a profile. A
+present but empty variable counts as set for the first three.
+
+| Variable | Read by | Effect | Meant for |
+| --- | --- | --- | --- |
+| `MACTYPE_FORCE_LOAD` | renderer | Ignores the profile's `UnloadDll`, `ExcludeModule` and `IncludeModule` lists, so the process renders. | The preview host |
+| `MACTYPE_FORCE_EXCLUDE` | renderer | The process is a quiet skip, and it wins over `MACTYPE_FORCE_LOAD`. A profile in include mode (`General/UseInclude`) does not consult it. | The stock side of a preview |
+| `MACTYPE_FONTSUBSTITUTES_ENV` | renderer | Turns font substitution off for GDI and DirectWrite. | Probes that compare with and without substitution |
+| `MACTYPE_RENDERER_OWNER` | renderer | Full path of the one core that renders here. Any other core skips, and the two `FORCE` variables are not consulted. | The preview host |
+| `MACTYPE_DIRECTWRITE_DIAGNOSTICS` | renderer | Names the `Local\MacType.<name>.*` events that mark each DirectWrite stage, up to 79 characters. | Probes and field diagnosis |
+| `MACTYPE_HOME` | Control Center | Replaces the folder that holds the core, the loaders and the profiles. It does not select the service package, which has its own validation. | Window tests and a Control Center kept apart from its core |
+
+The renderer reads them from its own process, so a parent passes them to its
+children. None of them is a security boundary: a program that can set them
+already controls the process they affect.

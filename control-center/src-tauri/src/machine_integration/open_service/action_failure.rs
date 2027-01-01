@@ -236,9 +236,9 @@ pub(in crate::machine_integration) enum ActionFailureKind {
     Reported,
 }
 
-impl From<ActionFailure> for CommandError {
-    fn from(failure: ActionFailure) -> Self {
-        let code = match failure.kind {
+impl ActionFailureKind {
+    fn code(&self) -> Code {
+        match self {
             ActionFailureKind::Blocked(ActionBlocker::InstallationPreflight { kind, .. }) => {
                 match kind {
                     InstallationPreflightKind::Required => Code::InstallationRequired,
@@ -248,8 +248,13 @@ impl From<ActionFailure> for CommandError {
             }
             ActionFailureKind::Reported => Code::InternalOperationFailed,
             _ => Code::Other,
-        };
-        Self::new(code, failure.detail)
+        }
+    }
+}
+
+impl From<ActionFailure> for CommandError {
+    fn from(failure: ActionFailure) -> Self {
+        Self::new(failure.kind.code(), failure.detail)
     }
 }
 
@@ -365,7 +370,7 @@ impl ActionFailure {
 
 impl std::fmt::Display for ActionFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.detail)
+        self.kind.code().fmt_detail(&self.detail, formatter)
     }
 }
 

@@ -161,7 +161,7 @@ fn record_action_failure(
     failure: &ActionFailure,
 ) {
     let profile_text = profile.map(|bytes| String::from_utf8_lossy(bytes).into_owned());
-    let failure = operation_failure(action, failure);
+    let failure = operation_failure(action, failure, final_state());
     let redactions = profile_text.as_deref().into_iter().collect::<Vec<_>>();
     let _ = crate::diagnostics::record_operation_failure(&failure, &redactions);
 }
@@ -178,31 +178,36 @@ fn operation_failure_metadata(
     (stage, failure.rollback)
 }
 
-fn operation_failure(
-    action: SystemServiceAction,
-    failure: &ActionFailure,
-) -> crate::diagnostics::OperationFailure {
-    let (stage, rollback) = operation_failure_metadata(action, failure);
+fn final_state() -> String {
     let modern = status();
     let legacy = super::legacy_mactray::status(super::registry_conflict_detected());
     let receipt = super::legacy_migration::current_stage_name().unwrap_or("unavailable");
+    format!(
+        "legacy={:?}/{:?}/win32={:?}; modern={:?}/{:?}/{:?}/win32={:?}; receipt={receipt}",
+        legacy.presence,
+        legacy.state,
+        legacy.win32_error,
+        modern.installation,
+        modern.runtime,
+        modern.health,
+        modern.win32_error,
+    )
+}
+
+fn operation_failure(
+    action: SystemServiceAction,
+    failure: &ActionFailure,
+    final_state: String,
+) -> crate::diagnostics::OperationFailure {
+    let (stage, rollback) = operation_failure_metadata(action, failure);
     crate::diagnostics::OperationFailure {
         operation: action.broker_verb().to_owned(),
         stage: stage.to_owned(),
-        error_chain: failure.detail.clone(),
+        error_chain: failure.to_string(),
         broker_exit_code: None,
         channel_failure: failure.channel_failure.clone(),
         rollback: rollback.as_str().to_owned(),
-        final_state: format!(
-            "legacy={:?}/{:?}/win32={:?}; modern={:?}/{:?}/{:?}/win32={:?}; receipt={receipt}",
-            legacy.presence,
-            legacy.state,
-            legacy.win32_error,
-            modern.installation,
-            modern.runtime,
-            modern.health,
-            modern.win32_error,
-        ),
+        final_state,
         installation_preflight: failure.diagnostics().cloned(),
     }
 }

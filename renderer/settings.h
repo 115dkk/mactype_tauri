@@ -4,7 +4,6 @@
 #include "renderer_policy.h"
 #include "profile_runtime.h"
 #include "control_message.h"
-#include "gdiPlusFlat2.h"
 #include "cache.h"
 #include "hash_list.h"
 #include <VersionHelpers.h>
@@ -117,7 +116,6 @@ using CFontSubstitutesIniArray = std::set<std::wstring>;
 class CFontSubstitutesInfo : public CSimpleMap<CFontSubstituteData, CFontSubstituteData>
 {
 private:
-	//FontSubMap m_mfontsub;
 	void initini(const CFontSubstitutesIniArray& iniarray);
 	void initreg();
 public:
@@ -129,8 +127,6 @@ public:
 		LOGFONT& source,
 		LOGFONT& replacement,
 		bool& charsetSpecific) const;
-	//void RemoveAll() {m_mfontsub.clear();};
-	//bool TrySub(LPCTSTR lpFacename) {return m_mfontsub.find(lpFacename)!=m_mfontsub.end(); };
 };
 
 inline constexpr int SETTING_FONTSUBSTITUTE_DISABLE = 0;
@@ -196,8 +192,6 @@ private:
 	bool m_bRunFromGdiExe			: 1;
 	bool m_bIsInclude				: 1;
 	bool m_bDelayedInit				: 1;
-//	bool m_bIsHDBench				: 1;
-//	bool m_bHaveNewerFreeType		: 1;
 	bool							: 0;
 	bool m_bUseCustomLcdFilter;	// use custom lcdfilter
 	bool m_bUseCustomPixelLayout;
@@ -319,12 +313,9 @@ private:
 		, m_bEnableShadow(false)
 		, m_nUnityFontHook(SETTING_UNITY_FONT_HOOK_OFF)
 		, m_bFontLink(0)
-//		, m_bEnableKerning(false)
 		, m_bRunFromGdiExe(false)
 		, m_bIsInclude(false)
 		, m_bDelayedInit(false)
-//		, m_bIsHDBench(false)
-//		, m_bHaveNewerFreeType(false)
 		, m_nBolderMode(0)
 		, m_nGammaMode(0)
 		, m_fGammaValue(1.0f)
@@ -420,9 +411,7 @@ public:
 
 	//それ以外
 	bool IsInclude() const { return m_bIsInclude; }
-//	bool IsHDBench() const { return m_bIsHDBench; }
 	bool RunFromGdiExe() const { return m_bRunFromGdiExe; }
-//	bool HaveNewerFreeType() const { return m_bHaveNewerFreeType; }
 	const int* GetTuneTable() const { return m_nTuneTable; }
 	const int* GetTuneTableR() const { return m_nTuneTableR; }
 	const int* GetTuneTableG() const { return m_nTuneTableG; }
@@ -957,12 +946,11 @@ public:
 	{
 		CCriticalSectionLock writerLock(CCriticalSectionLock::CS_SETTING);
 		CGdippSettings* pSettings = CGdippSettings::GetInstance();
-		extern HINSTANCE g_dllInstance;
 		pSettings->m_arrIndividual.RemoveAll();
 		pSettings->m_FontSubstitutesInfoForDW.RemoveAll();
 		pSettings->m_FontSubstitutesInfo.RemoveAll();
 		pSettings->m_fontlinkinfo.clear();
-		if (!pSettings->LoadSettings(g_dllInstance))
+		if (!pSettings->LoadSettings(GetDLLInstance()))
 			return;
 		pSettings->m_bDelayedInit = false;
 		pSettings = CGdippSettings::GetInstance();

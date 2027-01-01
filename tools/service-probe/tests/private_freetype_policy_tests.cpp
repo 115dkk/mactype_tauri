@@ -1,6 +1,6 @@
 #include "../../../renderer/private_freetype_policy.h"
 
-#include <cstdlib>
+#include "test_support.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -10,15 +10,6 @@
 #include <windows.h>
 
 namespace {
-
-void Require(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 } // namespace
 

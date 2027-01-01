@@ -10,15 +10,8 @@
 #pragma comment(linker, "/nod:msvcprt.lib /nod:msvcprtd.lib")
 #endif
 
-#if 0
-constexpr int FREETYPE_REQCOUNTMAX = 10;
-#define GC_TRACE				TRACE
-constexpr int FREETYPE_GC_COUNTER = 128;
-#else
 constexpr int FREETYPE_REQCOUNTMAX = 2048;//默认4096,每缓存该数量的文字将刷新缓存降低内存占用
-#define GC_TRACE				NOP_FUNCTION
 constexpr int FREETYPE_GC_COUNTER = 1024;//刷新缓存后保留文字数量
-#endif
 
 FreeTypeFontEngine* g_pFTEngine;
 FT_Library     freetype_library;
@@ -175,7 +168,6 @@ void CompactMap(T& pp, int count, int reduce)
 	typename T::iterator it= pp.begin();
 	for (int i=0;i<reducecount;i++) //删除超过FREETYPE_GC_COUNTER之后的缓存
 	{
-		//it->second->Erase();
 		pp.erase(it++);
 	}
 	return;
@@ -205,14 +197,11 @@ void Compact(T** pp, int count, int reduce)
 		ppTemp[i]->ResetMruCounter();
 	}
 
-	//GC_TRACE(_T("GC:"));
 	for (i=reduce; i<count; i++) {
 		if (!ppTemp[i])
 			break;
-		//GC_TRACE(_T(" %wc"), ppTemp[i]->GetChar());
 		ppTemp[i]->Erase();
 	}
-	//GC_TRACE(_T("\n"));
 }
 
 //FreeTypeCharData
@@ -275,8 +264,8 @@ void FreeTypeCharData::SetGlyph(FT_Render_Mode render_mode, FT_Referenced_Bitmap
 
 
 //FreeTypeFontCache
-FreeTypeFontCache::FreeTypeFontCache(/*int px, int weight, bool italic, */int mru)
-	: /*m_px(px), m_weight(weight), m_italic(italic), */m_active(false)
+FreeTypeFontCache::FreeTypeFontCache(int mru)
+	: m_active(false)
 	, FreeTypeMruCounter(mru)
 {
 #ifdef _USE_ARRAY
@@ -297,14 +286,12 @@ FreeTypeFontCache::~FreeTypeFontCache()
 
 void FreeTypeFontCache::Compact()
 {
-	//TRACE(_T("FreeTypeFontCache::Compact: %d > %d\n"), std::size(m_chars), FREETYPE_GC_COUNTER);
 	ResetGCCounter();
 #ifdef _USE_ARRAY
 	::Compact(m_glyphs, std::size(m_glyphs), FREETYPE_GC_COUNTER);
 #else
 	::CompactMap(m_GlyphCache, m_GlyphCache.size(), FREETYPE_GC_COUNTER);
 #endif
-	//GlyphCache::const_iterator it=m_GlyphCache.begin();
 }
 
 void FreeTypeFontCache::Erase()
@@ -320,7 +307,7 @@ void FreeTypeFontCache::Erase()
 
 void FreeTypeFontCache::AddCharData(WCHAR wch, UINT glyphindex, int width, int gdiWidth, FT_Referenced_BitmapGlyph glyph, FT_Render_Mode render_mode, int AAMode)
 {
-	if (glyphindex & 0xffff0000 /*|| !g_ccbCache*/) {
+	if (glyphindex & 0xffff0000) {
 		return;
 	}
 	if (AddIncrement() >= FREETYPE_REQCOUNTMAX) {	//先压缩，避免压缩后丢失的问题
@@ -367,12 +354,11 @@ void FreeTypeFontCache::AddCharData(WCHAR wch, UINT glyphindex, int width, int g
 
 void FreeTypeFontCache::AddGlyphData(UINT glyphindex, int width, int gdiWidth, FT_Referenced_BitmapGlyph glyph, FT_Render_Mode render_mode, int AAMode)
 {
-	if (glyphindex & 0xffff0000 /*|| !g_ccbCache*/) {
+	if (glyphindex & 0xffff0000) {
 		return;
 	}
 	//GC
 	if (AddIncrement() >= FREETYPE_REQCOUNTMAX) {
-		//TRACE(_T("Compact(0x%p)\n"), this);
 		Compact();
 	}
 
@@ -495,7 +481,6 @@ FreeTypeFontInfo::FreeTypeFontInfo(
 
 void FreeTypeFontInfo::Compact()
 {
-	//TRACE(_T("FreeTypeFontInfo::Compact: %d > %d\n"), m_cache.GetSize(), m_nMaxSizes);
 	ResetGCCounter();
 	while (m_cache.size() > static_cast<size_t>(m_nMaxSizes))
 	{
@@ -533,8 +518,6 @@ void FreeTypeFontInfo::Createlink(
 	memset(&lf, 0, sizeof(LOGFONT));
 	lf.lfCharSet=DEFAULT_CHARSET;
 	for (fn.next() ; !fn.atend(); fn.next()) {	//跳过第一个链接
-		//FreeTypeFontInfo* pfitemp = g_pFTEngine->FindFont(fn, m_weight, m_italic);
-		//	IsSimSun = true;
 		if (!m_SimSunID)
 			IsSimSun = (_wcsicmp(fn,L"宋体")==0 || _wcsicmp(fn,L"SimSun")==0);
 		StringCchCopy(lf.lfFaceName, LF_FACESIZE, fn);
@@ -549,7 +532,7 @@ void FreeTypeFontInfo::Createlink(
 					lf.lfFaceName, LF_FACESIZE, resolution.family.c_str());
 		}
 		FreeTypeFontInfo* pfitemp = g_pFTEngine->FindFont(
-			lf.lfFaceName, /*m_weight*/0, /*m_italic*/false, policy);
+			lf.lfFaceName, 0, false, policy);
 		if (pfitemp && linkset.find(pfitemp->GetId())==linkset.end()) {
 			linkset.insert(pfitemp->GetId());
 			face_id_link[m_linknum] = reinterpret_cast<FTC_FaceID>(pfitemp->GetId());
@@ -594,9 +577,9 @@ FreeTypeFontCache* FreeTypeFontInfo::GetCache(FTC_ScalerRec& scaler, const LOGFO
 		Compact();
 	}
 	int weight = lf.lfWeight;
-	weight = weight < FW_BOLD ? 0: 1/*FW_BOLD*/;
+	weight = weight < FW_BOLD ? 0: 1;
 	const bool italic = !!lf.lfItalic;
-	if (scaler.height>0xfff || scaler.width>0xfff/* || scaler.height<0 || scaler.width<0*/)	//超大字体不渲染
+	if (scaler.height>0xfff || scaler.width>0xfff)	//超大字体不渲染
 		return nullptr;
 	FreeTypeFontCache* p = nullptr;
 	renderer::freetype::RasterCacheKey const key(
@@ -641,9 +624,7 @@ void FreeTypeFontEngine::Compact()
 
 	TRACE(_T("FreeTypeFontEngine::Compact: %d > %d\n"), m_mfontMap.size(), m_nMaxFaces);
 	ResetGCCounter();
-	//memset(m_arrFace, 0, sizeof(FT_Face)*m_nFaceCount);	//超过最大face数了，老的face会被ft释放掉，所以需要全部重新获取
-	//FontListArray& arr = m_arrFontList;
-	//::Compact(arr.GetData(), arr.GetSize(), m_nMaxFaces);
+	//超过最大face数了，老的face会被ft释放掉，所以需要全部重新获取
 }
 
 BOOL FreeTypeFontEngine::RemoveFont(FreeTypeFontInfo* fontinfo)
@@ -829,7 +810,6 @@ FreeTypeFontInfo* FreeTypeFontEngine::AddFont(
 		return nullptr;
 
 	std::wstring dumy;
-	//dumy.clear();
 	const int faceId = GetFaceID();
 	std::unique_ptr<FreeTypeFontInfo> newFont;
 	try {
@@ -854,7 +834,6 @@ FreeTypeFontInfo* FreeTypeFontEngine::AddFont(
 		pfi = it->second;	//指向已经存在的字体
 		if (bIsFontLoaded)
 			*bIsFontLoaded = true;
-		//pfi->AddRef();
 	}
 	else
 	{
@@ -897,7 +876,6 @@ FreeTypeFontInfo* FreeTypeFontEngine::FindFont(
 		p->SetMruCounter(this);
 		return p;
 	}
-	//m_bAddOnFind = true;
 	return AddFont(params, policy);
 }
 

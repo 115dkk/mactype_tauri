@@ -212,8 +212,9 @@ impl ProfileDocument {
     }
 
     pub(super) fn set_advanced(&mut self, advanced: AdvancedProfile) -> Result<(), String> {
-        let shadow_changed = advanced.shadow != self.shadow();
-        let rendered = render_advanced_profile(advanced, shadow_changed)?;
+        let current_shadow = self.shadow();
+        let shadow_changed = advanced.shadow != current_shadow;
+        let rendered = render_advanced_profile(advanced, current_shadow.as_ref())?;
 
         // Composite edits must be fully rendered before touching nodes or a late error corrupts undo state.
         if shadow_changed {

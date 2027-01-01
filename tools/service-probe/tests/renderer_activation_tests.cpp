@@ -3,7 +3,7 @@
 #include "../../../renderer/renderer_activation.h"
 
 #include <cstdint>
-#include <cstdlib>
+#include "test_support.h"
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -14,14 +14,6 @@ namespace {
 constexpr std::string_view kRuntimeGeneration =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 bool resourceDrainCalled = false;
-
-void Require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 std::string ProfileDigest(char digit)
 {

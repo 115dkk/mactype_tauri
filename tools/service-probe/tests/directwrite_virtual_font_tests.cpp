@@ -7,7 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
+#include "test_support.h"
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -28,14 +28,6 @@ namespace {
 
 namespace big_endian = renderer::big_endian;
 namespace sfnt = renderer::sfnt;
-
-void Require(bool condition, char const* message)
-{
-    if (!condition) {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 UINT16 Read16(std::vector<BYTE> const& bytes, std::size_t offset)
 {

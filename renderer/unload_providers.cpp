@@ -1,6 +1,7 @@
 #include "unload_lifecycle.h"
 
 #include "directwrite.h"
+#include "hook_lifecycle.h"
 #include "unity_font_hook.h"
 
 namespace renderer {
@@ -25,9 +26,14 @@ void AbortDirectWrite(void*) noexcept
 	AbortDirectWriteLifecycleStop();
 }
 
-bool CommitDirectWrite(void*, DWORD timeout) noexcept
+bool CommitDirectWrite(void*, DWORD) noexcept
 {
-	return CommitDirectWriteLifecycleStop(timeout);
+	return CommitDirectWriteLifecycleStop();
+}
+
+void FinishDirectWrite(void*) noexcept
+{
+	FinishDirectWriteLifecycleStop();
 }
 
 UnloadProviderPreparation PrepareUnity(void*, DWORD timeout) noexcept
@@ -49,19 +55,30 @@ void AbortUnity(void*) noexcept
 	AbortUnityFontHookLifecycleStop();
 }
 
-bool CommitUnity(void*, DWORD) noexcept
+bool CommitUnity(void*, DWORD timeout) noexcept
 {
-	return CommitUnityFontHookLifecycleStop();
+	return CommitUnityFontHookLifecycleStop(timeout);
+}
+
+void FinishUnity(void*) noexcept
+{
+	FinishUnityFontHookLifecycleStop();
 }
 
 } // namespace
+
+void AbortRendererStop() noexcept
+{
+	if (ProcessHookCoordinator().AbortStop())
+		StartUnityFontHookLifecycle(true);
+}
 
 RendererProviderDrainTransaction
 MakeProcessRendererProviderDrainTransaction() noexcept
 {
 	const UnloadProviderAdapter providers[] = {
-		{nullptr, PrepareDirectWrite, AbortDirectWrite, CommitDirectWrite},
-		{nullptr, PrepareUnity, AbortUnity, CommitUnity},
+		{nullptr, PrepareDirectWrite, AbortDirectWrite, CommitDirectWrite, FinishDirectWrite},
+		{nullptr, PrepareUnity, AbortUnity, CommitUnity, FinishUnity},
 	};
 	return RendererProviderDrainTransaction(providers, _countof(providers));
 }

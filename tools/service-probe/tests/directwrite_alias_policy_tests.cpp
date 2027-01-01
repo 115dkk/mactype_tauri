@@ -1,21 +1,12 @@
 #include "../../../renderer/directwrite_alias_policy.h"
 
-#include <cstdlib>
+#include "test_support.h"
 #include <iostream>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace {
-
-void Require(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 renderer::font_substitution::Rule Rule(
     const wchar_t* source,

@@ -1,14 +1,80 @@
 #include "unload_lifecycle.h"
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
 
 namespace renderer {
 
 namespace {
 
 std::atomic<HMODULE> g_rendererLease{nullptr};
+std::mutex g_relayMutex;
+std::condition_variable g_relaysIdle;
+unsigned int g_activeRelays = 0;
+std::mutex g_unityMutex;
+std::condition_variable g_unityIdle;
+std::condition_variable g_unityAdmission;
+unsigned int g_activeUnityCalls = 0;
+thread_local unsigned int g_unityDepth = 0;
+bool g_unityDetaching = false;
 
 } // namespace
+
+RelayTrampolineLease::RelayTrampolineLease() noexcept
+{
+	std::lock_guard lock(g_relayMutex);
+	++g_activeRelays;
+}
+
+RelayTrampolineLease::~RelayTrampolineLease()
+{
+	std::lock_guard lock(g_relayMutex);
+	if (--g_activeRelays == 0)
+		g_relaysIdle.notify_all();
+}
+
+LONG DetachAfterRelays(LONG (*detach)(), DWORD timeoutMilliseconds)
+{
+	std::unique_lock lock(g_relayMutex);
+	if (!g_relaysIdle.wait_for(lock, std::chrono::milliseconds(timeoutMilliseconds),
+		[] { return g_activeRelays == 0; }))
+		return ERROR_BUSY;
+	// Keep new relays from copying the old trampoline until Detours replaces it.
+	return detach();
+}
+
+UnityTrampolineLease::UnityTrampolineLease() noexcept
+{
+	// FT_Open_Face can re-enter FT_Done_Face while detach waits for the caller.
+	if (g_unityDepth++ != 0)
+		return;
+	std::unique_lock lock(g_unityMutex);
+	g_unityAdmission.wait(lock, [] { return !g_unityDetaching; });
+	++g_activeUnityCalls;
+}
+
+UnityTrampolineLease::~UnityTrampolineLease()
+{
+	if (--g_unityDepth != 0)
+		return;
+	std::lock_guard lock(g_unityMutex);
+	if (--g_activeUnityCalls == 0)
+		g_unityIdle.notify_one();
+}
+
+LONG DetachAfterUnityCalls(LONG (*detach)(), DWORD timeoutMilliseconds)
+{
+	std::unique_lock lock(g_unityMutex);
+	g_unityDetaching = true;
+	bool const idle = g_unityIdle.wait_for(lock, std::chrono::milliseconds(timeoutMilliseconds),
+		[] { return g_activeUnityCalls == 0; });
+	LONG const status = idle ? detach() : ERROR_BUSY;
+	g_unityDetaching = false;
+	g_unityAdmission.notify_all();
+	return status;
+}
 
 RendererProviderDrainTransaction::RendererProviderDrainTransaction(
 	const UnloadProviderAdapter* providers,
@@ -20,7 +86,8 @@ RendererProviderDrainTransaction::RendererProviderDrainTransaction(
 	{
 		if (providers[index].prepare == nullptr ||
 			providers[index].abort == nullptr ||
-			providers[index].commit == nullptr)
+			providers[index].commit == nullptr ||
+			providers[index].finish == nullptr)
 			return;
 		providers_[index] = providers[index];
 	}
@@ -106,12 +173,18 @@ bool RendererProviderDrainTransaction::Commit(
 {
 	if (!valid_ || settled_)
 		return false;
+	const ULONGLONG start = GetTickCount64();
+	auto remaining = [=]() noexcept -> DWORD {
+		const ULONGLONG elapsed = GetTickCount64() - start;
+		return elapsed < timeoutMilliseconds ?
+			timeoutMilliseconds - static_cast<DWORD>(elapsed) : 0;
+	};
 	for (std::size_t index = 0; index < count_; ++index)
 	{
 		if (!prepared_[index])
 			continue;
 		if (!providers_[index].commit(
-			providers_[index].context, timeoutMilliseconds))
+			providers_[index].context, remaining()))
 		{
 			// A provider commit may have detached part of its state. Leave that
 			// provider in its retryable stop phase, but roll back providers that
@@ -129,9 +202,16 @@ bool RendererProviderDrainTransaction::Commit(
 			settled_ = true;
 			return false;
 		}
-		prepared_[index] = false;
 	}
 	settled_ = true;
+	// Dormant providers and retries still have to drain process-wide leases.
+	if (!HCounter::wait(remaining()))
+		return false;
+	for (std::size_t index = 0; index < count_; ++index)
+	{
+		if (prepared_[index])
+			providers_[index].finish(providers_[index].context);
+	}
 	return true;
 }
 

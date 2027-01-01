@@ -11,9 +11,6 @@
 #include "profile_text.h"
 #include <stdlib.h>
 #include <freetype/ftmodapi.h>
-#ifdef INFINALITY
-#include <freetype/ftenv.h>
-#endif
 
 CControlCenter* g_ControlCenter = nullptr;
 
@@ -883,50 +880,6 @@ SKIP:
 	m_bEnableClipBoxFix = !!_GetFreeTypeProfileIntFromSection(_T("Experimental"), _T("ClipBoxFix"), 1, lpszFile);
 	m_bColorFont = !!_GetFreeTypeProfileIntFromSection(_T("Experimental"), _T("ColorFont"), 0, lpszFile);
 	m_bInvertColor = !!_GetFreeTypeProfileIntFromSection(_T("Experimental"), _T("InvertColor"), 0, lpszFile);
-#ifdef INFINALITY
-	// define some macros
-#define INF_INT_ENV(y, def) \
-	nTemp = _GetFreeTypeProfileIntFromSection(_T("Infinality"), _T(y), def, lpszFile); \
-	FT_PutEnv(y, _ltoa(nTemp, buff, 10));
-#define INF_BOOL_ENV(y, def) \
-	bTemp = _GetFreeTypeProfileBoolFromSection(_T("Infinality"), _T(y), def, lpszFile); \
-	FT_PutEnv(y, bTemp?"true":"false");
-#define INF_STR_ENV(y, def) \
-	sTemp = _GetFreeTypeProfileStrFromSection(_T("Infinality"), _T(y), def, lpszFile); \
-	FT_PutEnv(y, WstringToString(sTemp).c_str());
-
-	char buff[256] = {};
-	int nTemp; bool bTemp; std::wstring sTemp;
-
-	// INFINALITY settings:
-	INF_INT_ENV( "INFINALITY_FT_CHROMEOS_STYLE_SHARPENING_STRENGTH", 0);
-	INF_INT_ENV( "INFINALITY_FT_CONTRAST", 0);
-	INF_INT_ENV( "INFINALITY_FT_STEM_FITTING_STRENGTH", 25);
-	INF_INT_ENV( "INFINALITY_FT_AUTOHINT_SNAP_STEM_HEIGHT", 100);
-	INF_INT_ENV( "INFINALITY_FT_GRAYSCALE_FILTER_STRENGTH", 0);
-	INF_INT_ENV( "INFINALITY_FT_WINDOWS_STYLE_SHARPENING_STRENGTH", 20);
-	INF_INT_ENV( "INFINALITY_FT_BRIGHTNESS", 0);
-	INF_INT_ENV( "INFINALITY_FT_AUTOHINT_HORIZONTAL_STEM_DARKEN_STRENGTH", 10);
-	INF_INT_ENV( "INFINALITY_FT_STEM_ALIGNMENT_STRENGTH", 25);
-	INF_INT_ENV( "INFINALITY_FT_AUTOHINT_VERTICAL_STEM_DARKEN_STRENGTH", 25);
-	INF_INT_ENV( "INFINALITY_FT_FRINGE_FILTER_STRENGTH", 0);
-	INF_INT_ENV("INFINALITY_FT_GLOBAL_EMBOLDEN_X_VALUE", 0);
-	INF_INT_ENV("INFINALITY_FT_GLOBAL_EMBOLDEN_Y_VALUE", 0);
-	INF_INT_ENV("INFINALITY_FT_BOLD_EMBOLDEN_X_VALUE", 0);
-	INF_INT_ENV("INFINALITY_FT_BOLD_EMBOLDEN_Y_VALUE", 0);
-	INF_INT_ENV("INFINALITY_FT_STEM_SNAPPING_SLIDING_SCALE", 0);
-
-	INF_BOOL_ENV("INFINALITY_FT_USE_KNOWN_SETTINGS_ON_SELECTED_FONTS", true);
-	INF_BOOL_ENV( "INFINALITY_FT_AUTOFIT_ADJUST_HEIGHTS", true);
-	INF_BOOL_ENV( "INFINALITY_FT_USE_VARIOUS_TWEAKS", true);
-	INF_BOOL_ENV( "INFINALITY_FT_AUTOHINT_INCREASE_GLYPH_HEIGHTS", true);
-	INF_BOOL_ENV( "INFINALITY_FT_STEM_DARKENING_CFF", true);
-	INF_BOOL_ENV( "INFINALITY_FT_STEM_DARKENING_AUTOFIT", true);
-
-	INF_STR_ENV( "INFINALITY_FT_GAMMA_CORRECTION", _T("0 100"));
-	INF_STR_ENV( "INFINALITY_FT_FILTER_PARAMS", _T("11 22 38 22 11"));
-
-#endif
 
 	if (m_nFontLoader == SETTING_FONTLOADER_WIN32) {
 		// APIが処理してくれるはずなので自前処理は無効化
@@ -1545,7 +1498,6 @@ int CGdippSettings::_GetAlternativeProfileName(LPTSTR lpszName, LPCTSTR lpszFile
 	}
 	else
 	{
-		//StringCchCopy(lpszName, MAX_PATH + 1, pexe);
 		return false;
 	}
 }
@@ -1645,7 +1597,6 @@ bool CopyForceFont(const renderer::RendererPolicyRef& policy,
 {
 	if (!policy || !policy->substitutions_ready())
 		return false;
-	//__asm{ int 3 }
 	SetLastError(ERROR_SUCCESS);
 	const DWORD environmentLength =
 		GetEnvironmentVariableW(L"MACTYPE_FONTSUBSTITUTES_ENV", nullptr, 0);
@@ -1773,7 +1724,7 @@ void CFontLinkInfo::init()
 			}
 			if (valp) {
 				GetFontLocalName(const_cast<TCHAR*>(valp), buff);;
-				info[row][col] = _wcsdup(buff);//truefont.lfFaceName);			//复制到链接柄蛐
+				info[row][col] = _wcsdup(buff);			//复制到链接柄蛐
 				++col;
 			}
 		}
@@ -2014,8 +1965,6 @@ void
 CFontSubstitutesInfo::initini(const CFontSubstitutesIniArray& iniarray)
 {
 	CFontSubstitutesIniArray::const_iterator it=iniarray.begin();
-//	LOGFONT truefont={0}, truefont2={0};
-//	TCHAR* buff, *buff2;
 	for (; it!=iniarray.end(); ++it) {
 		LPCTSTR inistr = it->c_str();
 		renderer_raii::UniqueMallocMemory<TCHAR> buf(_tcsdup(inistr));

@@ -2,6 +2,7 @@
 
 #include "big_endian.h"
 #include "freetype_runtime.h"
+#include "memory_checks.h"
 #include "renderer_raii.h"
 
 #include <algorithm>
@@ -345,30 +346,6 @@ constexpr AdapterDescriptor kProductionDescriptors[] = {
 	 FaceDoneAbi::standard},
 };
 
-std::optional<std::size_t> CheckedAdd(
-	std::size_t left, std::size_t right) noexcept
-{
-	if (right > std::numeric_limits<std::size_t>::max() - left)
-		return std::nullopt;
-	return left + right;
-}
-
-bool IsReadableProtection(DWORD protection) noexcept
-{
-	switch (protection & 0xffu)
-	{
-	case PAGE_READONLY:
-	case PAGE_READWRITE:
-	case PAGE_WRITECOPY:
-	case PAGE_EXECUTE_READ:
-	case PAGE_EXECUTE_READWRITE:
-	case PAGE_EXECUTE_WRITECOPY:
-		return true;
-	default:
-		return false;
-	}
-}
-
 bool IsWritableProtection(DWORD protection) noexcept
 {
 	switch (protection & 0xffu)
@@ -660,29 +637,29 @@ private:
 		if (!Read(ntOffset, &signature, sizeof(signature)) ||
 			signature != IMAGE_NT_SIGNATURE)
 			return false;
-		auto const fileHeaderOffset = CheckedAdd(ntOffset, sizeof(signature));
-		if (!fileHeaderOffset)
+		std::size_t fileHeaderOffset = 0;
+		if (!CheckedAdd(ntOffset, sizeof(signature), &fileHeaderOffset))
 			return false;
 		IMAGE_FILE_HEADER file{};
-		if (!Read(*fileHeaderOffset, &file, sizeof(file)) ||
+		if (!Read(fileHeaderOffset, &file, sizeof(file)) ||
 			file.NumberOfSections == 0 ||
 			(file.Characteristics & IMAGE_FILE_EXECUTABLE_IMAGE) == 0)
 			return false;
 		machine_ = file.Machine;
 		timestamp_ = file.TimeDateStamp;
-		auto const optionalOffset = CheckedAdd(*fileHeaderOffset, sizeof(file));
-		if (!optionalOffset)
+		std::size_t optionalOffset = 0;
+		if (!CheckedAdd(fileHeaderOffset, sizeof(file), &optionalOffset))
 			return false;
 		WORD magic = 0;
-		if (!Read(*optionalOffset, &magic, sizeof(magic)))
+		if (!Read(optionalOffset, &magic, sizeof(magic)))
 			return false;
 		std::optional<DWORD> sizeOfHeaders;
 		if (magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC)
 			sizeOfHeaders = ReadOptionalHeader<IMAGE_OPTIONAL_HEADER32>(
-				*optionalOffset, file.SizeOfOptionalHeader);
+				optionalOffset, file.SizeOfOptionalHeader);
 		else if (magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC)
 			sizeOfHeaders = ReadOptionalHeader<IMAGE_OPTIONAL_HEADER64>(
-				*optionalOffset, file.SizeOfOptionalHeader);
+				optionalOffset, file.SizeOfOptionalHeader);
 		if (!sizeOfHeaders)
 			return false;
 		if (imageSize_ == 0 || imageSize_ > size_ || *sizeOfHeaders == 0 ||
@@ -692,7 +669,7 @@ private:
 			debugDirectory_.VirtualAddress >= imageSize_ ||
 			debugDirectory_.Size > imageSize_ - debugDirectory_.VirtualAddress)
 			return false;
-		sectionTableOffset_ = *optionalOffset + file.SizeOfOptionalHeader;
+		sectionTableOffset_ = optionalOffset + file.SizeOfOptionalHeader;
 		sectionCount_ = file.NumberOfSections;
 		std::size_t const sectionBytes =
 			static_cast<std::size_t>(sectionCount_) * sizeof(IMAGE_SECTION_HEADER);

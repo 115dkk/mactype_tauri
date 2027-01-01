@@ -13,7 +13,7 @@
 #include <ShLwApi.h>
 #include <tchar.h>
 #include "renderer/array.h"
-#include "renderer/renderer_raii.h"
+#include "renderer/image_subsystem.h"
 #include <strsafe.h>
 
 #include <string>
@@ -85,47 +85,6 @@ HINSTANCE hinstDLL;
 #define _SHILCreateFromPath	SHILCreateFromPath
 #define _SHFree				SHFree
 
-
-bool isX64PE(const TCHAR* file_path) {
-	auto hFile = renderer_raii::AdoptHandle(CreateFile(
-		file_path, GENERIC_READ, 0, nullptr, OPEN_EXISTING,
-		FILE_ATTRIBUTE_NORMAL, nullptr));
-	if (!hFile) {
-		showmsg("Error opening file");
-		return false;
-	}
-
-	IMAGE_DOS_HEADER dosHeader;
-	DWORD bytesRead;
-	if (!ReadFile(hFile.get(), &dosHeader, sizeof(IMAGE_DOS_HEADER), &bytesRead, nullptr)) {
-		showmsg("Error reading file");
-		return false;
-	}
-
-	// Check if it's a PE file
-	if (dosHeader.e_magic != IMAGE_DOS_SIGNATURE) {
-		showmsg("Not a PE file");
-		return false;
-	}
-
-	IMAGE_NT_HEADERS ntHeaders;
-	// Seek to the PE header offset
-	SetFilePointer(hFile.get(), dosHeader.e_lfanew, nullptr, FILE_BEGIN);
-	if (!ReadFile(hFile.get(), &ntHeaders, sizeof(IMAGE_NT_HEADERS), &bytesRead, nullptr)) {
-		showmsg("Error reading PE header");
-		return false;
-	}
-
-	if (ntHeaders.FileHeader.Machine == IMAGE_FILE_MACHINE_I386) {
-		return false;
-	}
-	else if (ntHeaders.FileHeader.Machine == IMAGE_FILE_MACHINE_AMD64) {
-		return true;
-	}
-	else {
-		return false;
-	}
-}
 
 static HRESULT BuildMacTypeDllPath(std::string& path) noexcept
 {
@@ -212,12 +171,12 @@ static HRESULT HookAndExecute(int show)
 
 // now we got the full cmdline for external exetuble. let's check if we can hook into it
 #ifdef _M_IX86
-	if (isX64PE(argv[1])) {
+	if (renderer::image_subsystem::IsX64PE(argv[1])) {
 		ShellExecute(nullptr, nullptr, L"macloader64.exe", cmdline, nullptr, SW_SHOW);
 		return S_OK;
 	}
 #else
-	if (!isX64PE(argv[1])) {
+	if (!renderer::image_subsystem::IsX64PE(argv[1])) {
 		ShellExecute(nullptr, nullptr, L"macloader.exe", cmdline, nullptr, SW_SHOW);
 		return S_OK;
 	}

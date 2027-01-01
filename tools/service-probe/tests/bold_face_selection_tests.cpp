@@ -1,20 +1,12 @@
 #include "../../../renderer/bold_face_selection.h"
 
-#include <cstdlib>
+#include "test_support.h"
 #include <iostream>
 #include <vector>
 
 namespace {
 
 namespace selection = renderer::bold_face_selection;
-
-void Require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 selection::FaceCandidate Face(const wchar_t* family, int weight, bool italic = false)
 {

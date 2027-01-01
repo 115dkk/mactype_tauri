@@ -10,20 +10,6 @@ HOOK_MANUALLY(BOOL, DeleteDC, (_In_ HDC hdc), (hdc))
 HOOK_MANUALLY(HDC, GetDC, (_In_opt_ HWND hWnd), (hWnd))
 HOOK_MANUALLY(BOOL, ReleaseDC, (_In_opt_ HWND hWnd, _In_ HDC hDC), (hWnd, hDC))
 
-/*
-* BeginBufferedPaint calls CreateCompatibleDC internally
-HOOK_DEFINE(HPAINTBUFFER, BeginBufferedPaint, (
-			HDC hdcTarget,
-			const RECT * prcTarget,
-			BP_BUFFERFORMAT dwFormat,
-			BP_PAINTPARAMS * pPaintParams,
-			HDC * phdc
-	), (hdcTarget, prcTarget, dwFormat, pPaintParams, phdc))
-HOOK_DEFINE(HRESULT, EndBufferedPaint, (
-			HPAINTBUFFER hBufferedPaint,
-			BOOL fUpdateTarget
-		), (hBufferedPaint, fUpdateTarget))
-*/
 HOOK_DEFINE(DWORD, GetGlyphOutlineW, (    __in HDC hdc, \
 			__in UINT uChar, \
 			__in UINT fuFormat, \
@@ -53,8 +39,6 @@ HOOK_DEFINE(DWORD, GetGlyphOutlineA, (__in HDC hdc, \
 HOOK_MANUALLY(HFONT, CreateFontIndirectW, (CONST LOGFONTW *lplf), (lplf))
 HOOK_MANUALLY(HFONT, CreateFontIndirectExW, (CONST ENUMLOGFONTEXDV *penumlfex), (penumlfex))
 
-// HOOK_DEFINE(BOOL, GetCharWidthW, (HDC hdc, UINT iFirstChar, UINT iLastChar, LPINT lpBuffer))
-// HOOK_DEFINE(BOOL, GetCharWidth32W, (HDC hdc, UINT iFirstChar, UINT iLastChar, LPINT lpBuffer))
 
 
 HOOK_DEFINE(BOOL, TextOutA, (HDC hdc, int nXStart, int nYStart, LPCSTR  lpString, int cbString), (hdc, nXStart, nYStart, lpString, cbString))
@@ -67,7 +51,6 @@ HOOK_DEFINE(BOOL, ExtTextOutW, (HDC hdc, int nXStart, int nYStart, UINT fuOption
 	(hdc, nXStart, nYStart, fuOptions, lprc, lpString, cbString, lpDx))
 
 HOOK_DEFINE(BOOL, RemoveFontResourceExW, (__in LPCWSTR name, __in DWORD fl, __reserved PVOID pdv), (name, fl, pdv))
-//HOOK_DEFINE(BOOL, RemoveFontResourceW, (__in LPCWSTR lpFileName))
 HOOK_DEFINE(HGDIOBJ, GetStockObject, (__in int i), (i))
 HOOK_DEFINE(BOOL, BeginPath, (HDC hdc), (hdc))
 HOOK_DEFINE(BOOL, EndPath, (HDC hdc), (hdc))
@@ -89,15 +72,6 @@ HOOK_MANUALLY(HRESULT, BitmapRenderTarget_DrawGlyphRun, (
 	COLORREF textColor,
 	RECT* blackBoxRect),
 	(This, baselineOriginX, baselineOriginY, measuringMode, glyphRun, renderingParams, textColor, blackBoxRect))
-
-/*
-HOOK_MANUALLY(void, SetTextAntialiasMode, (
-			   ID2D1RenderTarget* self,
-			   D2D1_TEXT_ANTIALIAS_MODE textAntialiasMode))
-
-HOOK_MANUALLY(void, SetTextRenderingParams, (
-			   ID2D1RenderTarget* self,
-			   __in_opt IDWriteRenderingParams *textRenderingParams ))*/
 
 HOOK_MANUALLY(HRESULT, DWriteCreateFactory,  (
 			  __in DWRITE_FACTORY_TYPE factoryType,
@@ -125,7 +99,6 @@ HOOK_MANUALLY(LONG, LdrLoadDll, (
 			  __out HANDLE* moduleHandle),
 			  (pathToFile, dllCharacteristics, moduleFileName, moduleHandle))
 
-#ifdef USE_DETOURS
 HOOK_MANUALLY(BOOL, CreateProcessInternalW, (
 	HANDLE token,
 	LPCTSTR applicationName,
@@ -142,7 +115,6 @@ HOOK_MANUALLY(BOOL, CreateProcessInternalW, (
 	(token, applicationName, commandLine, processAttributes, threadAttributes,
 	 inheritHandles, creationFlags, environment, currentDirectory, startupInfo,
 	 processInformation, newToken))
-#endif
 
 HOOK_MANUALLY(HRESULT, D2D1CreateDevice, (
 			  IDXGIDevice* dxgiDevice,
@@ -311,17 +283,6 @@ HOOK_MANUALLY(void, D2D1RenderTarget_SetTextRenderingParams, (
 HOOK_MANUALLY(void, D2D1DeviceContext_SetTextRenderingParams, (
 				  ID2D1DeviceContext* This,
 				  _In_opt_ IDWriteRenderingParams* textRenderingParams), (This, textRenderingParams));
-
-			  /*
-HOOK_MANUALLY(GpStatus, GdipDrawString, (
-			  GpGraphics               *graphics,
-			  GDIPCONST WCHAR          *string,
-			  INT                       length,
-			  GDIPCONST GpFont         *font,
-			  GDIPCONST RectF          *layoutRect,
-			  GDIPCONST GpStringFormat *stringFormat,
-			  GDIPCONST GpBrush        *brush
-			  ))*/
 
 HOOK_MANUALLY(HRESULT, CreateWicBitmapRenderTarget, (
 	ID2D1Factory* This,

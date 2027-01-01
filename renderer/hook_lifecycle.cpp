@@ -54,8 +54,18 @@ bool HookCoordinator::FailStart(long status) noexcept
     return true;
 }
 
+std::unique_lock<std::mutex> HookCoordinator::TryAdmitInstallation() noexcept
+{
+    std::unique_lock installation(installationMutex_);
+    const RuntimePhase current = phase();
+    if (current != RuntimePhase::starting && current != RuntimePhase::active)
+        return {};
+    return installation;
+}
+
 bool HookCoordinator::BeginStop() noexcept
 {
+    std::lock_guard installation(installationMutex_);
     std::scoped_lock lock(mutex_);
     if (phase_ != RuntimePhase::starting && phase_ != RuntimePhase::active &&
         phase_ != RuntimePhase::failed) {

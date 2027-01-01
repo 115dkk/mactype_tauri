@@ -16,12 +16,15 @@ int main()
 
     Require(coordinator.phase() == renderer::RuntimePhase::uninitialized,
             "a new renderer runtime must be uninitialized");
+    Require(!coordinator.TryAdmitInstallation(), "a dormant renderer cannot patch hooks");
     Require(coordinator.BeginStart(), "the first start must own initialization");
+    Require(coordinator.TryAdmitInstallation().owns_lock(), "startup hooks must be admitted");
     Require(!coordinator.BeginStart(), "a concurrent start must be idempotently rejected");
     Require(coordinator.CompleteStart(), "the owner must publish an active runtime");
     Require(coordinator.phase() == renderer::RuntimePhase::active,
             "completed initialization must publish active");
     Require(coordinator.BeginStop(), "the first stop must block new lifecycle work");
+    Require(!coordinator.TryAdmitInstallation(), "stop must reject even untracked patches");
     Require(!coordinator.BeginStop(), "a repeated stop must be idempotently rejected");
     Require(coordinator.CompleteStop(), "a drained stop must return to uninitialized");
     Require(coordinator.phase() == renderer::RuntimePhase::uninitialized,
@@ -30,6 +33,7 @@ int main()
     renderer::HookCoordinator failed;
     Require(failed.BeginStart(), "failure test must enter starting");
     Require(failed.FailStart(1234), "the start owner must publish its first failure");
+    Require(!failed.TryAdmitInstallation(), "failed startup must close hook installation");
     Require(failed.phase() == renderer::RuntimePhase::failed,
             "failed initialization must remain observable");
     Require(failed.failure_status() == 1234,
@@ -123,6 +127,8 @@ int main()
     Require(abortedStop.CompleteStart(), "abort registry must become active");
     Require(abortedStop.BeginStop(), "abort registry must begin stopping");
     Require(abortedStop.AbortStop(), "a failed unload must reopen lifecycle admission");
+    Require(abortedStop.TryAdmitInstallation().owns_lock(),
+            "a rolled-back stop must reopen hook installation");
     Require(abortedStop.phase() == renderer::RuntimePhase::active,
             "an aborted stop must restore the prior active phase");
 

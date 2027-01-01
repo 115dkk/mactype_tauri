@@ -120,7 +120,7 @@ static void ScheduleActivationRepaint()
 LONG InstallTrackedDemandHook(
 	renderer::HookCapability capability,
 	void* target,
-	LONG (*install)(bool))
+	LONG (*install)(void*))
 {
 	if (target == nullptr)
 	{
@@ -135,7 +135,7 @@ LONG InstallTrackedDemandHook(
 		capability, reinterpret_cast<std::uintptr_t>(target), true);
 	if (!attempt.valid())
 		return ERROR_BUSY;
-	LONG const status = install(false);
+	LONG const status = install(target);
 	coordinator.CompleteAttempt(
 		attempt, status == NOERROR,
 		status == NOERROR ? renderer::CapabilityReason::none
@@ -145,13 +145,6 @@ LONG InstallTrackedDemandHook(
 }
 
 } // namespace
-
-template <typename Target, typename Source>
-void CopyHookPointer(Target& target, Source source) noexcept
-{
-	static_assert(sizeof(Target) == sizeof(Source), "hook pointer size mismatch");
-	memcpy(&target, &source, sizeof(target));
-}
 
 #include "detours.h"
 #include "detour_transaction.h"
@@ -165,7 +158,7 @@ void CopyHookPointer(Target& target, Source source) noexcept
 #define HOOK_MANUALLY HOOK_DEFINE
 #define HOOK_DEFINE(rettype, name, argtype, arglist) \
 	rettype (WINAPI * ORIG_##name) argtype; \
-	BOOL IsHooked_##name = false; \
+	std::atomic<bool> IsHooked_##name{false}; \
 	rettype WINAPI REF_##name argtype { \
 		HCounter _; \
 		return IMPL_##name arglist; \
@@ -234,11 +227,11 @@ static LONG hook_init()
 
 #define HOOK_DEFINE(rettype, name, argtype, arglist);
 #define HOOK_MANUALLY(rettype, name, argtype, arglist) \
-	LONG hook_demand_##name(bool bForce){ \
+	LONG hook_demand_##name(void* target){ \
 	DetourRestoreAfterWith(); \
 	renderer_raii::DetourTransaction transaction; \
-	const bool shouldAttach = &ORIG_##name && (bForce || !IsHooked_##name); \
-	if (shouldAttach) transaction.Attach(reinterpret_cast<PVOID*>(&ORIG_##name), reinterpret_cast<PVOID>(REF_##name)); \
+	const bool shouldAttach = !IsHooked_##name; \
+	if (shouldAttach) transaction.Attach(reinterpret_cast<PVOID*>(&ORIG_##name), reinterpret_cast<PVOID>(REF_##name), target); \
 	LONG error = transaction.Commit(); \
 	if (error == NOERROR && shouldAttach) IsHooked_##name = true; \
 	if (error != NOERROR) { \
@@ -377,9 +370,6 @@ void HookFontCreation(bool enabled) {
 		if (!CreateFontIndirectW) {
 			CreateFontIndirectW = GetProcAddress(gdi32, "CreateFontIndirectW");
 		}
-		CopyHookPointer(ORIG_CreateFontIndirectW, CreateFontIndirectW);
-		CopyHookPointer(ORIG_CreateFontIndirectExW, CreateFontIndirectExW);
-
 		InstallTrackedDemandHook(
 			renderer::HookCapability::fontSubstitution,
 			CreateFontIndirectExW, hook_demand_CreateFontIndirectExW);
@@ -479,15 +469,14 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 				}
 				if (bHookChildProcesses && CreateProcessInternalW != nullptr)
 				{
-					CopyHookPointer(
-						ORIG_CreateProcessInternalW, CreateProcessInternalW);
 					renderer::HookCoordinator& coordinator =
 						renderer::ProcessHookCoordinator();
 					renderer::HookAttempt const attempt = coordinator.BeginAttempt(
 						renderer::HookCapability::childInjection,
 						reinterpret_cast<std::uintptr_t>(&ORIG_CreateProcessInternalW),
 						true);
-					LONG const childHookStatus = hook_demand_CreateProcessInternalW();
+					LONG const childHookStatus = hook_demand_CreateProcessInternalW(
+						reinterpret_cast<void*>(CreateProcessInternalW));
 					if (attempt.valid())
 						coordinator.CompleteAttempt(
 							attempt, childHookStatus == NOERROR,

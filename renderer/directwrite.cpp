@@ -65,11 +65,9 @@ void SetPointerValue(Target& target, Source source) noexcept
 	memcpy(&target, &source, sizeof(target));
 }
 
-#define SET_VAL(x, y) SetPointerValue((x), (y))
-
 namespace {
 
-using DemandHookFunction = LONG (*)(bool);
+using DemandHookFunction = LONG (*)(void*);
 
 LONG InstallDemandHook(
 	renderer::HookCapability capability,
@@ -90,7 +88,7 @@ LONG InstallDemandHook(
 		return ERROR_MOD_NOT_FOUND;
 	}
 
-	LONG const status = install(false);
+	LONG const status = install(target);
 	coordinator.CompleteAttempt(
 		attempt, status == NOERROR,
 		status == NOERROR ? renderer::CapabilityReason::none
@@ -116,15 +114,14 @@ void PublishUnavailableCapability(
 } // namespace
 // To hook a method, add HOOK_MANUALLY() in hooklist.h and use this.
 
-#define ISHOOKED(name) (IsHooked_##name)
+#define ISHOOKED(name) (IsHooked_##name.load())
 
 #define HOOK(obj, name, index)                                                 \
 	{                                                                          \
 		if (!ISHOOKED(name))                                                   \
 		{                                                                      \
 			AutoEnableDynamicCodeGen dynHelper(true);                          \
-			SET_VAL(ORIG_##name, (*reinterpret_cast<void ***>(obj.p))[index]); \
-			hook_demand_##name(false);                                         \
+			hook_demand_##name((*reinterpret_cast<void ***>(obj.p))[index]);   \
 			if (!ISHOOKED(name))                                               \
 			{                                                                  \
 				MyDebug(L"##name hook failed");                                \
@@ -1808,7 +1805,8 @@ bool PatchFactoryAliasVtables(
 		return false;
 
 	std::scoped_lock lock(GetFactoryAliasVtableMutex());
-	if (renderer::ProcessHookCoordinator().phase() == renderer::RuntimePhase::stopping)
+	auto installation = renderer::ProcessHookCoordinator().TryAdmitInstallation();
+	if (!installation)
 		return false;
 	GetOrAddFactoryAliasVtable(factoryVtable);
 	GetOrAddFactoryAliasVtable(factory3Vtable);
@@ -2456,7 +2454,6 @@ static bool HookDWriteFactoryEntry(FARPROC factoryProcedure)
 			return true;
 		}
 
-		SET_VAL(ORIG_DWriteCreateFactory, factoryProcedure);
 		if (InstallDemandHook(
 				renderer::HookCapability::directWrite,
 				reinterpret_cast<void*>(factoryProcedure),
@@ -2503,7 +2500,6 @@ static bool HookDWriteCoreFactoryEntry(FARPROC factoryProcedure)
 			return true;
 		}
 
-		SET_VAL(ORIG_DWriteCoreCreateFactory, factoryProcedure);
 		if (InstallDemandHook(
 				renderer::HookCapability::directWriteCore,
 				reinterpret_cast<void*>(factoryProcedure),
@@ -2979,21 +2975,18 @@ static bool InstallDirectWriteEntryBoundaryHooks()
 	bool succeeded = true;
 	if (!ISHOOKED(LoadLibraryExW))
 	{
-		SET_VAL(ORIG_LoadLibraryExW, loadLibraryEx);
 		succeeded = InstallDemandHook(
 			renderer::HookCapability::directWriteCore, loadLibraryEx,
 			hook_demand_LoadLibraryExW) == NOERROR && succeeded;
 	}
 	if (!ISHOOKED(GetProcAddress))
 	{
-		SET_VAL(ORIG_GetProcAddress, getProcAddress);
 		succeeded = InstallDemandHook(
 			renderer::HookCapability::directWriteCore, getProcAddress,
 			hook_demand_GetProcAddress) == NOERROR && succeeded;
 	}
 	if (!ISHOOKED(LdrLoadDll))
 	{
-		SET_VAL(ORIG_LdrLoadDll, ldrLoadDll);
 		succeeded = InstallDemandHook(
 			renderer::HookCapability::directWriteCore, ldrLoadDll,
 			hook_demand_LdrLoadDll) == NOERROR && succeeded;
@@ -3054,9 +3047,6 @@ static bool InitializeDirectWriteLifecycle()
 	void* D2D1Device = GetProcAddress(d2d1.get(), "D2D1CreateDevice");
 	void* D2D1Context = GetProcAddress(d2d1.get(), "D2D1CreateDeviceContext");
 	FARPROC const DWFactory = GetProcAddress(dw.get(), "DWriteCreateFactory");
-	SET_VAL(ORIG_D2D1CreateFactory, D2D1Factory);
-	SET_VAL(ORIG_D2D1CreateDevice, D2D1Device);
-	SET_VAL(ORIG_D2D1CreateDeviceContext, D2D1Context);
 	bool const directWriteHooked = HookDWriteFactoryEntry(DWFactory);
 	InstallDemandHook(
 		renderer::HookCapability::direct2D, D2D1Factory,

@@ -789,7 +789,8 @@ bool HookDirectWriteSystemFallback(
 		}
 		{
 			std::scoped_lock lock(RegistryMutex());
-			if (coordinator.phase() == renderer::RuntimePhase::stopping)
+			auto installation = coordinator.TryAdmitInstallation();
+			if (!installation)
 				return false;
 			FallbackVtableHooks& fallbackHooks = GetOrAddVtable(fallbackVtable);
 			bool const baseWasPatched = fallbackHooks.mapCharactersPatched;

@@ -73,7 +73,10 @@ function(add_renderer_test target)
   set(MACTYPE_RENDERER_UNIT_TESTS ${MACTYPE_RENDERER_UNIT_TESTS} ${target} PARENT_SCOPE)
 endfunction()
 
-add_renderer_test(renderer-raii-tests tests/renderer_raii_tests.cpp)
+add_renderer_test(renderer-raii-tests
+  tests/renderer_raii_tests.cpp
+  ../../renderer/hook_lifecycle.cpp
+)
 
 add_renderer_test(hook-lifecycle-tests
   tests/hook_lifecycle_tests.cpp

@@ -92,6 +92,7 @@ public:
     bool BeginStart() noexcept;
     bool CompleteStart() noexcept;
     bool FailStart(long status) noexcept;
+    [[nodiscard]] std::unique_lock<std::mutex> TryAdmitInstallation() noexcept;
     bool BeginStop() noexcept;
     bool AbortStop() noexcept;
     bool CompleteStop() noexcept;
@@ -118,6 +119,7 @@ private:
     };
 
     mutable std::mutex mutex_;
+    std::mutex installationMutex_;
     RuntimePhase phase_ = RuntimePhase::uninitialized;
     RuntimePhase phaseBeforeStop_ = RuntimePhase::uninitialized;
     long failureStatus_ = 0;

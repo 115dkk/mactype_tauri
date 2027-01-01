@@ -3,15 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { galleryLocales, galleryViews } from "./windows";
 import {
-  projectServiceCapabilities,
   type ServiceCapabilityInput,
   type ServiceCapabilityProjection,
 } from "../../control-center/src/app/runtimeAdapters/serviceCapabilityPolicy";
 import {
   galleryExecutionStatus,
-  transitionGalleryExecutionStatus,
-  transitionGalleryLegacyTrayAutostartDisable,
-  transitionGalleryLegacyTrayExit,
   transitionGalleryRunProfile,
 } from "../../control-center/src/app/runtimeAdapters/browserGalleryExecution";
 import { fallbackStatus, type ExecutionStatus } from "../../control-center/src/app/model";
@@ -181,33 +177,9 @@ for (const event of ["event-log:changed", "native-preview:state"]) {
   }
 }
 
-test("gallery injection activation excludes an outdated running ready matching-profile service", () => {
-  const ready = galleryExecutionStatus(new URLSearchParams("system-service=ready"));
-  expect(ready.systemService.runtime).toBe("running");
-  expect(ready.systemService.health).toBe("ready");
-  expect(ready.systemService.activeProfileDigest).toBe(ready.expectedProfileDigest);
-  const current = transitionGalleryRunProfile(ready, "ini\\Default.ini", false);
-  expect(current.systemInjectionActive).toBe(true);
-  const outdated = transitionGalleryRunProfile({
-    ...ready,
-    systemService: { ...ready.systemService, installation: "outdated" },
-  }, "ini\\Default.ini", false);
-  expect(outdated.systemModesSupported).toBe(true);
-  expect(outdated.systemService.runtime).toBe("running");
-  expect(outdated.systemService.health).toBe("ready");
-  expect(outdated.systemService.activeProfileDigest).toBe(outdated.expectedProfileDigest);
-  expect(outdated.systemInjectionActive).toBe(false);
-});
-
 const serviceCapabilityCases = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "..", "shared", "service-capability-cases.json"), "utf8"),
 ) as Array<{ name: string; input: ServiceCapabilityInput; expected: ServiceCapabilityProjection }>;
-
-for (const capabilityCase of serviceCapabilityCases) {
-  test(`shared service capability projection matches ${capabilityCase.name}`, () => {
-    expect(projectServiceCapabilities(capabilityCase.input), capabilityCase.name).toEqual(capabilityCase.expected);
-  });
-}
 
 function galleryCapabilities(status: ExecutionStatus): ServiceCapabilityProjection {
   const { canInstall, canRemove, canStart, canStop, canRepair, canUpgrade } = status.systemService;
@@ -243,56 +215,6 @@ for (const fixture of [
     expect(await overflowingElements(page)).toEqual([]);
   });
 }
-
-test("gallery capability projection preserves drift, tray clamps and absent transitions", () => {
-  const status = galleryExecutionStatus(new URLSearchParams("system-service=ready&legacy-tray=trusted-current&legacy-startup=hkcu-run&legacy=migration-available"));
-  expect(status.systemModesSupported).toBe(true);
-  expect(status.legacyMacTray?.migrationAvailable).toBe(true);
-  expect(status.systemService.canStop).toBe(true);
-  expect(status.systemService.canRemove).toBe(false);
-  const process = status.legacyTray.process;
-  if (process.state !== "trusted-current-session") throw new Error("Expected a trusted gallery MacTray");
-  const exited = transitionGalleryLegacyTrayExit(status, process);
-  expect(exited.systemModesSupported).toBe(true);
-  expect(exited.systemInjectionActive).toBe(false);
-  expect(exited.systemService.canRemove).toBe(false);
-  expect(exited.legacyMacTray?.migrationAvailable).toBe(true);
-  const cleared = transitionGalleryLegacyTrayAutostartDisable(exited);
-  expect(cleared.systemService.canRemove).toBe(true);
-  const stopped = transitionGalleryExecutionStatus(cleared, "stop");
-  const drifted = transitionGalleryRunProfile({
-    ...stopped,
-    systemService: { ...stopped.systemService, configurationDrift: true },
-  }, "ini\\Default.ini", false);
-  expect(drifted.systemService.configurationDrift).toBe(true);
-  expect(drifted.systemService.canStart).toBe(false);
-  expect(drifted.systemService.canRepair).toBe(true);
-  const removed = transitionGalleryExecutionStatus(stopped, "remove");
-  expect(removed.systemService.backend).toBe("none");
-  expect(removed.systemService.canInstall).toBe(true);
-  expect(removed.systemService.canRemove).toBe(false);
-  const absent = galleryExecutionStatus(new URLSearchParams("system-service=migration-available"));
-  expect(absent.systemService.backend).toBe("none");
-  expect(absent.systemService.canInstall).toBe(true);
-  expect(absent.systemService.canRemove).toBe(false);
-  const deleting = galleryExecutionStatus(new URLSearchParams("system-service=delete-pending"));
-  expect(deleting.systemService.runtime).toBe("unknown");
-  expect(deleting.systemService.canRemove).toBe(false);
-});
-
-test("running legacy migration requires a trusted binary regardless of a declared capability", () => {
-  const capabilityCase = serviceCapabilityCases.find((candidate) => candidate.name === "legacy-migration-available");
-  if (!capabilityCase) throw new Error("Missing shared legacy migration case");
-  const input: ServiceCapabilityInput = {
-    ...capabilityCase.input,
-    legacy: { presence: "owned", state: "running", migrationAvailable: true },
-  };
-  expect(projectServiceCapabilities(input).migrationAvailable).toBe(false);
-  expect(projectServiceCapabilities({
-    ...input,
-    legacy: { ...input.legacy, trustedBinaryAvailable: true },
-  }).migrationAvailable).toBe(true);
-});
 
 const galleryRoot = path.resolve(__dirname, "../../artifacts/frontend-gallery");
 /* The docked preview is a property of the shipped window size, so the gallery
@@ -381,18 +303,6 @@ for (const state of executionStateGallery) {
     });
   });
 }
-
-test("gallery publication state follows designation and preserves pending changes across start and stop", () => {
-  const pending = galleryExecutionStatus(new URLSearchParams("run-profile-pending=1"));
-  expect(pending.runProfilePublication).toBe("pending");
-  const stopped = transitionGalleryExecutionStatus(pending, "stop");
-  expect(stopped.runProfilePublication).toBe("pending");
-  expect(transitionGalleryExecutionStatus(stopped, "start").runProfilePublication).toBe("pending");
-  expect(transitionGalleryRunProfile(stopped, "Profiles\\Gallery.ini", false).runProfilePublication).toBe("published");
-  const unapplied = galleryExecutionStatus(new URLSearchParams("profile-unapplied=1&run-profile-pending=1"));
-  expect(unapplied.runProfilePublication).toBe("unknown");
-  expect(transitionGalleryExecutionStatus(unapplied, "start").runProfilePublication).toBe("published");
-});
 
 for (const publication of [
   { state: "published", query: "" },

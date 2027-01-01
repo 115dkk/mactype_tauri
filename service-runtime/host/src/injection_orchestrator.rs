@@ -20,7 +20,7 @@ use crate::target_validation::{
     ConsoleAttachment, DeferralReason, InspectionEvidence, ProcessInspector, ProcessSkipReason,
     ProcessTargetDecision, ProcessTargetValidator, TargetLifecycle, TargetLiveness,
 };
-use crate::{HostEvent, HostEventSink};
+use crate::{HostEvent, HostEventSink, SessionEvent};
 
 pub use model::{
     DeferralPolicy, DeferredTarget, MAX_DEFERRED_TARGETS, MAX_TRACKED_PROCESS_RESULTS,
@@ -509,7 +509,13 @@ impl<'a> InjectionOrchestrator<'a> {
             self.deferred_order.clear();
             return;
         }
-        if matches!(change.event_type, 2 | 4 | 6 | 11) {
+        if matches!(
+            change.event_type,
+            SessionEvent::ConsoleDisconnect
+                | SessionEvent::RemoteDisconnect
+                | SessionEvent::Logoff
+                | SessionEvent::Terminate
+        ) {
             self.processed
                 .retain(|_, record| record.identity.session_id != change.session_id);
             self.process_order

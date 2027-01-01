@@ -10,6 +10,7 @@ use mactype_service_contract::{
     RuntimeGenerationId, RuntimeGenerationPointer, StructuredServiceError, runtime_generation_id,
 };
 
+use crate::StartupError;
 use crate::protected_path::{has_reparse_ancestor, read_bounded_regular_file};
 
 const REQUIRED_RUNTIME_FILES: [&str; 6] = [
@@ -35,7 +36,7 @@ impl ProtectedRuntimeAssets {
     pub(crate) fn load(
         paths: &MachinePaths,
         pointer: &RuntimeGenerationPointer,
-    ) -> Result<Self, StructuredServiceError> {
+    ) -> Result<Self, StartupError> {
         let root = paths.runtime_versions().join(pointer.version());
         reject_reparse(&root)?;
         if !root.is_dir() {
@@ -43,7 +44,8 @@ impl ProtectedRuntimeAssets {
                 "active-runtime-unavailable",
                 "the protected active runtime generation is missing",
                 None,
-            ));
+            )
+            .into());
         }
 
         validate_runtime_file_set(&root)?;
@@ -120,7 +122,7 @@ impl ProtectedRuntimeAssets {
     }
 }
 
-pub(crate) fn validate_runtime_file_set(root: &Path) -> Result<(), StructuredServiceError> {
+pub(crate) fn validate_runtime_file_set(root: &Path) -> Result<(), StartupError> {
     let names = fs::read_dir(root)
         .map_err(|error| {
             StructuredServiceError::new(
@@ -144,7 +146,7 @@ pub(crate) fn validate_runtime_file_set(root: &Path) -> Result<(), StructuredSer
 
 fn validate_runtime_file_names(
     names: impl IntoIterator<Item = Result<OsString, StructuredServiceError>>,
-) -> Result<(), StructuredServiceError> {
+) -> Result<(), StartupError> {
     let mut count = 0;
     let mut actual = BTreeSet::new();
     for name in names
@@ -168,11 +170,11 @@ fn validate_runtime_file_names(
             .filter(|name| **name != "MacType.ini")
             .all(|name| actual.contains(*name))
     {
-        return Err(StructuredServiceError::new(
+        return Err(StartupError::Stopped(StructuredServiceError::new(
             RUNTIME_PROFILE_ABSENT_CODE,
             "the protected runtime has no generated profile, so the service stays stopped until setup publishes one",
             None,
-        ));
+        )));
     }
 
     if count != REQUIRED_RUNTIME_FILES.len()
@@ -185,7 +187,7 @@ fn validate_runtime_file_names(
             "runtime-file-set-invalid",
             "the protected runtime must contain exactly the fixed service, helpers, DLLs, and generated profile",
             None,
-        ));
+        ).into());
     }
     Ok(())
 }
@@ -215,6 +217,7 @@ mod tests {
 
     fn validate(names: &[&str]) -> Result<(), mactype_service_contract::StructuredServiceError> {
         validate_runtime_file_names(names.iter().map(|name| Ok(OsString::from(name))))
+            .map_err(crate::StartupError::into_error)
     }
 
     #[test]
@@ -264,7 +267,7 @@ mod tests {
                 panic!("validation enumerated beyond the fixed file-count bound")
             }));
 
-        let error = validate_runtime_file_names(names).unwrap_err();
+        let error = validate_runtime_file_names(names).unwrap_err().into_error();
 
         assert_eq!(error.code, "runtime-file-set-invalid");
     }
@@ -276,7 +279,7 @@ mod tests {
             .map(|name| Ok(OsString::from(name)))
             .chain(std::iter::once(Ok(non_unicode_name())));
 
-        let error = validate_runtime_file_names(names).unwrap_err();
+        let error = validate_runtime_file_names(names).unwrap_err().into_error();
 
         assert_eq!(error.code, "runtime-file-set-invalid");
         assert!(error.message.contains("non-Unicode"));

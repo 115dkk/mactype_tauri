@@ -146,19 +146,11 @@ fn fixed_helper_broker_selects_architecture_and_emits_only_the_strict_cli_contra
     );
 }
 
-struct ErrorLauncher {
-    kind: std::io::ErrorKind,
-    stage: HelperLaunchStage,
-    raw_os_error: Option<i32>,
-}
+struct ErrorLauncher<F>(F);
 
-impl HelperLauncher for ErrorLauncher {
+impl<F: Fn() -> HelperLaunchError> HelperLauncher for ErrorLauncher<F> {
     fn launch(&self, _invocation: &HelperInvocation) -> Result<HelperOutput, HelperLaunchError> {
-        let error = self
-            .raw_os_error
-            .map(std::io::Error::from_raw_os_error)
-            .unwrap_or_else(|| std::io::Error::new(self.kind, "synthetic launcher failure"));
-        Err(HelperLaunchError::new(self.stage, error))
+        Err((self.0)())
     }
 }
 
@@ -167,11 +159,7 @@ fn interrupted_helper_is_a_service_stop_cancellation() {
     let (_base, runtime) = runtime();
     let broker = FixedHelperBroker::new(
         &runtime,
-        ErrorLauncher {
-            kind: std::io::ErrorKind::Interrupted,
-            stage: HelperLaunchStage::BeforeResume,
-            raw_os_error: None,
-        },
+        ErrorLauncher(|| HelperLaunchError::service_stop(HelperLaunchStage::BeforeResume, "stop")),
         discard_events(),
     );
     let result = broker.inject(&InjectionRequest {
@@ -193,11 +181,12 @@ fn before_resume_permission_denied_preserves_launch_failure_and_win32_code() {
     let (_base, runtime) = runtime();
     let broker = FixedHelperBroker::new(
         &runtime,
-        ErrorLauncher {
-            kind: std::io::ErrorKind::PermissionDenied,
-            stage: HelperLaunchStage::BeforeResume,
-            raw_os_error: Some(5),
-        },
+        ErrorLauncher(|| {
+            HelperLaunchError::new(
+                HelperLaunchStage::BeforeResume,
+                std::io::Error::from_raw_os_error(5),
+            )
+        }),
         discard_events(),
     );
     let result = broker.inject(&x64_request(&runtime));
@@ -212,11 +201,12 @@ fn before_resume_launch_failure_never_claims_unknown_target_cleanup() {
     let (_base, runtime) = runtime();
     let broker = FixedHelperBroker::new(
         &runtime,
-        ErrorLauncher {
-            kind: std::io::ErrorKind::InvalidInput,
-            stage: HelperLaunchStage::BeforeResume,
-            raw_os_error: None,
-        },
+        ErrorLauncher(|| {
+            HelperLaunchError::new(
+                HelperLaunchStage::BeforeResume,
+                std::io::ErrorKind::InvalidInput.into(),
+            )
+        }),
         discard_events(),
     );
     let result = broker.inject(&InjectionRequest {
@@ -239,11 +229,7 @@ fn post_resume_service_stop_is_terminal_cleanup_unknown() {
     let (_base, runtime) = runtime();
     let broker = FixedHelperBroker::new(
         &runtime,
-        ErrorLauncher {
-            kind: std::io::ErrorKind::Interrupted,
-            stage: HelperLaunchStage::AfterResume,
-            raw_os_error: None,
-        },
+        ErrorLauncher(|| HelperLaunchError::service_stop(HelperLaunchStage::AfterResume, "stop")),
         discard_events(),
     );
     let result = broker.inject(&InjectionRequest {
@@ -265,11 +251,7 @@ fn absolute_helper_timeout_is_terminal_cleanup_unknown() {
     let (_base, runtime) = runtime();
     let broker = FixedHelperBroker::new(
         &runtime,
-        ErrorLauncher {
-            kind: std::io::ErrorKind::TimedOut,
-            stage: HelperLaunchStage::AfterResume,
-            raw_os_error: None,
-        },
+        ErrorLauncher(|| HelperLaunchError::deadline(HelperLaunchStage::AfterResume, "timeout")),
         discard_events(),
     );
     let result = broker.inject(&InjectionRequest {
@@ -1106,11 +1088,8 @@ fn renderer_verification_preserves_helper_launch_and_cleanup_failures() {
             "helper-launch-failed-cleanup-unknown",
         ),
     ] {
-        let launcher = ErrorLauncher {
-            kind: std::io::ErrorKind::PermissionDenied,
-            stage,
-            raw_os_error: Some(5),
-        };
+        let launcher =
+            ErrorLauncher(|| HelperLaunchError::new(stage, std::io::Error::from_raw_os_error(5)));
         let broker = FixedHelperBroker::new(&runtime, &launcher, discard_events());
 
         let result = broker.inject(&x64_request(&runtime));

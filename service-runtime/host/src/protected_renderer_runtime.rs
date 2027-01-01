@@ -5,6 +5,7 @@ use mactype_service_contract::{
     RendererRuntimeBinding, RuntimeGenerationPointer, StructuredServiceError, UnityFontHookPolicy,
 };
 
+use crate::StartupError;
 use crate::profile_runtime::{
     ProtectedProfileSnapshot, ensure_activation_state_is_stable, read_active_profile_pointer,
     read_active_runtime_pointer,
@@ -22,6 +23,10 @@ pub struct ProtectedRendererRuntime {
 
 impl ProtectedRendererRuntime {
     pub fn load(paths: MachinePaths) -> Result<Self, StructuredServiceError> {
+        Self::load_for_start(paths).map_err(StartupError::into_error)
+    }
+
+    pub(crate) fn load_for_start(paths: MachinePaths) -> Result<Self, StartupError> {
         Self::load_with_stability_hook(paths, || {})
     }
 
@@ -33,13 +38,10 @@ impl ProtectedRendererRuntime {
     where
         F: FnOnce(),
     {
-        Self::load_with_stability_hook(paths, hook)
+        Self::load_with_stability_hook(paths, hook).map_err(StartupError::into_error)
     }
 
-    fn load_with_stability_hook<F>(
-        paths: MachinePaths,
-        hook: F,
-    ) -> Result<Self, StructuredServiceError>
+    fn load_with_stability_hook<F>(paths: MachinePaths, hook: F) -> Result<Self, StartupError>
     where
         F: FnOnce(),
     {
@@ -57,7 +59,7 @@ impl ProtectedRendererRuntime {
                 "renderer-runtime-binding-changed",
                 "the active profile or runtime pointer changed while the renderer binding was verified",
                 None,
-            ));
+            ).into());
         }
         let verified_assets = ProtectedRuntimeAssets::load(&paths, &after.runtime)?;
         let verified_profile =
@@ -69,7 +71,7 @@ impl ProtectedRendererRuntime {
                 "renderer-runtime-content-changed",
                 "the protected profile or runtime content changed while the renderer binding was verified",
                 None,
-            ));
+            ).into());
         }
 
         let binding = RendererRuntimeBinding::new(
@@ -117,7 +119,7 @@ struct ActivePointerPair {
 }
 
 impl ActivePointerPair {
-    fn capture(paths: &MachinePaths) -> Result<Self, StructuredServiceError> {
+    fn capture(paths: &MachinePaths) -> Result<Self, StartupError> {
         ensure_activation_state_is_stable(paths)?;
         let (profile_bytes, profile) = read_active_profile_pointer(paths)?;
         let (runtime_bytes, runtime) = read_active_runtime_pointer(paths)?;

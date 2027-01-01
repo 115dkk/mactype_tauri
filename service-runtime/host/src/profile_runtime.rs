@@ -11,6 +11,7 @@ use mactype_service_contract::{
     validate_protected_renderer_profile,
 };
 
+use crate::StartupError;
 use crate::protected_path::{MAX_POINTER_BYTES, has_reparse_ancestor, read_bounded_regular_file};
 
 pub const ACTIVE_PROFILE_ABSENT_CODE: &str = "active-profile-absent";
@@ -137,28 +138,28 @@ pub(crate) fn ensure_activation_state_is_stable(
 
 pub(crate) fn read_active_profile_pointer(
     paths: &MachinePaths,
-) -> Result<(Vec<u8>, GenerationPointer), StructuredServiceError> {
+) -> Result<(Vec<u8>, GenerationPointer), StartupError> {
     let path = paths.active_profile();
     reject_reparse(path)?;
     let bytes = read_bounded_regular_file(path, MAX_POINTER_BYTES).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
-            StructuredServiceError::new(
+            StartupError::Stopped(StructuredServiceError::new(
                 ACTIVE_PROFILE_ABSENT_CODE,
                 "no profile has been published yet, so the service stays stopped until setup publishes one",
                 None,
-            )
+            ))
         } else if error.kind() == io::ErrorKind::InvalidData {
             StructuredServiceError::new(
                 "active-profile-invalid",
                 "the protected active profile pointer is not a bounded regular file",
                 None,
-            )
+            ).into()
         } else {
             StructuredServiceError::new(
                 "active-profile-unavailable",
                 "the protected active profile pointer could not be read",
                 None,
-            )
+            ).into()
         }
     })?;
     let pointer = serde_json::from_slice(&bytes).map_err(|_| {

@@ -125,6 +125,26 @@ mod tests {
     }
 
     #[test]
+    fn shared_gallery_deletion() {
+        for case in crate::gallery_cases()["delete"].as_array().unwrap() {
+            let root = test_root("gallery");
+            let path = root.join("Recent.ini");
+            write_profile(&path);
+            let result = delete_profile_with(
+                &path,
+                &root,
+                Some(Path::new(case[0].as_str().unwrap())),
+                &ProfileState::default(),
+                || None,
+                removing_recycler,
+            );
+            assert_eq!(result.is_ok(), case[1]);
+            assert_eq!(!path.exists(), case[1]);
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
     fn deletion_recycles_profile_and_backup_without_replacing_another_open_profile() {
         let root = test_root("profile-and-backup");
         let personal = root.join("personal");

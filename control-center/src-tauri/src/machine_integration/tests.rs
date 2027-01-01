@@ -92,6 +92,21 @@ fn designation_status(
 }
 
 #[test]
+fn shared_gallery_designation() {
+    for case in crate::gallery_cases()["designation"].as_array().unwrap() {
+        let mut service = ready_auto_service();
+        service.runtime = serde_json::from_value(case[0].clone()).unwrap();
+        let mut backend = FakeMachineBackend {
+            status: Some(service),
+            ..Default::default()
+        };
+        let effect =
+            designate_run_profile_with(&mut backend, b"[FreeType]\nNormalWeight=1").unwrap();
+        assert_eq!(serde_json::json!(effect), case[1]);
+    }
+}
+
+#[test]
 fn designation_plan_covers_live_hold_and_local_only_states() {
     let running = ready_auto_service();
     let stopped_current = SystemServiceStatus {

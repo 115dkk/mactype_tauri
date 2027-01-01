@@ -4,6 +4,11 @@ mod app;
 mod bounded_io;
 mod desktop_shell;
 mod diagnostics;
+
+#[cfg(test)]
+fn gallery_cases() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../../shared/gallery-rule-cases.json")).unwrap()
+}
 mod execution;
 mod fonts;
 mod generated_settings;

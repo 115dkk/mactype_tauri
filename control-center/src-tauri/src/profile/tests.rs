@@ -17,6 +17,40 @@ fn temp_profile(bytes: &[u8]) -> PathBuf {
 }
 
 #[test]
+fn shared_gallery_profile_rules() {
+    let cases = crate::gallery_cases();
+    for case in cases["substitution"].as_array().unwrap() {
+        let path = temp_profile(
+            format!(
+                "[General]\nFontSubstitutes={}\n[FontSubstitutes]\nArial=Inter\n",
+                case[0]
+            )
+            .as_bytes(),
+        );
+        let rules = preview_font_substitutes(path.to_string_lossy().into_owned()).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(serde_json::json!(rules), case[1]);
+    }
+    let path = temp_profile(b"[FreeType]\nNormalWeight=1\n");
+    let state = ProfileState::default();
+    commands::open_profile(path.to_string_lossy().into_owned(), &state).unwrap();
+    for case in cases["history"].as_array().unwrap() {
+        let snapshot = match case[0].as_str().unwrap() {
+            "edit" => commands::update_profile_setting("normal_weight".into(), 3.0, &state),
+            "undo" => commands::undo_profile(&state),
+            "redo" => commands::redo_profile(&state),
+            "discard" => commands::discard_profile_changes(&state),
+            _ => panic!(),
+        }
+        .unwrap();
+        assert_eq!(snapshot.values["normal_weight"], case[1].as_f64().unwrap());
+        assert_eq!(snapshot.can_undo, case[2]);
+        assert_eq!(snapshot.can_redo, case[3]);
+    }
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn preview_substitutes_read_saved_profile_without_replacing_dirty_editor() {
     let edited_path = temp_profile(
         b"[General]\nFontSubstitutes=0\n[FreeType]\nNormalWeight=1\n[FontSubstitutes]\nSegoe UI=Pretendard\n",

@@ -59,7 +59,8 @@ const initialGalleryProfiles: ReadonlyArray<ProfileEntry> = [
   { name: "Recent", path: recentGalleryProfile.path, displayPath: recentGalleryProfile.displayPath },
 ];
 
-const sameReference = (left: string, right: string) => left.toLocaleLowerCase() === right.toLocaleLowerCase();
+const reference = (path: string) => path.replaceAll("/", "\\").toLowerCase();
+const sameReference = (left: string, right: string) => reference(left) === reference(right);
 
 interface BrowserGalleryProfileState {
   previewFontSubstitutes(path: string): ReadonlyArray<string>;

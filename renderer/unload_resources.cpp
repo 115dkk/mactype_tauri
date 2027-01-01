@@ -9,10 +9,6 @@
 #include <atomic>
 #include <mutex>
 
-#ifdef INFINALITY
-#include <freetype/ftenv.h>
-#endif
-
 class FreeTypeFontEngine;
 extern FreeTypeFontEngine* g_pFTEngine;
 extern FT_Library freetype_library;
@@ -34,9 +30,6 @@ bool DrainProcessRendererResourcesOutsideLoaderLock() noexcept
 		std::call_once(g_rendererResourceDrainOnce, [] {
 			if (g_pFTEngine != nullptr)
 				DestroyFreeTypeFontEngine();
-#ifdef INFINALITY
-			FT_freeEnv();
-#endif
 			if (freetype_library != nullptr)
 				FontLFree();
 			ClearProcessProfileRuntimeForQuietUnload();

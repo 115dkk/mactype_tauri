@@ -21,8 +21,8 @@ use mactype_service_host::{
     InitializedRuntime, InjectionBroker, InjectionRequest, InspectionEvidence,
     ObserverRecoveryPolicy, ProcessArchitecture, ProcessEventSource, ProcessIdentity,
     ProcessInspection, ProcessInspectionError, ProcessInspector, RuntimeInitializer,
-    ServiceRuntime, SessionChange, StopSignal, SystemCallDisablePolicy, TargetLifecycle,
-    TargetLiveness, initialize_process_orchestration,
+    ServiceRuntime, SessionChange, StartupError, StopSignal, SystemCallDisablePolicy,
+    TargetLifecycle, TargetLiveness, initialize_process_orchestration,
     initialize_process_orchestration_with_profile_policies,
 };
 
@@ -163,11 +163,12 @@ struct RecoveryInitializer {
 }
 
 impl RuntimeInitializer for RecoveryInitializer {
-    fn initialize(&self) -> Result<InitializedRuntime, StructuredServiceError> {
+    fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_with_recovery_source(
             self.source.lock().unwrap().take().unwrap(),
             self.requests.clone(),
         )
+        .map_err(Into::into)
     }
 }
 
@@ -232,7 +233,7 @@ struct TestInitializer {
 }
 
 impl RuntimeInitializer for TestInitializer {
-    fn initialize(&self) -> Result<InitializedRuntime, StructuredServiceError> {
+    fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
             900,
@@ -246,6 +247,7 @@ impl RuntimeInitializer for TestInitializer {
             }),
             discard_events(),
         )
+        .map_err(Into::into)
     }
 }
 
@@ -518,7 +520,7 @@ struct FrozenInitializer {
 }
 
 impl RuntimeInitializer for FrozenInitializer {
-    fn initialize(&self) -> Result<InitializedRuntime, StructuredServiceError> {
+    fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
             900,
@@ -534,6 +536,7 @@ impl RuntimeInitializer for FrozenInitializer {
             }),
             discard_events(),
         )
+        .map_err(Into::into)
     }
 }
 
@@ -615,7 +618,7 @@ struct TerminalInitializer {
 }
 
 impl RuntimeInitializer for TerminalInitializer {
-    fn initialize(&self) -> Result<InitializedRuntime, StructuredServiceError> {
+    fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
             900,
@@ -629,6 +632,7 @@ impl RuntimeInitializer for TerminalInitializer {
             }),
             discard_events(),
         )
+        .map_err(Into::into)
     }
 }
 
@@ -701,7 +705,7 @@ struct RecoveringInitializer {
 }
 
 impl RuntimeInitializer for RecoveringInitializer {
-    fn initialize(&self) -> Result<InitializedRuntime, StructuredServiceError> {
+    fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
             900,
@@ -719,6 +723,7 @@ impl RuntimeInitializer for RecoveringInitializer {
             }),
             discard_events(),
         )
+        .map_err(Into::into)
     }
 }
 
@@ -816,7 +821,7 @@ struct VanishedTargetInitializer {
 }
 
 impl RuntimeInitializer for VanishedTargetInitializer {
-    fn initialize(&self) -> Result<InitializedRuntime, StructuredServiceError> {
+    fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
             900,
@@ -834,6 +839,7 @@ impl RuntimeInitializer for VanishedTargetInitializer {
             }),
             self.events.clone(),
         )
+        .map_err(Into::into)
     }
 }
 
@@ -1028,7 +1034,7 @@ struct TargetInspectionRaceInitializer {
 }
 
 impl RuntimeInitializer for TargetInspectionRaceInitializer {
-    fn initialize(&self) -> Result<InitializedRuntime, StructuredServiceError> {
+    fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
             900,
@@ -1053,6 +1059,7 @@ impl RuntimeInitializer for TargetInspectionRaceInitializer {
             }),
             discard_events(),
         )
+        .map_err(Into::into)
     }
 }
 
@@ -1117,7 +1124,7 @@ struct TelemetryInitializer {
 }
 
 impl RuntimeInitializer for TelemetryInitializer {
-    fn initialize(&self) -> Result<InitializedRuntime, StructuredServiceError> {
+    fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
             900,
@@ -1133,6 +1140,7 @@ impl RuntimeInitializer for TelemetryInitializer {
             }),
             discard_events(),
         )
+        .map_err(Into::into)
     }
 }
 

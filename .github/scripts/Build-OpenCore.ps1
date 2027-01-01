@@ -14,7 +14,6 @@ if (-not $artifactRoot.StartsWith($artifactBoundary + [System.IO.Path]::Director
 $freetypeRoot = Join-Path $dependencyRoot 'freetype'
 $iniParserRoot = Join-Path $dependencyRoot 'IniParser'
 $detoursRoot = Join-Path $dependencyRoot 'Detours'
-$wow64extRoot = Join-Path $dependencyRoot 'wow64ext'
 
 $msbuildCommand = Get-Command msbuild -ErrorAction SilentlyContinue
 $msbuild = if ($msbuildCommand) {
@@ -66,7 +65,6 @@ function Sync-Dependency([string] $Url, [string] $Path, [string] $Commit) {
 Sync-Dependency -Url 'https://github.com/snowie2000/freetype.git' -Path $freetypeRoot -Commit 'ef771574d04721baf45a1b66bfb4692193603088'
 Sync-Dependency -Url 'https://github.com/snowie2000/IniParser.git' -Path $iniParserRoot -Commit 'a457397ffa9d20e8df43e2c143c60da78c16c059'
 Sync-Dependency -Url 'https://github.com/microsoft/Detours.git' -Path $detoursRoot -Commit 'd644ce94e8c7f7f5a31591577c78134ea3ac1fae'
-Sync-Dependency -Url 'https://github.com/snowie2000/rewolf-wow64ext.git' -Path $wow64extRoot -Commit '667359c7967249dd9d28d8f8cef65b60e7e2d963'
 
 # MacType calls a private extension that is not part of upstream FreeType's
 # ABI. A matching SHA is necessary but not sufficient: fail closed if the
@@ -140,12 +138,6 @@ $detours64 = Get-ChildItem -LiteralPath $detoursRoot -Recurse -File -Filter 'det
 if (-not $detours64) { throw 'Detours x64 library was not produced.' }
 Copy-Item -LiteralPath $detours64.FullName -Destination (Join-Path $libraryRoot 'detours64.lib') -Force
 Copy-Item -LiteralPath $detours64.FullName -Destination (Join-Path $root 'detours64.lib') -Force
-
-$wow64Solution = Join-Path $wow64extRoot 'src\wow64ext.sln'
-& $msbuild $wow64Solution /m /t:Rebuild /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143 /p:WindowsTargetPlatformVersion=10.0
-$wow64Library = Get-ChildItem -LiteralPath $wow64extRoot -Recurse -File -Filter 'wow64ext.lib' | Sort-Object Length -Descending | Select-Object -First 1
-if (-not $wow64Library) { throw 'wow64ext x86 library was not produced.' }
-Copy-Item -LiteralPath $wow64Library.FullName -Destination (Join-Path $libraryRoot 'wow64ext.lib') -Force
 
 $env:FREETYPE_PATH = $freetypeRoot
 $env:INI_PARSER_PATH = $iniParserRoot

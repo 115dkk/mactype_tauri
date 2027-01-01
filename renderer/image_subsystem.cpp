@@ -12,39 +12,25 @@ namespace image_subsystem {
 namespace {
 
 constexpr std::size_t kMaximumReadBytes = 64U * 1024U;
-constexpr std::size_t kDosMagicOffset = 0;
-constexpr std::size_t kPeOffsetOffset = 0x3c;
-constexpr std::size_t kCoffHeaderSize = 20;
 constexpr std::size_t kOptionalMagicOffset = 0;
 constexpr std::size_t kSubsystemOffset = 68;
 
-bool Contains(
-    std::size_t total,
-    std::size_t offset,
-    std::size_t length) noexcept
+bool ReadExact(HANDLE file, void* data, DWORD size) noexcept
 {
-    return offset <= total && length <= total - offset;
+    DWORD bytesRead = 0;
+    return ReadFile(file, data, size, &bytesRead, nullptr) && bytesRead == size;
 }
 
-template <typename Value>
-bool ReadValue(
-    const unsigned char* bytes,
-    std::size_t size,
-    std::size_t offset,
-    Value& value) noexcept
+struct ImageHeader
 {
-    if (!Contains(size, offset, sizeof(Value)))
-        return false;
-    std::memcpy(&value, bytes + offset, sizeof(Value));
-    return true;
-}
+    ImageSubsystem subsystem = ImageSubsystem::unavailable;
+    bool x64 = false;
+};
 
-} // namespace
-
-ImageSubsystem Classify(const wchar_t* imagePath) noexcept
+ImageHeader ReadImageHeader(const wchar_t* imagePath, std::size_t limit) noexcept
 {
     if (imagePath == nullptr || *imagePath == L'\0')
-        return ImageSubsystem::unavailable;
+        return {};
 
     try
     {
@@ -55,70 +41,65 @@ ImageSubsystem Classify(const wchar_t* imagePath) noexcept
                 nullptr, OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
         if (!input)
-            return ImageSubsystem::unavailable;
+            return {};
 
-        std::vector<unsigned char> bytes(kMaximumReadBytes);
-        DWORD bytesRead = 0;
-        if (!ReadFile(
-                input.get(), bytes.data(), static_cast<DWORD>(bytes.size()),
-                &bytesRead, nullptr))
-            return ImageSubsystem::unavailable;
-        const std::size_t size = bytesRead;
+        IMAGE_DOS_HEADER dos{};
+        if (!ReadExact(input.get(), &dos, sizeof(dos)) ||
+            dos.e_magic != IMAGE_DOS_SIGNATURE ||
+            dos.e_lfanew < static_cast<LONG>(sizeof(dos)))
+            return {};
 
-        std::uint16_t dosMagic = 0;
-        std::int32_t signedPeOffset = 0;
-        if (!ReadValue(bytes.data(), size, kDosMagicOffset, dosMagic) ||
-            dosMagic != 0x5a4d ||
-            !ReadValue(bytes.data(), size, kPeOffsetOffset, signedPeOffset) ||
-            signedPeOffset < 0x40)
-            return ImageSubsystem::unavailable;
-        const std::size_t peOffset = static_cast<std::size_t>(signedPeOffset);
+        LARGE_INTEGER peOffset{};
+        peOffset.QuadPart = dos.e_lfanew;
+        DWORD signature = 0;
+        IMAGE_FILE_HEADER coff{};
+        const std::size_t optionalOffset =
+            static_cast<std::size_t>(dos.e_lfanew) + sizeof(signature) + sizeof(coff);
+        if (optionalOffset > limit ||
+            !SetFilePointerEx(input.get(), peOffset, nullptr, FILE_BEGIN) ||
+            !ReadExact(input.get(), &signature, sizeof(signature)) ||
+            signature != IMAGE_NT_SIGNATURE ||
+            !ReadExact(input.get(), &coff, sizeof(coff)) ||
+            coff.SizeOfOptionalHeader > limit - optionalOffset ||
+            coff.SizeOfOptionalHeader < kSubsystemOffset + sizeof(WORD))
+            return {};
 
-        std::uint32_t peSignature = 0;
-        if (!ReadValue(bytes.data(), size, peOffset, peSignature) ||
-            peSignature != 0x00004550)
-            return ImageSubsystem::unavailable;
-        constexpr std::size_t peSignatureSize = sizeof(peSignature);
-        if (!Contains(size, peOffset, peSignatureSize + kCoffHeaderSize))
-            return ImageSubsystem::unavailable;
-        const std::size_t coffOffset = peOffset + peSignatureSize;
+        std::vector<unsigned char> bytes(coff.SizeOfOptionalHeader);
+        if (!ReadExact(input.get(), bytes.data(), coff.SizeOfOptionalHeader))
+            return {};
 
-        std::uint16_t optionalHeaderSize = 0;
-        constexpr std::size_t sizeOfOptionalHeaderOffset = 16;
-        if (!ReadValue(
-                bytes.data(), size,
-                coffOffset + sizeOfOptionalHeaderOffset,
-                optionalHeaderSize))
-            return ImageSubsystem::unavailable;
-        constexpr std::size_t requiredOptionalBytes =
-            kSubsystemOffset + sizeof(std::uint16_t);
-        if (optionalHeaderSize < requiredOptionalBytes)
-            return ImageSubsystem::unavailable;
-        const std::size_t optionalOffset = coffOffset + kCoffHeaderSize;
-        if (!Contains(size, optionalOffset, optionalHeaderSize))
-            return ImageSubsystem::unavailable;
-
-        std::uint16_t optionalMagic = 0;
-        std::uint16_t subsystem = 0;
-        if (!ReadValue(
-                bytes.data(), size,
-                optionalOffset + kOptionalMagicOffset, optionalMagic) ||
-            (optionalMagic != 0x10b && optionalMagic != 0x20b) ||
-            !ReadValue(
-                bytes.data(), size,
-                optionalOffset + kSubsystemOffset, subsystem))
-            return ImageSubsystem::unavailable;
-
+        WORD optionalMagic = 0;
+        WORD subsystem = 0;
+        std::memcpy(&optionalMagic, bytes.data() + kOptionalMagicOffset, sizeof(optionalMagic));
+        std::memcpy(&subsystem, bytes.data() + kSubsystemOffset, sizeof(subsystem));
+        if (optionalMagic != IMAGE_NT_OPTIONAL_HDR32_MAGIC &&
+            optionalMagic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+            return {};
+        const bool x64 = coff.Machine == IMAGE_FILE_MACHINE_AMD64 &&
+            optionalMagic == IMAGE_NT_OPTIONAL_HDR64_MAGIC &&
+            coff.SizeOfOptionalHeader >= sizeof(IMAGE_OPTIONAL_HEADER64);
         if (subsystem == 3)
-            return ImageSubsystem::console;
+            return {ImageSubsystem::console, x64};
         if (subsystem == 2)
-            return ImageSubsystem::gui;
-        return ImageSubsystem::other;
+            return {ImageSubsystem::gui, x64};
+        return {ImageSubsystem::other, x64};
     }
     catch (...)
     {
-        return ImageSubsystem::unavailable;
+        return {};
     }
+}
+
+} // namespace
+
+ImageSubsystem Classify(const wchar_t* imagePath) noexcept
+{
+    return ReadImageHeader(imagePath, kMaximumReadBytes).subsystem;
+}
+
+bool IsX64PE(const wchar_t* imagePath) noexcept
+{
+    return ReadImageHeader(imagePath, SIZE_MAX).x64;
 }
 
 } // namespace image_subsystem

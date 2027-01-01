@@ -1,8 +1,8 @@
-import { AlertTriangle, Check, PowerOff, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Check, PowerOff } from "lucide-react";
 import { useState } from "react";
 import type { ShellProps } from "../../app/shell";
 import { SwitchControl } from "../../components/SwitchControl";
-import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryNoticeAndActions, SystemServiceControls, SystemServiceDetails } from "../../features/execution/ExecutionParts";
+import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryActions, ServiceSummaryNotice, SystemServiceControls, SystemServiceDetails } from "../../features/execution/ExecutionParts";
 import { useExecutionModel } from "../../features/execution/useExecutionModel";
 import { useI18n } from "../../i18n/i18n";
 import { CupertinoFootnote, CupertinoGroup, CupertinoPage, CupertinoRow, CupertinoSection } from "./CupertinoParts";
@@ -71,9 +71,9 @@ export function CupertinoExecution({ shell }: { shell: ShellProps }) {
             hero
             leading={<span className="cupertino-okc" data-tone={heroTone}>{heroIcon}</span>}
             title={t(serviceSummary.statusKey)}
-            value={!model.legacy.legacyTrayResolution && <div className="cupertino-summary-actions"><ServiceSummaryNoticeAndActions model={model} /></div>}
+            value={!model.legacy.legacyTrayResolution && <div className="cupertino-summary-actions"><ServiceSummaryActions model={model} /></div>}
           />
-          {serviceSummary.notice && !model.legacy.legacyTrayResolution && <div className="cupertino-row cupertino-row-notice"><ShieldAlert aria-hidden="true" size={14} strokeWidth={1.8} /><div><strong>{t(serviceSummary.notice.titleKey)}</strong>{serviceSummary.notice.descriptionKey && <p>{t(serviceSummary.notice.descriptionKey)}</p>}</div></div>}
+          <ServiceSummaryNotice model={model} />
           <LegacyTrayConflict model={model} />
         </CupertinoGroup>
       </div>

@@ -16,22 +16,6 @@ export const routineEventCodes: ReadonlyArray<string> = ["app-started", "preview
 export const eventSeverities: ReadonlyArray<EventSeverity> = ["info", "notice", "warning", "error"];
 export const eventAreas: ReadonlyArray<EventArea> = ["service", "setup", "profile", "preview", "injection", "control-center", "tray"];
 
-/* The overview feed: routine and noteworthy events only, newest last,
-   refreshed whenever the backend reports new lines. */
-export function useRecentActivity() {
-  const [events, setEvents] = useState<ReadonlyArray<EventRecord>>([]);
-  const [summary, setSummary] = useState<EventLogSummary | null>(null);
-  const refresh = useCallback(() => {
-    void runtime().loadRecentActivity().then(setEvents).catch(() => undefined);
-    void runtime().loadEventLogSummary().then(setSummary).catch(() => undefined);
-  }, []);
-  useEffect(() => {
-    refresh();
-    return runtime().subscribeEventLog(refresh);
-  }, [refresh]);
-  return { events, summary, refresh };
-}
-
 export interface EventLogFilters {
   severities: ReadonlySet<EventSeverity>;
   areas: ReadonlySet<EventArea>;

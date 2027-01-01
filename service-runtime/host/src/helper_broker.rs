@@ -65,12 +65,40 @@ pub enum HelperLaunchStage {
 #[derive(Debug)]
 pub struct HelperLaunchError {
     stage: HelperLaunchStage,
+    cause: HelperLaunchCause,
     source: io::Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HelperLaunchCause {
+    ServiceStop,
+    Deadline,
+    Io,
 }
 
 impl HelperLaunchError {
     pub fn new(stage: HelperLaunchStage, source: io::Error) -> Self {
-        Self { stage, source }
+        Self {
+            stage,
+            cause: HelperLaunchCause::Io,
+            source,
+        }
+    }
+
+    pub fn service_stop(stage: HelperLaunchStage, message: &'static str) -> Self {
+        Self {
+            stage,
+            cause: HelperLaunchCause::ServiceStop,
+            source: io::Error::new(io::ErrorKind::Interrupted, message),
+        }
+    }
+
+    pub fn deadline(stage: HelperLaunchStage, message: &'static str) -> Self {
+        Self {
+            stage,
+            cause: HelperLaunchCause::Deadline,
+            source: io::Error::new(io::ErrorKind::TimedOut, message),
+        }
     }
 
     pub fn after_resume(source: io::Error) -> Self {
@@ -197,37 +225,28 @@ where
         let invocation = self.invocation(request);
         match self.launcher.launch(&invocation) {
             Ok(output) => parse_output(request, output),
-            Err(error)
-                if error.stage() == HelperLaunchStage::BeforeResume
-                    && error.kind() == io::ErrorKind::Interrupted =>
-            {
-                BrokerResult::new(
-                    BrokerDisposition::Cancelled,
-                    "helper-cancelled-service-stop",
-                    error.raw_os_error().map(|code| code as u32),
-                )
-            }
             Err(error) => {
-                let (disposition, code) = if error.stage() == HelperLaunchStage::BeforeResume {
-                    (
+                let (disposition, code) = match (error.stage(), error.cause) {
+                    (HelperLaunchStage::BeforeResume, HelperLaunchCause::ServiceStop) => (
+                        BrokerDisposition::Cancelled,
+                        "helper-cancelled-service-stop",
+                    ),
+                    (HelperLaunchStage::BeforeResume, _) => (
                         BrokerDisposition::LaunchFailed,
                         "helper-launch-failed-before-resume",
-                    )
-                } else if error.kind() == io::ErrorKind::Interrupted {
-                    (
+                    ),
+                    (HelperLaunchStage::AfterResume, HelperLaunchCause::ServiceStop) => (
                         BrokerDisposition::UncertainCleanup,
                         "helper-service-stop-cleanup-unknown",
-                    )
-                } else if error.kind() == io::ErrorKind::TimedOut {
-                    (
+                    ),
+                    (HelperLaunchStage::AfterResume, HelperLaunchCause::Deadline) => (
                         BrokerDisposition::UncertainCleanup,
                         "helper-absolute-timeout-cleanup-unknown",
-                    )
-                } else {
-                    (
+                    ),
+                    (HelperLaunchStage::AfterResume, HelperLaunchCause::Io) => (
                         BrokerDisposition::UncertainCleanup,
                         "helper-launch-failed-cleanup-unknown",
-                    )
+                    ),
                 };
                 BrokerResult::new(
                     disposition,

@@ -3,6 +3,7 @@ import type { SystemServiceStatus, LegacyMacTrayStatus } from "../../app/model";
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type RefObject, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ExecutionStatus, ManualLaunchCandidate, SystemServiceAction } from "../../app/model";
 import { projectExecutionView } from "../../app/executionViewModel";
+import { useExecutionStatus } from "../../app/useExecutionStatus";
 import { operationErrorMessage } from "../../app/operationError";
 import { runtime } from "../../app/runtimeAdapter";
 import { useI18n } from "../../i18n/i18n";
@@ -96,7 +97,7 @@ export interface ExecutionModel {
 
 export function useExecutionModel({ ciSmoke = false, onReady }: ExecutionModelOptions = {}): ExecutionModel {
   const { t } = useI18n();
-  const [status, setStatus] = useState<ExecutionStatus | null>(null);
+  const { status, setStatus, load } = useExecutionStatus();
   const [target, setTarget] = useState("");
   const [argumentsText, setArgumentsText] = useState("");
   const [candidates, setCandidates] = useState<ReadonlyArray<ManualLaunchCandidate> | null>(null);
@@ -124,8 +125,7 @@ export function useExecutionModel({ ciSmoke = false, onReady }: ExecutionModelOp
 
   const refresh = useCallback(async () => {
     try {
-      const nextStatus = await runtime().loadExecutionStatus();
-      setStatus(nextStatus);
+      const nextStatus = await load();
       setError(null);
       if (ciSmoke) {
         if (!nextStatus.injectionReady || !nextStatus.activeProfile) {
@@ -139,7 +139,7 @@ export function useExecutionModel({ ciSmoke = false, onReady }: ExecutionModelOp
       setError(message);
       if (ciSmoke) void runtime().reportFrontendFailure("execution", message).catch(() => undefined);
     }
-  }, [ciSmoke]);
+  }, [ciSmoke, load]);
 
   useEffect(() => {
     void refresh();

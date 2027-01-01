@@ -20,6 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="run.cpp" />
+    <ClCompile Include="renderer\image_subsystem.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="macloader.rc" />

@@ -1,20 +1,11 @@
 #include "../../../renderer/module_name.h"
 
-#include <cstdlib>
+#include "test_support.h"
 #include <iostream>
 
 #include <windows.h>
 
 namespace {
-
-void Require(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 struct SmallStackProbe
 {

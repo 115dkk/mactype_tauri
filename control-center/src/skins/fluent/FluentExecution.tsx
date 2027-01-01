@@ -1,8 +1,8 @@
-import { AlertTriangle, CircleCheck, Info, Layers, ListChecks, Power, PowerOff, RefreshCw, ShieldAlert, Terminal } from "lucide-react";
+import { AlertTriangle, CircleCheck, Info, Layers, ListChecks, Power, PowerOff, RefreshCw, Terminal } from "lucide-react";
 import { useState } from "react";
 import type { ShellProps } from "../../app/shell";
 import { SwitchControl } from "../../components/SwitchControl";
-import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryNoticeAndActions, SystemServiceControls } from "../../features/execution/ExecutionParts";
+import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryActions, ServiceSummaryNotice, SystemServiceControls } from "../../features/execution/ExecutionParts";
 import { useExecutionModel } from "../../features/execution/useExecutionModel";
 import { useI18n } from "../../i18n/i18n";
 import { FluentCard, FluentCards, FluentPage, FluentSection, FluentState, FluentSubRow } from "./FluentParts";
@@ -13,7 +13,6 @@ export function FluentExecution({ shell }: { shell: ShellProps }) {
   const { t } = useI18n();
   const model = useExecutionModel({ ciSmoke: shell.operations.ciSmoke, onReady: () => shell.operations.reportReady("execution") });
   const { status, serviceSummary, systemInjectionAction } = model.service;
-  const restartNotice = serviceSummary.notice?.kind === "restart-pending" && !model.legacy.legacyTrayResolution ? serviceSummary.notice : null;
   const [expanded, setExpanded] = useState<Expanded>("system");
   const toggle = (kind: Exclude<Expanded, null>) => {
     const next = expanded === kind ? null : kind;
@@ -37,7 +36,7 @@ export function FluentExecution({ shell }: { shell: ShellProps }) {
       <FluentCards>
         <div data-service-summary data-state={serviceSummary.tone}>
           <FluentCard
-            action={!model.legacy.legacyTrayResolution && <div className="fluent-summary-actions"><ServiceSummaryNoticeAndActions model={model} /></div>}
+            action={!model.legacy.legacyTrayResolution && <div className="fluent-summary-actions"><ServiceSummaryActions model={model} /></div>}
             dataKind="hero"
             description={<>{t("execution.summaryProfile")} <code title={status?.activeProfile ?? undefined}>{model.service.activeProfileName}</code> · {model.service.serviceStateText}</>}
             hero
@@ -45,7 +44,7 @@ export function FluentExecution({ shell }: { shell: ShellProps }) {
             title={t(serviceSummary.statusKey)}
             tone={serviceSummary.tone}
           />
-          {restartNotice && <FluentCard dataKind="restart-notice" description={restartNotice.descriptionKey && t(restartNotice.descriptionKey)} icon={<ShieldAlert aria-hidden="true" className="warning" size={20} strokeWidth={1.6} />} title={t(restartNotice.titleKey)} />}
+          <ServiceSummaryNotice model={model} />
           <LegacyTrayConflict model={model} />
         </div>
       </FluentCards>

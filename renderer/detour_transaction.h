@@ -2,8 +2,10 @@
 
 #include <Windows.h>
 #include <mutex>
+#include <utility>
 
 #include "detours.h"
+#include "hook_lifecycle.h"
 
 namespace renderer_raii {
 
@@ -56,9 +58,18 @@ public:
 	BasicDetourTransaction(BasicDetourTransaction&&) = delete;
 	BasicDetourTransaction& operator=(BasicDetourTransaction&&) = delete;
 
-	LONG Attach(PVOID* target, PVOID hook) noexcept
+	LONG Attach(PVOID* target, PVOID hook, PVOID original = nullptr) noexcept
 	{
+		if (original != nullptr && *target == nullptr)
+			*target = original;
 		if (status_ == NOERROR) {
+			if (!installation_) {
+				installation_ = renderer::ProcessHookCoordinator().TryAdmitInstallation();
+				if (!installation_)
+					return status_ = ERROR_BUSY;
+			}
+			if (original != nullptr)
+				*target = original;
 			status_ = Api::Attach(target, hook);
 		}
 		return status_;
@@ -74,6 +85,9 @@ public:
 
 	LONG Commit() noexcept
 	{
+		// BeginStop may proceed after publication; detach still waits for
+		// transactionLock_ until the caller has recorded its attached slots.
+		auto installation = std::move(installation_);
 		if (!active_) {
 			return status_;
 		}
@@ -94,6 +108,7 @@ private:
 	// Detours exposes one transaction per process. Keep ownership ahead of the
 	// transaction state so the lock is released only after a pending abort.
 	std::unique_lock<std::mutex> transactionLock_;
+	std::unique_lock<std::mutex> installation_;
 	bool active_;
 	LONG status_;
 };

@@ -209,7 +209,7 @@ pub struct ProfileLists {
     pub unity_exclude_games: Vec<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShadowSetting {
     pub offset_x: i32,
@@ -372,6 +372,7 @@ pub(crate) fn reveal_profile_file(state: State<'_, ProfileState>) -> Result<Stri
     commands::reveal_profile_file(state.inner())
 }
 
+#[cfg(feature = "ci-smoke")]
 #[tauri::command]
 pub(crate) fn ci_verify_profile_workflow(state: State<'_, ProfileState>) -> Result<(), String> {
     commands::ci_verify_profile_workflow(state.inner())

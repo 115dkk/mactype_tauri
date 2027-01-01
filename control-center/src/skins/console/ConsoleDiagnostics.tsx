@@ -46,7 +46,7 @@ export function ConsoleDiagnostics() {
         </ConsolePanel>
         <ConsolePanel scroll={false} title={t("diagnostics.components")}>
           <ConsoleKv rows={[
-            { key: "cc", label: "Control Center", value: <code>0.1.0</code> },
+            { key: "cc", label: "Control Center", value: <code>{model.appVersion}</code> },
             { key: "core", label: t("diagnostics.core"), value: <code>{shell.installation.status.coreVersion ?? t("diagnostics.unknown")}</code> },
           ]} />
         </ConsolePanel>

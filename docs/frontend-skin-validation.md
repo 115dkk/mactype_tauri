@@ -67,7 +67,7 @@ pnpm test:gallery
 The gallery includes all skin/theme/view combinations and the focused
 `skin-preview.spec.ts` regressions. Inspect affected captures, not only exit
 status, and record findings in `VISUAL_QA.md`. The existing Windows build job
-runs `scripts/ci/Test-TauriWindows.ps1` against the packaged executable;
+runs `scripts/ci/Test-TauriWindows.ps1` against the `ci-smoke` Release executable;
 its Studio case must report readiness from rendered secondary-window content,
 not from the main view or successful invocation alone.
 

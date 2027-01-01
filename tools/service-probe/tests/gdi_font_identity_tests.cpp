@@ -6,20 +6,11 @@
 #endif
 #include <windows.h>
 
-#include <cstdlib>
+#include "test_support.h"
 #include <iostream>
 #include <cwchar>
 
 namespace {
-
-void Require(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 bool OnlyQt5GuiLoaded(const wchar_t* name) noexcept
 {

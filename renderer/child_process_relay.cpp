@@ -1,11 +1,13 @@
 #include "child_process_relay.h"
 
 #include "detours.h"
+#include "hookCounter.h"
 #include "image_subsystem.h"
 #include "private_freetype_policy.h"
 #include "renderer_raii.h"
 #include "runtime_pointer.h"
 #include "settings.h"
+#include "unload_lifecycle.h"
 #include "../shared/hook_compatibility.h"
 
 #include <cstdio>
@@ -727,6 +729,7 @@ bool IsChildProcessRelayHelper() noexcept
 EXTERN_C VOID CALLBACK RelayChildProcess(
     HWND, HINSTANCE, LPSTR commandLine, INT)
 {
+    HCounter relayLease;
     unsigned long long inheritedValue = 0;
     unsigned long processIdValue = 0;
     unsigned long long creationTimeValue = 0;
@@ -805,9 +808,10 @@ static bool IsControlCenterServiceBroker() noexcept
 
 ChildInjectionTransactionResult ExecuteVerifiedChildInjection(
     ChildProcessCreateCall const& call,
-    CreateProcessInternalWFunction createProcess) noexcept
+    CreateProcessInternalWFunction const& original) noexcept
 {
-    CThreadCounter relayLease;
+    renderer::RelayTrampolineLease relayLease;
+    CreateProcessInternalWFunction const createProcess = original;
     ChildInjectionTransactionResult result{};
     if (createProcess == nullptr)
     {

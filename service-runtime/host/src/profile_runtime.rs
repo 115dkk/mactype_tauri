@@ -11,6 +11,7 @@ use mactype_service_contract::{
     validate_protected_renderer_profile,
 };
 
+use crate::StartupError;
 use crate::protected_path::{MAX_POINTER_BYTES, has_reparse_ancestor, read_bounded_regular_file};
 
 pub const ACTIVE_PROFILE_ABSENT_CODE: &str = "active-profile-absent";
@@ -46,22 +47,25 @@ impl ProtectedProfileSnapshot {
             ),
         )?;
         validate_protected_renderer_profile(&bytes).map_err(|_| {
-            service_error(
+            StructuredServiceError::new(
                 "active-profile-invalid",
                 "the protected profile is not a valid self-contained renderer profile",
+                None,
             )
         })?;
         let calculated = GenerationId::from_profile_bytes(&bytes);
         if &calculated != pointer.generation() {
-            return Err(service_error(
+            return Err(StructuredServiceError::new(
                 "active-profile-tampered",
                 "the protected profile digest does not match its generation",
+                None,
             ));
         }
         let digest = ProfileDigest::parse(calculated.as_str()).map_err(|_| {
-            service_error(
+            StructuredServiceError::new(
                 "active-profile-invalid",
                 "the protected profile digest is not canonical",
+                None,
             )
         })?;
         let unity_font_hook = UnityFontHookPolicy::from_profile_bytes(&bytes);
@@ -112,9 +116,10 @@ impl ProtectedProfileSnapshot {
             ),
         )?;
         if runtime_bytes != self.bytes {
-            return Err(service_error(
+            return Err(StructuredServiceError::new(
                 "runtime-profile-mismatch",
                 "the DLL-adjacent generated MacType.ini does not match the active profile",
+                None,
             ));
         }
         Ok(())
@@ -133,31 +138,35 @@ pub(crate) fn ensure_activation_state_is_stable(
 
 pub(crate) fn read_active_profile_pointer(
     paths: &MachinePaths,
-) -> Result<(Vec<u8>, GenerationPointer), StructuredServiceError> {
+) -> Result<(Vec<u8>, GenerationPointer), StartupError> {
     let path = paths.active_profile();
     reject_reparse(path)?;
     let bytes = read_bounded_regular_file(path, MAX_POINTER_BYTES).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
-            service_error(
+            StartupError::Stopped(StructuredServiceError::new(
                 ACTIVE_PROFILE_ABSENT_CODE,
                 "no profile has been published yet, so the service stays stopped until setup publishes one",
-            )
+                None,
+            ))
         } else if error.kind() == io::ErrorKind::InvalidData {
-            service_error(
+            StructuredServiceError::new(
                 "active-profile-invalid",
                 "the protected active profile pointer is not a bounded regular file",
-            )
+                None,
+            ).into()
         } else {
-            service_error(
+            StructuredServiceError::new(
                 "active-profile-unavailable",
                 "the protected active profile pointer could not be read",
-            )
+                None,
+            ).into()
         }
     })?;
     let pointer = serde_json::from_slice(&bytes).map_err(|_| {
-        service_error(
+        StructuredServiceError::new(
             "active-profile-invalid",
             "the protected active profile pointer is invalid",
+            None,
         )
     })?;
     Ok((bytes, pointer))
@@ -179,9 +188,10 @@ pub(crate) fn read_active_runtime_pointer(
         ),
     )?;
     let pointer = RuntimeGenerationPointer::parse(&bytes).map_err(|_| {
-        service_error(
+        StructuredServiceError::new(
             "active-runtime-invalid",
             "the protected active runtime pointer has an unsupported value",
+            None,
         )
     })?;
     Ok((bytes, pointer))
@@ -235,9 +245,10 @@ fn validate_runtime_activation_receipt(paths: &MachinePaths) -> Result<(), Struc
 }
 
 fn activation_recovery_required() -> StructuredServiceError {
-    service_error(
+    StructuredServiceError::new(
         "activation-recovery-required",
         "a protected activation journal requires setup recovery before start unless it durably commits and exactly owns the active runtime candidate",
+        None,
     )
 }
 
@@ -250,34 +261,28 @@ fn read_bounded_protected_file(
     reject_reparse(path)?;
     read_bounded_regular_file(path, maximum_bytes).map_err(|error| {
         if error.kind() == io::ErrorKind::InvalidData {
-            service_error(invalid.0, invalid.1)
+            StructuredServiceError::new(invalid.0, invalid.1, None)
         } else {
-            service_error(unavailable.0, unavailable.1)
+            StructuredServiceError::new(unavailable.0, unavailable.1, None)
         }
     })
 }
 
 fn reject_reparse(path: &Path) -> Result<(), StructuredServiceError> {
     if has_reparse_ancestor(path).map_err(|_| {
-        service_error(
+        StructuredServiceError::new(
             "active-profile-inaccessible",
             "the protected profile path could not be inspected",
+            None,
         )
     })? {
-        return Err(service_error(
+        return Err(StructuredServiceError::new(
             "active-profile-reparse",
             "reparse points are forbidden in the protected profile path",
+            None,
         ));
     }
     Ok(())
-}
-
-fn service_error(code: &str, message: &str) -> StructuredServiceError {
-    StructuredServiceError {
-        code: code.to_owned(),
-        message: message.to_owned(),
-        win32_error: None,
-    }
 }
 
 #[cfg(test)]

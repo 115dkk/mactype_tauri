@@ -6,6 +6,8 @@
 #include <array>
 #include <cstddef>
 
+#include "hookCounter.h"
+
 namespace renderer {
 
 enum class UnloadProviderPreparation : unsigned char
@@ -21,6 +23,7 @@ struct UnloadProviderAdapter final
 	UnloadProviderPreparation (*prepare)(void*, DWORD) noexcept = nullptr;
 	void (*abort)(void*) noexcept = nullptr;
 	bool (*commit)(void*, DWORD) noexcept = nullptr;
+	void (*finish)(void*) noexcept = nullptr;
 };
 
 class RendererProviderDrainTransaction final
@@ -53,6 +56,34 @@ private:
 };
 
 RendererProviderDrainTransaction MakeProcessRendererProviderDrainTransaction() noexcept;
+void AbortRendererStop() noexcept;
+LONG DetachProcessHooks();
+// The worker owns a reference that would keep a stopped renderer mapped.
+void WaitForActivationRepaint() noexcept;
+
+class RelayTrampolineLease final
+{
+public:
+	RelayTrampolineLease() noexcept;
+	~RelayTrampolineLease();
+
+private:
+	HCounter hookLease_;
+};
+
+LONG DetachAfterRelays(LONG (*detach)(), DWORD timeoutMilliseconds = 3000);
+
+class UnityTrampolineLease final
+{
+public:
+	UnityTrampolineLease() noexcept;
+	~UnityTrampolineLease();
+
+private:
+	HCounter hookLease_;
+};
+
+LONG DetachAfterUnityCalls(LONG (*detach)(), DWORD timeoutMilliseconds);
 
 // Serializes the prepare/commit unload protocol while allowing a failed
 // attempt to publish retry admission again.

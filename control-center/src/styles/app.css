@@ -372,7 +372,7 @@ html[data-skin="classic"] .profile-page[data-mode="guided"] .settings-workspace[
 .service-summary-notice > svg { flex: 0 0 auto; margin-top: 2px; }
 .service-summary-notice-copy { display: grid; gap: var(--space-1); }
 .service-summary-notice-copy p { color: var(--color-muted); }
-.service-summary[data-state="critical"] .service-summary-notice { color: var(--color-destructive); }
+[data-service-summary][data-state="critical"] .service-summary-notice { color: var(--color-destructive); }
 .service-summary-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); padding: var(--space-4); border-top: 1px solid var(--color-border); }
 .service-summary-actions:empty { display: none; }
 .service-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin-top: var(--space-4); }

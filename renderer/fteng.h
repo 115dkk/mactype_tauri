@@ -101,7 +101,7 @@ private:
 	int					m_bmpSize;		//ビットマップサイズ
 	int					m_bmpMonoSize;	// 〃
 	int					m_AAMode;
-//	LONG				m_refcounter;	//参照カウンタ
+	//参照カウンタ
 
 #ifdef _DEBUG
 	WCHAR				m_wch;			//UCS2文字
@@ -185,7 +185,7 @@ private:
 	}
 
 public:
-	FreeTypeFontCache(/*int px, int weight, bool italic, */int mru);
+	FreeTypeFontCache(int mru);
 	~FreeTypeFontCache();
 
 	const TEXTMETRIC& GetTextMetric(HDC hdc)
@@ -332,9 +332,7 @@ public:
 	}
 	int CalcBoldWeight(int weight) const
 	{
-//		return weight - FW_NORMAL) / 8;
-//		return ((weight - FW_NORMAL) / 12) + (m_set.GetBoldWeight() << 2);
-		weight = weight < FW_BOLD ? 0: /*(weight > FW_BOLD ?*/ 612;
+		weight = weight < FW_BOLD ? 0: 612;
 		if (weight <= FW_NORMAL) {
 			return 0;
 		}
@@ -347,7 +345,6 @@ public:
 	void CalcItalicSlant(FT_Matrix& matrix) const
 	{
 		matrix.xx = 1 << 16;
-//		matrix.xy = 0x5800;
 		matrix.xy = (5 + m_set.GetItalicSlant()) << 12;
 		matrix.yx = 0;
 		matrix.yy = 1 << 16;
@@ -360,7 +357,7 @@ public:
 	}
 	void UpdateFontSetting()
 	{
-		m_ftWeight = CalcBoldWeight(700/*m_weight*/);
+		m_ftWeight = CalcBoldWeight(700);
 		//清除字体链接
 		face_id_link[0]=nullptr;
 		ggo_link[0]=nullptr;
@@ -419,7 +416,6 @@ private:
 	using FontMap = std::map<myfont, FreeTypeFontInfo*>;
 	using FullNameMap = std::map<std::wstring, FreeTypeFontInfo*>;
 	using FontList = std::vector<FreeTypeFontInfo*>;
-	//FontListArray	m_arrFontList;
 	int				m_nMaxFaces;
 	int				m_nMemUsed;
 	bool			m_bAddOnFind;
@@ -452,7 +448,6 @@ public:
 	{
 		TRACE(_T("MaxFaces: %d\n"), m_mfontMap.size());
 		TRACE(_T("MemUsed : %d\n"), m_nMemUsed);
-		//FontListArray& arr = m_arrFontList;
 		FullNameMap::const_iterator iter=m_mfullMap.begin();
 		for (;iter!=m_mfullMap.end();++iter)
 			iter->second->Release();
@@ -470,7 +465,6 @@ public:
 	FreeTypeFontInfo* AddFont(
 		void* lpparams,
 		const renderer::RendererPolicyRef& policy);
-//	LPCTSTR GetFontById(int faceid, int& weight, bool& italic);
 	FreeTypeFontInfo* FindFont(
 		LPCTSTR lpFaceName,
 		int weight,

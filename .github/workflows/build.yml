@@ -203,6 +203,15 @@ jobs:
       - name: Build and verify x64 marker targets
         shell: pwsh
         run: tools/service-probe/tests/Test-ProbeContract.ps1 -Architecture x64 -BuildRoot build/service-probe
+      - name: Verify the legacy service characterization harness
+        shell: pwsh
+        run: |
+          $tests = 'tools/service-characterization/tests'
+          $probes = (Resolve-Path build/service-probe/x64/Release).Path
+          & "$tests/Test-BaselineContract.ps1"
+          & "$tests/Test-MatrixPlanContract.ps1"
+          & "$tests/Test-MatrixExecuteContract.ps1" -ProbeDirectory $probes
+          & "$tests/Test-CompareContract.ps1" -ProbeDirectory $probes
       - name: Reject missing or malformed renderer profiles on x86 and x64
         shell: pwsh
         run: |
@@ -312,7 +321,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Test the preview host and build the Tauri program
         shell: pwsh
-        run: .github/scripts/Build-ControlCenter.ps1 -Configuration Release -SkipInstall
+        run: .github/scripts/Build-ControlCenter.ps1 -Configuration Release -SkipInstall -BuildSmoke
       - name: Build distinct immutable service payloads and a test-only failing upgrade
         shell: pwsh
         run: |
@@ -335,10 +344,10 @@ jobs:
         run: scripts/ci/Test-SingleInstanceWindows.ps1 -Executable control-center/src-tauri/target/release/mactype-control-center.exe -TimeoutSeconds 90
       - name: Smoke-test every Tauri window state
         shell: pwsh
-        run: scripts/ci/Test-TauriWindows.ps1 -Executable control-center/src-tauri/target/release/mactype-control-center.exe -InstallationRoot artifacts/open-core
+        run: scripts/ci/Test-TauriWindows.ps1 -Executable artifacts/ci-smoke/mactype-control-center.exe -InstallationRoot artifacts/open-core
       - name: Smoke-test hidden tray startup
         shell: pwsh
-        run: scripts/ci/Test-TrayWindows.ps1 -Executable control-center/src-tauri/target/release/mactype-control-center.exe
+        run: scripts/ci/Test-TrayWindows.ps1 -Executable artifacts/ci-smoke/mactype-control-center.exe
       - name: Verify required Inno failure propagation and rollback
         shell: pwsh
         run: scripts/ci/Test-InnoInstallerFailureContract.ps1
@@ -422,22 +431,23 @@ jobs:
       - working-directory: control-center
         run: pnpm install --frozen-lockfile
       - working-directory: control-center
-        run: pnpm generate:settings
-      - name: Generate the native preview contract
+        run: pnpm generate:settings --check
+      - name: Check the native preview contract
         working-directory: control-center
-        run: pnpm generate:native-preview
+        run: pnpm generate:native-preview --check
       - working-directory: control-center
         run: pnpm test:i18n
+      - run: node scripts/ci/Test-EventCatalog.mjs
       - working-directory: control-center
         run: pnpm test:settings
       - working-directory: control-center
         run: pnpm test:unity-catalog
-      - name: Verify generated settings sources are committed
-        run: git diff --exit-code -- control-center/src/generated/settings.ts control-center/src/generated/nativePreview.ts control-center/src-tauri/src/generated_settings.rs preview-helper/include/generated_settings.h preview-helper/include/generated_native_preview.h
       - name: Verify the preview helper protocol contract
         run: node scripts/ci/Test-PreviewProtocolDrift.mjs
       - working-directory: control-center
         run: pnpm lint
+      - working-directory: control-center
+        run: pnpm test:unit
       - working-directory: control-center
         run: pnpm build
 
@@ -459,6 +469,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test --all-targets
+      - run: cargo test --all-targets --features ci-smoke
 
   release-cpp-quality:
     name: Release gate / preview helper C++

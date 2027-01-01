@@ -28,12 +28,15 @@ The host summarises injection once per sixty seconds (`injection-summary` with i
 | code | severity | area | params | writer |
 |---|---|---|---|---|
 | `app-started` | info | control-center | `version` | control-center |
+| `session-ending` | info | control-center | `reason` | control-center |
 | `panic` | error | control-center | `thread`, `message`, `location` | control-center |
 | `end-session-hook-failed` | warning | control-center | `window`, `stage`, `error` | control-center |
 | `profile-applied` | info | profile | `profile` | control-center |
+| `profile-designated` | info | profile | `profile` | control-center |
 | `profile-verified` | info | profile | `profile` | control-center |
 | `service-installed` | info | service | | control-center |
 | `service-started` | info | service | `version`? | control-center, service-host |
+| `service-start-skipped` | info | service | `reason`, `message` | service-host |
 | `service-stopped` | info | service | | control-center, service-host |
 | `service-health-changed` | notice / error / info | service | `state`, `code`?, `message`? | service-host |
 | `service-health-pipe-fallback` | notice | service | | service-host, once per start when the fixed pipe is unavailable |
@@ -43,6 +46,7 @@ The host summarises injection once per sixty seconds (`injection-summary` with i
 | `operation-failed` | error | setup | `operation`, `stage`, `rollback`, `win32Code`?, `brokerExitCode`?, `channelFailure`? | control-center |
 | `setup-command-failed` | error | setup | `command`, `stage` | service-setup |
 | `setup-rollback-completed` | notice | setup | `command` | service-setup |
+| `service-configuration-repaired` | notice | setup | `fields` | service-setup |
 | `legacy-tray-detected` | notice | tray | | control-center |
 | `preview-helper-connected` | info | preview | `architecture`, `coreVersion` | control-center |
 | `preview-helper-restarted` | warning | preview | | control-center |

@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstdlib>
+#include "test_support.h"
 #include <cstring>
 #include <iostream>
 #include <limits>
@@ -27,15 +27,6 @@ using NativeNtHeaders = IMAGE_NT_HEADERS32;
 constexpr WORD kNativeMachine = IMAGE_FILE_MACHINE_I386;
 constexpr WORD kNativeOptionalMagic = IMAGE_NT_OPTIONAL_HDR32_MAGIC;
 #endif
-
-void Require(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 struct Fixture final
 {

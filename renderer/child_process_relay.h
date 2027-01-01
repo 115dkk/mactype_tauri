@@ -95,4 +95,4 @@ EXTERN_C VOID CALLBACK RelayChildProcess(HWND, HINSTANCE, LPSTR, INT);
 
 ChildInjectionTransactionResult ExecuteVerifiedChildInjection(
     ChildProcessCreateCall const& call,
-    CreateProcessInternalWFunction createProcess) noexcept;
+    CreateProcessInternalWFunction const& original) noexcept;

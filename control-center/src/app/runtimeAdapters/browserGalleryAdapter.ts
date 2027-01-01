@@ -17,17 +17,18 @@ import {
   type EventLogSummary,
   type EventRecord,
   type SessionTarget,
-} from "../model";
+} from "../model.ts";
 import type { ControlCenterRuntimeAdapter } from "../runtimeAdapter";
-import { normalizeEvents } from "../../features/events/normalizeEvent";
+import { appVersion } from "../appVersion.ts";
+import { normalizeEvents } from "../../features/events/normalizeEvent.ts";
 import {
   galleryExecutionStatus,
   transitionGalleryLegacyTrayAutostartDisable,
   transitionGalleryLegacyTrayExit,
   transitionGalleryExecutionStatus,
   transitionGalleryRunProfile,
-} from "./browserGalleryExecution";
-import { createBrowserGalleryProfileState } from "./browserGalleryProfiles";
+} from "./browserGalleryExecution.ts";
+import { createBrowserGalleryProfileState } from "./browserGalleryProfiles.ts";
 
 const galleryProfiles = createBrowserGalleryProfileState();
 let galleryPreviewRequestId = 0;
@@ -81,14 +82,13 @@ function galleryPreviewImage(request: PreviewRequest): string {
 /* Cross-window messages in the browser gallery stay inside one document. */
 const galleryStudioBus = new EventTarget();
 
-function galleryEvents(): ReadonlyArray<EventRecord> {
-  const now = Date.now();
+function galleryEvents(now = Date.now()): ReadonlyArray<EventRecord> {
   const minute = 60_000;
   const query = new URLSearchParams(window.location.search);
   const events: EventRecord[] = [
-    { v: 1, ts: now - 26 * 60 * minute, severity: "info", area: "control-center", code: "app-started", params: { version: "0.1.0" }, detail: null, source: "control-center" },
+    { v: 1, ts: now - 26 * 60 * minute, severity: "info", area: "control-center", code: "app-started", params: { version: appVersion }, detail: null, source: "control-center" },
     { v: 1, ts: now - 25 * 60 * minute, severity: "info", area: "service", code: "service-installed", params: {}, detail: null, source: "control-center" },
-    { v: 1, ts: now - 25 * 60 * minute + 8_000, severity: "info", area: "service", code: "service-started", params: { version: "0.1.0" }, detail: null, source: "service-host" },
+    { v: 1, ts: now - 25 * 60 * minute + 8_000, severity: "info", area: "service", code: "service-started", params: { version: appVersion }, detail: null, source: "service-host" },
     { v: 1, ts: now - 24 * 60 * minute, severity: "info", area: "injection", code: "injection-summary", params: { injected: "14", failed: "0", skipped: "3" }, detail: null, source: "service-host" },
     { v: 1, ts: now - 11 * 60 * minute, severity: "warning", area: "injection", code: "injection-failed", params: { process: "vgtray.exe", reason: "protected-process" }, detail: null, source: "service-host" },
     { v: 1, ts: now - 10 * 60 * minute, severity: "warning", area: "injection", code: "injection-failed", params: { process: "vgtray.exe", reason: "protected-process" }, detail: null, source: "service-host" },
@@ -110,6 +110,13 @@ function galleryEvents(): ReadonlyArray<EventRecord> {
     { v: 1, ts: now - 15_000, severity: "info", area: "profile", code: "profile-applied", params: { profile: "Default.ini" }, detail: null, source: "control-center" },
   ];
   if (query.has("events-empty")) return [];
+  if (query.has("events-archive")) {
+    events.unshift(
+      { ...events[4], ts: now - 8 * 24 * 60 * minute },
+      { ...events[10], ts: now - 7 * 24 * 60 * minute - 1 },
+      { ...events[0], ts: now - 7 * 24 * 60 * minute },
+    );
+  }
   return normalizeEvents(events);
 }
 
@@ -261,7 +268,7 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
   },
 
   loadDiagnosticReport(): Promise<string> {
-    return Promise.resolve(`MacType Control Center diagnostics\ncontrolCenterVersion=0.1.0\ncoreVersion=${fallbackStatus.coreVersion}\n`);
+    return Promise.resolve(`MacType Control Center diagnostics\ncontrolCenterVersion=${appVersion}\ncoreVersion=${fallbackStatus.coreVersion}\n`);
   },
 
   loadDiagnosticLogs(): Promise<ReadonlyArray<string>> {
@@ -271,7 +278,10 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
   },
 
   loadRecentActivity(): Promise<ReadonlyArray<EventRecord>> {
-    return Promise.resolve(galleryEvents().filter((event) => (event.severity === "info" || event.severity === "notice") && event.area !== "setup").slice(-8));
+    return browserGalleryAdapter.listEvents({
+      severities: ["info", "notice"],
+      areas: ["profile", "service", "tray", "preview"],
+    }, 8);
   },
 
   listEvents(filter?: EventFilter, limit?: number): Promise<ReadonlyArray<EventRecord>> {
@@ -283,7 +293,9 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
   },
 
   loadEventLogSummary(): Promise<EventLogSummary> {
-    const events = galleryEvents();
+    const now = Date.now();
+    const since = now - 7 * 24 * 60 * 60 * 1000;
+    const events = galleryEvents(now).filter((event) => event.ts >= since);
     const query = new URLSearchParams(window.location.search);
     return Promise.resolve({
       total: events.length,

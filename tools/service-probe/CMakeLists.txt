@@ -29,6 +29,7 @@ add_library(service-probe-common STATIC
   probe_io.cpp
   render_probe.cpp
   render_probe.h
+  render_support.h
   snapshot_json.cpp
   snapshot_json.h
   win32_support.cpp
@@ -58,61 +59,60 @@ target_compile_options(probe-timeout-fixture PRIVATE ${MACTYPE_RENDERER_CXX_STAN
 target_compile_definitions(probe-timeout-fixture PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 set_target_properties(probe-timeout-fixture PROPERTIES OUTPUT_NAME "probe-timeout-fixture${PROBE_ARCH_SUFFIX}")
 
-add_executable(renderer-raii-tests tests/renderer_raii_tests.cpp)
-target_compile_options(renderer-raii-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(renderer-raii-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+function(add_renderer_test target)
+  cmake_parse_arguments(TEST "" "MANIFEST" "" ${ARGN})
+  add_executable(${target} ${TEST_UNPARSED_ARGUMENTS})
+  target_compile_options(${target} PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
+  target_compile_definitions(${target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  if(MSVC AND TEST_MANIFEST)
+    target_link_options(${target} PRIVATE
+      /MANIFEST:EMBED
+      "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/${TEST_MANIFEST}"
+    )
+  endif()
+  set(MACTYPE_RENDERER_UNIT_TESTS ${MACTYPE_RENDERER_UNIT_TESTS} ${target} PARENT_SCOPE)
+endfunction()
 
-add_executable(hook-lifecycle-tests
+add_renderer_test(renderer-raii-tests
+  tests/renderer_raii_tests.cpp
+  ../../renderer/hook_lifecycle.cpp
+)
+
+add_renderer_test(hook-lifecycle-tests
   tests/hook_lifecycle_tests.cpp
   ../../renderer/hook_lifecycle.cpp
 )
-target_compile_options(hook-lifecycle-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(hook-lifecycle-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(activation-repaint-tests
+add_renderer_test(activation-repaint-tests
   tests/activation_repaint_tests.cpp
   ../../renderer/activation_repaint.cpp
   ../../renderer/arrival_evidence.cpp
 )
-target_compile_options(activation-repaint-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(activation-repaint-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(activation-repaint-tests PRIVATE user32)
 
-add_executable(freetype-runtime-tests tests/freetype_runtime_tests.cpp)
-target_compile_options(freetype-runtime-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(freetype-runtime-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+add_renderer_test(freetype-runtime-tests tests/freetype_runtime_tests.cpp)
 
-add_executable(private-freetype-policy-tests
+add_renderer_test(private-freetype-policy-tests
   tests/private_freetype_policy_tests.cpp
   ../../renderer/private_freetype_policy.cpp
 )
-target_compile_options(private-freetype-policy-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(private-freetype-policy-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(image-subsystem-tests
+add_renderer_test(image-subsystem-tests
   tests/image_subsystem_tests.cpp
   ../../renderer/image_subsystem.cpp
 )
-target_compile_options(image-subsystem-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(image-subsystem-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(module-name-tests
+add_renderer_test(module-name-tests
   tests/module_name_tests.cpp
   ../../renderer/module_name.cpp
 )
-target_compile_options(module-name-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(module-name-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(path-text-tests tests/path_text_tests.cpp)
-target_compile_options(path-text-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(path-text-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+add_renderer_test(path-text-tests tests/path_text_tests.cpp)
 
-add_executable(directwrite-font-cache-tests
+add_renderer_test(directwrite-font-cache-tests
   tests/directwrite_font_cache_tests.cpp
   ../../renderer/virtual_font_cache.cpp
 )
-target_compile_options(directwrite-font-cache-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(directwrite-font-cache-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(directwrite-font-cache-tests PRIVATE bcrypt advapi32)
 
 add_executable(startup-debug-probe tests/startup_debug_probe.cpp)
@@ -126,62 +126,50 @@ target_compile_options(startup-stack-fixture PRIVATE ${MACTYPE_RENDERER_CXX_STAN
 target_compile_definitions(startup-stack-fixture PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(startup-stack-fixture PRIVATE /W4 /WX /permissive- /utf-8 /sdl)
 
-add_executable(pe-export-view-tests
+add_renderer_test(pe-export-view-tests
   tests/pe_export_view_tests.cpp
   ../../renderer/dll.cpp
 )
-target_compile_options(pe-export-view-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(pe-export-view-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(unload-lifecycle-tests
+add_renderer_test(unload-lifecycle-tests
   tests/unload_lifecycle_tests.cpp
+  ../../renderer/hookCounter.cpp
   ../../renderer/unload_lifecycle.cpp
 )
-target_compile_options(unload-lifecycle-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(unload-lifecycle-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(renderer-policy-tests
+add_renderer_test(renderer-policy-tests
   tests/renderer_policy_tests.cpp
   ../../renderer/renderer_policy.cpp
   ../../renderer/profile_runtime.cpp
   ../../renderer/font_substitution.cpp
 )
-target_compile_options(renderer-policy-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(renderer-policy-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(renderer-activation-tests
+add_renderer_test(renderer-activation-tests
   tests/renderer_activation_tests.cpp
   ../../renderer/renderer_activation.cpp
+  ../../renderer/hookCounter.cpp
   ../../renderer/hook_lifecycle.cpp
   ../../renderer/renderer_policy.cpp
   ../../renderer/profile_runtime.cpp
   ../../renderer/font_substitution.cpp
 )
-target_compile_options(renderer-activation-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(renderer-activation-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(font-substitution-tests
+add_renderer_test(font-substitution-tests
   tests/font_substitution_tests.cpp
   ../../renderer/font_substitution.cpp
 )
-target_compile_options(font-substitution-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(font-substitution-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(bold-face-selection-tests
+add_renderer_test(bold-face-selection-tests
   tests/bold_face_selection_tests.cpp
   ../../renderer/bold_face_selection.cpp
 )
-target_compile_options(bold-face-selection-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(bold-face-selection-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(directwrite-virtual-font-tests
+add_renderer_test(directwrite-virtual-font-tests
   tests/directwrite_virtual_font_tests.cpp
   ../../renderer/directwrite_virtual_font.cpp
   ../../renderer/sfnt_names.cpp
   ../../renderer/virtual_font_cache.cpp
 )
-target_compile_options(directwrite-virtual-font-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(directwrite-virtual-font-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(directwrite-virtual-font-tests PRIVATE dwrite bcrypt advapi32)
 
 set(MACTYPE_PROBE_FREETYPE_ROOT "" CACHE PATH
@@ -203,59 +191,42 @@ if(MACTYPE_PROBE_FREETYPE_ROOT)
   )
 endif()
 
-add_executable(directwrite-alias-policy-tests
+add_renderer_test(directwrite-alias-policy-tests
   tests/directwrite_alias_policy_tests.cpp
   ../../renderer/directwrite_alias_policy.cpp
   ../../renderer/font_substitution.cpp
 )
-target_compile_options(directwrite-alias-policy-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(directwrite-alias-policy-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(directwrite-readiness-tests
+add_renderer_test(directwrite-readiness-tests
   tests/directwrite_readiness_tests.cpp
 )
-target_compile_options(directwrite-readiness-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(directwrite-readiness-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(arrival-evidence-tests
+add_renderer_test(arrival-evidence-tests
   tests/arrival_evidence_tests.cpp
   ../../renderer/arrival_evidence.cpp
 )
-target_compile_options(arrival-evidence-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(arrival-evidence-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(arrival-evidence-tests PRIVATE user32 gdi32)
 
-add_executable(gdi-font-identity-tests
+add_renderer_test(gdi-font-identity-tests
   tests/gdi_font_identity_tests.cpp
   ../../renderer/gdi_font_identity.cpp
   ../../renderer/arrival_evidence.cpp
 )
-target_compile_options(gdi-font-identity-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(gdi-font-identity-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(gdi-font-identity-tests PRIVATE user32 gdi32)
 
-add_executable(runtime-pointer-tests
+add_renderer_test(runtime-pointer-tests
   tests/runtime_pointer_tests.cpp
   ../../renderer/runtime_pointer.cpp
 )
-target_compile_options(runtime-pointer-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(runtime-pointer-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_executable(profile-text-tests
+add_renderer_test(profile-text-tests
   tests/profile_text_tests.cpp
   ../../renderer/profile_text.cpp
+  MANIFEST tests/utf8_active_code_page.manifest
 )
-target_compile_options(profile-text-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(profile-text-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(profile-text-tests PRIVATE advapi32)
-if(MSVC)
-  target_link_options(profile-text-tests PRIVATE
-    /MANIFEST:EMBED
-    "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/tests/utf8_active_code_page.manifest"
-  )
-endif()
 
-add_executable(unity-font-hook-tests
+add_renderer_test(unity-font-hook-tests
   tests/unity_font_hook_tests.cpp
   ../../renderer/unity_font_catalog.cpp
   ../../renderer/unity_font_evidence.cpp
@@ -264,8 +235,6 @@ add_executable(unity-font-hook-tests
   ../../renderer/renderer_policy.cpp
   ../../renderer/font_substitution.cpp
 )
-target_compile_options(unity-font-hook-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
-target_compile_definitions(unity-font-hook-tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
 add_executable(unity-font-catalog-probe
   tests/unity_font_catalog_probe.cpp
@@ -330,32 +299,6 @@ set_target_properties(relay-policy-gui-child PROPERTIES
 )
 add_dependencies(relay-policy-probe relay-policy-gui-child)
 
-set(MACTYPE_RENDERER_UNIT_TESTS
-  renderer-raii-tests
-  hook-lifecycle-tests
-  activation-repaint-tests
-  freetype-runtime-tests
-  private-freetype-policy-tests
-  image-subsystem-tests
-  module-name-tests
-  path-text-tests
-  directwrite-font-cache-tests
-  pe-export-view-tests
-  unload-lifecycle-tests
-  renderer-policy-tests
-  renderer-activation-tests
-  font-substitution-tests
-  bold-face-selection-tests
-  directwrite-virtual-font-tests
-  directwrite-alias-policy-tests
-  directwrite-readiness-tests
-  arrival-evidence-tests
-  gdi-font-identity-tests
-  runtime-pointer-tests
-  profile-text-tests
-  unity-font-hook-tests
-)
-
 enable_testing()
 find_program(MACTYPE_PROBE_POWERSHELL NAMES pwsh REQUIRED)
 add_custom_target(renderer-unit-tests DEPENDS ${MACTYPE_RENDERER_UNIT_TESTS})
@@ -369,7 +312,7 @@ foreach(target IN LISTS MACTYPE_RENDERER_UNIT_TESTS)
 endforeach()
 
 if(MSVC)
-  foreach(target service-probe-common probe-console probe-window probe-spawn-tree probe-timeout-fixture renderer-raii-tests hook-lifecycle-tests activation-repaint-tests freetype-runtime-tests private-freetype-policy-tests image-subsystem-tests module-name-tests path-text-tests directwrite-font-cache-tests pe-export-view-tests unload-lifecycle-tests renderer-policy-tests renderer-activation-tests font-substitution-tests bold-face-selection-tests directwrite-virtual-font-tests directwrite-alias-policy-tests directwrite-readiness-tests arrival-evidence-tests gdi-font-identity-tests runtime-pointer-tests profile-text-tests unity-font-hook-tests unity-font-catalog-probe renderer-profile-probe bold-substitution-probe browser-launch-gate dwritecore-proxy dwritecore-contract-probe relay-policy-probe relay-policy-gui-child)
+  foreach(target ${MACTYPE_RENDERER_UNIT_TESTS} service-probe-common probe-console probe-window probe-spawn-tree probe-timeout-fixture unity-font-catalog-probe renderer-profile-probe bold-substitution-probe browser-launch-gate dwritecore-proxy dwritecore-contract-probe relay-policy-probe relay-policy-gui-child)
     target_compile_options(${target} PRIVATE /W4 /WX /permissive- /utf-8 /sdl)
   endforeach()
   foreach(target probe-console probe-window probe-spawn-tree probe-timeout-fixture renderer-profile-probe bold-substitution-probe browser-launch-gate dwritecore-contract-probe relay-policy-probe relay-policy-gui-child)

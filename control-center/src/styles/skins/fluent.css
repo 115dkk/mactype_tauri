@@ -169,7 +169,10 @@ html[data-skin="fluent"] .fluent-info { display: flex; align-items: center; gap:
 html[data-skin="fluent"] .fluent-sub-rows > .service-controls, html[data-skin="fluent"] .fluent-sub-rows > .service-package-notice, html[data-skin="fluent"] .fluent-sub-rows > .registered-launchers, html[data-skin="fluent"] .fluent-sub-rows > .process-picker, html[data-skin="fluent"] .fluent-sub-rows > .manual-launcher { padding: 12px 16px 12px 56px; border-top: 0; border-bottom: 1px solid var(--fluent-divider); background: var(--color-surface-subtle); }
 html[data-skin="fluent"] .fluent-sub-rows > :last-child { border-bottom: 0; }
 html[data-skin="fluent"] .fluent-summary-actions { display: contents; }
-html[data-skin="fluent"] .fluent-summary-actions .service-summary-notice { display: none; }
+html[data-skin="fluent"] .service-summary-notice { align-items: center; gap: 16px; min-height: 62px; padding: 12px 16px; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface); }
+html[data-skin="fluent"] .service-summary-notice > svg { width: 20px; height: 20px; margin: 0 2px; stroke-width: 1.6; }
+html[data-skin="fluent"] .service-summary-notice-copy { color: var(--color-foreground); font-size: 14px; }
+html[data-skin="fluent"] .service-summary-notice p { font-size: 12px; line-height: 16px; }
 html[data-skin="fluent"] .fluent-summary-actions .service-summary-actions { padding: 0; border: 0; }
 html[data-skin="fluent"] .fluent-cards .legacy-tray-conflict { border: 1px solid var(--color-border); border-radius: 4px; }
 html[data-skin="fluent"] .fluent-activity-list { margin: 0; padding: 0; list-style: none; }

@@ -1,4 +1,5 @@
 #include "../../../renderer/detour_transaction.h"
+#include "../../../renderer/hook_lifecycle.h"
 #include "../../../renderer/renderer_raii.h"
 
 #include <atomic>
@@ -433,6 +434,93 @@ bool TestDetourTransactionFaultCleanup()
         "failed DetourTransactionBegin was treated as active");
 }
 
+bool TestDemandOriginalAndStopRollback()
+{
+    using Transaction = renderer_raii::BasicDetourTransaction<FakeDetoursApi>;
+    auto& coordinator = renderer::ProcessHookCoordinator();
+    PVOID const original = FakePointer<PVOID>(42);
+    PVOID const hook = FakePointer<PVOID>(41);
+    PVOID target = nullptr;
+    ResetDetours();
+    detour_begin_result = ERROR_BUSY;
+    {
+        Transaction failed;
+        failed.Attach(&target, hook, original);
+        if (!Expect(failed.Commit() == ERROR_BUSY && target == original && detour_attach_calls == 0,
+                    "a failed begin left the sibling hook without its original"))
+            return false;
+    }
+    ResetDetours();
+    target = nullptr;
+    auto discover = [&] {
+        Transaction transaction;
+        transaction.Attach(&target, hook, original);
+        transaction.Commit();
+    };
+    if (!Expect(coordinator.BeginStop(), "cannot prepare the refused discovery"))
+        return false;
+    renderer::DiscoverHooksOnce(discover);
+    if (!Expect(target == original && detour_attach_calls == 0,
+                "a refused discovery must retain the original without attaching"))
+        return false;
+    if (!Expect(coordinator.AbortStop(), "failed stop did not roll back"))
+        return false;
+    renderer::DiscoverHooksOnce(discover);
+    renderer::DiscoverHooksOnce(discover);
+    return Expect(detour_attach_calls == 1, "the next discovery must install after rollback");
+}
+
+bool TestLateInstallationAfterDetach()
+{
+    using Transaction = renderer_raii::BasicDetourTransaction<FakeDetoursApi>;
+    auto& coordinator = renderer::ProcessHookCoordinator();
+    PVOID target = FakePointer<PVOID>(40);
+    PVOID hook = FakePointer<PVOID>(41);
+    ResetDetours();
+    if (!Expect(coordinator.CompleteStart(), "could not activate test renderer"))
+        return false;
+    {
+        Transaction winner;
+        if (!Expect(winner.Attach(&target, hook) == NOERROR && winner.Commit() == NOERROR,
+                    "the active renderer must still admit a hook"))
+            return false;
+    }
+    auto const pending = coordinator.BeginAttempt(
+        renderer::HookCapability::directWrite, 0x1000, true);
+    {
+        Transaction discovered;
+        if (!Expect(pending.valid() && coordinator.BeginStop(),
+                    "a factory callback should be pending when stop begins"))
+            return false;
+        if (!Expect(discovered.Attach(&target, hook) == ERROR_BUSY &&
+                    discovered.Commit() == ERROR_BUSY && detour_attach_calls == 1,
+                    "discovery before stop does not grant installation after stop"))
+            return false;
+    }
+    {
+        Transaction stop;
+        if (!Expect(stop.Detach(&target, hook) == NOERROR && stop.Commit() == NOERROR,
+                    "stop must detach the winning installation"))
+            return false;
+    }
+    {
+        Transaction late;
+        PVOID const restored = target;
+        if (!Expect(late.Attach(&target, hook, FakePointer<PVOID>(42)) == ERROR_BUSY &&
+                    late.Commit() == ERROR_BUSY && target == restored &&
+                    detour_attach_calls == 1 && detour_detach_calls == 1 && detour_abort_calls == 2,
+                    "a factory returning after detach must not reinstall a hook"))
+            return false;
+    }
+    if (!Expect(coordinator.CompleteAttempt(pending, false,
+                    renderer::CapabilityReason::transactionFailed, ERROR_BUSY) &&
+                coordinator.CompleteStop(), "rejected late work must drain"))
+        return false;
+    Transaction stopped;
+    return Expect(stopped.Attach(&target, hook) == ERROR_BUSY && detour_attach_calls == 1,
+        "the stopped renderer must not install a hook");
+}
+
 bool TestDetourTransactionsAreProcessSerialized()
 {
     using Transaction = renderer_raii::BasicDetourTransaction<ConcurrentDetoursApi>;
@@ -470,7 +558,10 @@ int main()
     if (!TestStandardOwnersCallMatchingReleaseExactlyOnce() ||
         !TestContextualLeasesRestoreOnEveryExit() ||
         !TestExplicitCriticalSectionOwnerIsIdempotent() ||
+        !renderer::ProcessHookCoordinator().BeginStart() ||
         !TestDetourTransactionFaultCleanup() ||
+        !TestDemandOriginalAndStopRollback() ||
+        !TestLateInstallationAfterDetach() ||
         !TestDetourTransactionsAreProcessSerialized()) {
         return 1;
     }

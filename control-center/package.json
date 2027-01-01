@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "build": "pnpm generate:settings && pnpm generate:native-preview && tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",
+    "test:unit": "node --test \"tests/*.test.mjs\"",
     "test:i18n": "node ../scripts/ci/Test-I18n.mjs",
     "test:i18n-experiment": "node ../scripts/ci/Test-I18nCopyExperiment.mjs",
     "experiment:i18n": "node ../scripts/i18n/run-copy-experiment.mjs",

@@ -2,7 +2,7 @@ import { Activity, AlertTriangle, CircleCheck, ExternalLink, FileText, Monitor, 
 import type { ShellProps } from "../../app/shell";
 import { eventClock, eventTitle } from "../../features/events/eventText";
 import { useOverviewModel } from "../../features/overview/useOverviewModel";
-import { useI18n, type MessageKey } from "../../i18n/i18n";
+import { useI18n } from "../../i18n/i18n";
 import { FluentCard, FluentCards, FluentPage, FluentSection, FluentState, FluentSubRow } from "./FluentParts";
 
 export function FluentOverview({ shell }: { shell: ShellProps }) {
@@ -15,7 +15,7 @@ export function FluentOverview({ shell }: { shell: ShellProps }) {
   const modeText = t(view.serviceSummary.modeKey);
   const heroDescription = state === "normal"
     ? `${t("overview.heroRunning", { mode: modeText, profile: profileName })}${latestApplied ? ` ${t("overview.lastAppliedAt", { time: t("overview.todayAt", { time: eventClock(latestApplied.ts, locale) }) })}` : ""}`
-    : t(`overview.${state}` as MessageKey);
+    : model.stateText;
   const earlier = newestFirst.slice(1);
 
   return (
@@ -27,7 +27,7 @@ export function FluentOverview({ shell }: { shell: ShellProps }) {
           description={heroDescription}
           hero
           icon={state === "normal" ? <CircleCheck aria-hidden="true" size={28} strokeWidth={1.6} /> : state === "inactive" ? <Power aria-hidden="true" size={28} strokeWidth={1.6} /> : <AlertTriangle aria-hidden="true" size={28} strokeWidth={1.6} />}
-          title={t(`overview.${state}Title` as MessageKey)}
+          title={model.stateTitle}
           tone={state === "normal" ? "normal" : state === "inactive" ? "neutral" : "attention"}
         />
         <FluentCard

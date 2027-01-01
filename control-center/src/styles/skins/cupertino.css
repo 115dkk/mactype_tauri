@@ -188,10 +188,11 @@ html[data-skin="cupertino"] .cupertino-row-link { min-height: 36px; }
 html[data-skin="cupertino"] .cupertino-row-block { display: block; }
 html[data-skin="cupertino"] .cupertino-row-block > .detail-list, html[data-skin="cupertino"] .cupertino-row-block > .service-controls, html[data-skin="cupertino"] .cupertino-row-block > .registered-launchers, html[data-skin="cupertino"] .cupertino-row-block > .process-picker, html[data-skin="cupertino"] .cupertino-row-block > .manual-launcher { padding: 0; border: 0; }
 html[data-skin="cupertino"] .cupertino-manual > .process-picker { margin-bottom: 12px; }
-html[data-skin="cupertino"] .cupertino-row-notice { display: flex; align-items: flex-start; gap: 8px; color: var(--color-warning); }
-html[data-skin="cupertino"] .cupertino-row-notice p { color: var(--color-muted); font-size: 11px; }
+html[data-skin="cupertino"] .service-summary-notice { position: relative; gap: 8px; min-height: 44px; padding: 8px 16px; border: 0; background: transparent; }
+html[data-skin="cupertino"] .service-summary-notice::before { content: ""; position: absolute; top: 0; inset-inline: 16px 0; height: 1px; background: var(--cupertino-sep); }
+html[data-skin="cupertino"] .service-summary-notice > svg { width: 14px; height: 14px; stroke-width: 1.8; }
+html[data-skin="cupertino"] .service-summary-notice p { font-size: 11px; }
 html[data-skin="cupertino"] .cupertino-summary-actions { display: contents; }
-html[data-skin="cupertino"] .cupertino-summary-actions .service-summary-notice { display: none; }
 html[data-skin="cupertino"] .cupertino-summary-actions .service-summary-actions { padding: 0; border: 0; }
 html[data-skin="cupertino"] .cupertino-group > .legacy-tray-conflict, html[data-skin="cupertino"] .cupertino-group > .service-package-notice, html[data-skin="cupertino"] .cupertino-group > .service-controls { border-top: 1px solid var(--cupertino-sep); }
 

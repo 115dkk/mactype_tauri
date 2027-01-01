@@ -1,6 +1,7 @@
 #include "../../../renderer/detour_transaction.h"
 #include "../../../renderer/hook_lifecycle.h"
 #include "../../../renderer/renderer_raii.h"
+#include "../../../renderer/unity_targets.h"
 
 #include <atomic>
 #include <iostream>
@@ -521,6 +522,53 @@ bool TestLateInstallationAfterDetach()
         "the stopped renderer must not install a hook");
 }
 
+bool TestUnityTargetTransaction()
+{
+    using namespace renderer::unity;
+    using Transaction = renderer_raii::BasicDetourTransaction<FakeDetoursApi>;
+    ResolvedAdapter adapter;
+    adapter.targetRva = 10;
+    adapter.faceOpenRva = 20;
+    adapter.faceOpenAbi = FaceOpenAbi::unityInternal;
+    adapter.fontLoadRva = 30;
+    adapter.fontLoadAbi = FontLoadAbi::textCorePathSizeFace;
+    adapter.freeTypeCharIndexRva = 40;
+    adapter.freeTypeCharIndexAbi = FreeTypeCharIndexAbi::standard;
+    UnityTargets targets;
+    UnityTargets::Hooks hooks{};
+    hooks.fill(FakePointer<void*>(1));
+    auto valid = [](void*, size_t size) { return size == 32; };
+    auto prepare = [&] {
+        return targets.Prepare(100, adapter, FontSubstitutionBoundary::textCoreFontLoad,
+            false, hooks, valid);
+    };
+    ResetDetours();
+    if (!Expect(!targets.Prepare(UINTPTR_MAX - 20, adapter,
+                    FontSubstitutionBoundary::textCoreFontLoad, false, hooks, valid),
+                "overflowing required Unity target was accepted"))
+        return false;
+    detour_commit_result = ERROR_BUSY;
+    if (!Expect(prepare() && targets.Attach<Transaction>() == ERROR_BUSY &&
+                detour_attach_calls == 3 && !targets.attached() &&
+                !targets.Get<void*>(UnityTarget::faceOpen), "failed commit retained Unity targets"))
+        return false;
+    ResetDetours();
+    if (!Expect(prepare() && targets.Attach<Transaction>() == NOERROR &&
+                detour_attach_calls == 3 && targets.attached() &&
+                targets.Get<void*>(UnityTarget::faceOpen) == FakePointer<void*>(120) &&
+                !targets.Get<void*>(UnityTarget::freeTypeCharIndex),
+                "Unity retry lost fallback or enabled evidence-only target"))
+        return false;
+    detour_detach_result = ERROR_BUSY;
+    if (!Expect(targets.Detach<Transaction>() == ERROR_BUSY && targets.attached(),
+                "failed Unity detach did not remain retryable"))
+        return false;
+    ResetDetours();
+    return Expect(targets.Detach<Transaction>() == NOERROR && !targets.attached() &&
+        detour_detach_calls == 3 && targets.Get<void*>(UnityTarget::faceOpen),
+        "Unity teardown discarded originals before callbacks drained");
+}
+
 bool TestDetourTransactionsAreProcessSerialized()
 {
     using Transaction = renderer_raii::BasicDetourTransaction<ConcurrentDetoursApi>;
@@ -561,6 +609,7 @@ int main()
         !renderer::ProcessHookCoordinator().BeginStart() ||
         !TestDetourTransactionFaultCleanup() ||
         !TestDemandOriginalAndStopRollback() ||
+        !TestUnityTargetTransaction() ||
         !TestLateInstallationAfterDetach() ||
         !TestDetourTransactionsAreProcessSerialized()) {
         return 1;

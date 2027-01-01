@@ -10,6 +10,7 @@
 #include "unity_font_catalog.h"
 #include "unity_font_evidence.h"
 #include "unity_font_hook_core.h"
+#include "unity_targets.h"
 #include "unity_font_selection_context.h"
 
 #include <algorithm>
@@ -26,10 +27,10 @@
 #include "detour_transaction.h"
 #include <freetype/freetype.h>
 
-extern LONG g_bHookEnabled;
-
 namespace {
 
+using renderer::unity::UnityEntry;
+using renderer::unity::UnityTarget;
 using PublicRenderFunction = FT_Error (*)(FT_GlyphSlot, FT_Render_Mode);
 using InternalRenderFunction = FT_Error (*)(
 	FT_Library, FT_GlyphSlot, FT_Render_Mode, const FT_Vector*);
@@ -48,50 +49,13 @@ struct UnityLifecycleState final : renderer::ProviderStopPhase
 	renderer_raii::UniqueModuleReference unityPlayer;
 	std::mutex mutex;
 	std::atomic<bool> operational{false};
-	renderer::unity::RenderAbi abi = renderer::unity::RenderAbi::publicRender;
-	PublicRenderFunction publicRender = nullptr;
-	InternalRenderFunction internalRender = nullptr;
-	FaceOpenFunction faceOpen = nullptr;
-	FaceDoneFunction faceDone = nullptr;
-	TextCoreFontLoadFunction fontLoad = nullptr;
-	LegacyCharacterLookupFunction characterLookup = nullptr;
-	LegacyOsFaceResolverFunction osFaceResolver = nullptr;
-	FreeTypeCharIndexFunction freeTypeCharIndex = nullptr;
-	FontCatalogLoadFunction fontCatalogLoad = nullptr;
+	renderer::unity::UnityTargets targets;
 	std::atomic<std::shared_ptr<const renderer::unity::FontFileRedirectTable>> redirects;
 	std::mutex faceReplacementMutex;
 	renderer::unity::FaceReplacementRegistry faceReplacements;
 	std::atomic<FT_Stream_IoFunc> fileStreamRead{nullptr};
 	renderer_raii::UniqueHandle evidenceMapping;
 	renderer_raii::UniqueMappedView evidenceView;
-	bool renderAttached = false;
-	bool faceOpenAttached = false;
-	bool faceDoneAttached = false;
-	bool fontLoadAttached = false;
-	bool faceOpenFallbackRequired = false;
-	bool characterLookupAttached = false;
-	bool osFaceResolverAttached = false;
-	bool freeTypeCharIndexAttached = false;
-	bool fontCatalogLoadAttached = false;
-	bool fontCatalogLoadRequired = false;
-	bool osFaceResolverRequired = false;
-	renderer::unity::FontSubstitutionBoundary substitutionBoundary =
-		renderer::unity::FontSubstitutionBoundary::unavailable;
-
-	// The nine trampolines Detours writes into. They are cleared together on
-	// a failed attach and on teardown, never one at a time.
-	void ClearHookTargets() noexcept
-	{
-		publicRender = nullptr;
-		internalRender = nullptr;
-		faceOpen = nullptr;
-		faceDone = nullptr;
-		fontLoad = nullptr;
-		characterLookup = nullptr;
-		osFaceResolver = nullptr;
-		freeTypeCharIndex = nullptr;
-		fontCatalogLoad = nullptr;
-	}
 };
 
 UnityLifecycleState& ProcessUnityLifecycle()
@@ -100,30 +64,6 @@ UnityLifecycleState& ProcessUnityLifecycle()
 	// Process termination leaves the tiny state allocation to the OS.
 	static UnityLifecycleState* state = new UnityLifecycleState;
 	return *state;
-}
-
-bool IsSubstitutionBoundaryOperational(
-	const UnityLifecycleState& lifecycle) noexcept
-{
-	switch (lifecycle.substitutionBoundary)
-	{
-	case renderer::unity::FontSubstitutionBoundary::textCoreFontLoad:
-		return lifecycle.fontLoadAttached &&
-			(!lifecycle.faceOpenFallbackRequired || lifecycle.faceOpenAttached) &&
-			(!lifecycle.fontCatalogLoadRequired ||
-				lifecycle.fontCatalogLoadAttached) &&
-			(!lifecycle.osFaceResolverRequired ||
-				lifecycle.osFaceResolverAttached);
-	case renderer::unity::FontSubstitutionBoundary::freeTypeFaceOpen:
-		return lifecycle.faceOpenAttached &&
-			(!lifecycle.fontCatalogLoadRequired ||
-				lifecycle.fontCatalogLoadAttached) &&
-			(!lifecycle.osFaceResolverRequired ||
-				lifecycle.osFaceResolverAttached);
-	case renderer::unity::FontSubstitutionBoundary::unavailable:
-		return true;
-	}
-	return false;
 }
 
 renderer::unity::UnityFontEvidenceV1* UnityEvidence() noexcept
@@ -314,9 +254,9 @@ FT_Face ReplaceCharacterLookupFace(
 	{
 		UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 		auto const redirects = lifecycle.redirects.load(std::memory_order_acquire);
-		if (!redirects || redirects->empty() || !lifecycle.faceDoneAttached ||
+		if (!redirects || redirects->empty() ||
 			!lifecycle.operational.load(std::memory_order_acquire) ||
-			InterlockedCompareExchange(&g_bHookEnabled, 0, 0) == FALSE)
+			!lifecycle.targets.Get<FaceDoneFunction>(UnityTarget::faceDone))
 			return face;
 
 		std::optional<renderer::unity::FaceOpenPathRedirect> redirect;
@@ -364,8 +304,8 @@ FT_Face ReplaceCharacterLookupFace(
 			if (auto* const evidence = UnityEvidence())
 				renderer::unity::RecordUnityFontFaceReplacementCandidate(
 					*evidence, nativeFamily.c_str());
-			openFace = lifecycle.faceOpen;
-			doneFace = lifecycle.faceDone;
+			openFace = lifecycle.targets.Get<FaceOpenFunction>(UnityTarget::faceOpen);
+			doneFace = lifecycle.targets.Get<FaceDoneFunction>(UnityTarget::faceDone);
 			if (!ReadFaceLibrary(face, library) || openFace == nullptr ||
 				doneFace == nullptr ||
 				!lifecycle.faceReplacements.Reserve(face))
@@ -467,9 +407,8 @@ FT_Face ReplaceCharacterLookupFace(
 
 FT_Error HookFaceDone(FT_Face face) noexcept
 {
-	renderer::UnityTrampolineLease callbackLease;
+	UnityEntry<FaceDoneFunction> const original(ProcessUnityLifecycle, UnityTarget::faceDone);
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
-	FaceDoneFunction const original = lifecycle.faceDone;
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
 
@@ -509,9 +448,7 @@ void ClearFaceReplacementCache(UnityLifecycleState& lifecycle) noexcept
 
 void HookFontCatalogLoad(void* entry) noexcept
 {
-	renderer::UnityTrampolineLease callbackLease;
-	FontCatalogLoadFunction const original =
-		ProcessUnityLifecycle().fontCatalogLoad;
+	UnityEntry<FontCatalogLoadFunction> const original(ProcessUnityLifecycle, UnityTarget::fontCatalogLoad);
 	if (original == nullptr)
 		return;
 	// The legacy OS font catalog (Unity 2019 and still Unity 6000.3) opens
@@ -562,8 +499,7 @@ FT_Error __fastcall HookFaceOpen(
 	FT_Face* face,
 	FT_Bool testMacFonts) noexcept
 {
-	renderer::UnityTrampolineLease callbackLease;
-	FaceOpenFunction const original = ProcessUnityLifecycle().faceOpen;
+	UnityEntry<FaceOpenFunction> const original(ProcessUnityLifecycle, UnityTarget::faceOpen);
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
 
@@ -574,7 +510,6 @@ FT_Error __fastcall HookFaceOpen(
 		if (!g_skipUnityFaceOpenRedirect &&
 			renderer::unity::CurrentFontRefAllowsFaceRedirect() &&
 			arguments != nullptr && redirects &&
-			InterlockedCompareExchange(&g_bHookEnabled, 0, 0) != FALSE &&
 			ProcessUnityLifecycle().operational.load(
 				std::memory_order_acquire) &&
 			(redirect = renderer::unity::ResolveFaceOpenPath(
@@ -625,8 +560,7 @@ int HookTextCoreFontLoad(
 	int pointSize,
 	int faceIndex) noexcept
 {
-	renderer::UnityTrampolineLease callbackLease;
-	TextCoreFontLoadFunction const original = ProcessUnityLifecycle().fontLoad;
+	UnityEntry<TextCoreFontLoadFunction> const original(ProcessUnityLifecycle, UnityTarget::fontLoad);
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
 
@@ -635,7 +569,6 @@ int HookTextCoreFontLoad(
 		auto const redirects = ProcessUnityLifecycle().redirects.load(std::memory_order_acquire);
 		std::optional<renderer::unity::FaceOpenPathRedirect> redirect;
 		if (redirects &&
-			InterlockedCompareExchange(&g_bHookEnabled, 0, 0) != FALSE &&
 			ProcessUnityLifecycle().operational.load(
 				std::memory_order_acquire) &&
 			(redirect = renderer::unity::ResolveTextCoreFontLoadPath(
@@ -671,9 +604,7 @@ FT_Face HookLegacyCharacterLookup(
 	const void* fallbackFonts,
 	unsigned int character) noexcept
 {
-	renderer::UnityTrampolineLease callbackLease;
-	LegacyCharacterLookupFunction const original =
-		ProcessUnityLifecycle().characterLookup;
+	UnityEntry<LegacyCharacterLookupFunction> const original(ProcessUnityLifecycle, UnityTarget::characterLookup);
 	if (original == nullptr)
 		return nullptr;
 	FT_Face face = original(
@@ -724,9 +655,7 @@ FT_Face HookLegacyOsFaceResolver(
 	void* dynamicFontData,
 	const void* fontRef) noexcept
 {
-	renderer::UnityTrampolineLease callbackLease;
-	LegacyOsFaceResolverFunction const original =
-		ProcessUnityLifecycle().osFaceResolver;
+	UnityEntry<LegacyOsFaceResolverFunction> const original(ProcessUnityLifecycle, UnityTarget::osFaceResolver);
 	if (original == nullptr)
 		return nullptr;
 	auto requestedFamily = renderer::unity::ReadLegacyFontRefFamily(fontRef);
@@ -776,9 +705,7 @@ bool IsKoreanCharacter(FT_ULong character) noexcept
 
 FT_UInt HookFreeTypeCharIndex(FT_Face face, FT_ULong character) noexcept
 {
-	renderer::UnityTrampolineLease callbackLease;
-	FreeTypeCharIndexFunction const original =
-		ProcessUnityLifecycle().freeTypeCharIndex;
+	UnityEntry<FreeTypeCharIndexFunction> const original(ProcessUnityLifecycle, UnityTarget::freeTypeCharIndex);
 	if (original == nullptr)
 		return 0;
 	FT_UInt const glyphIndex = original(face, character);
@@ -813,7 +740,6 @@ void ApplyProfileCoverage(FT_GlyphSlot slot, FT_Render_Mode mode) noexcept
 {
 	if (slot == nullptr || !IsSupportedRenderMode(mode) ||
 		slot->format != FT_GLYPH_FORMAT_BITMAP ||
-		InterlockedCompareExchange(&g_bHookEnabled, 0, 0) == FALSE ||
 		!ProcessUnityLifecycle().operational.load(std::memory_order_acquire))
 		return;
 	try
@@ -850,8 +776,7 @@ void RecordRenderEvidence(FT_Error result, FT_GlyphSlot slot) noexcept
 
 FT_Error HookPublicRender(FT_GlyphSlot slot, FT_Render_Mode mode) noexcept
 {
-	renderer::UnityTrampolineLease callbackLease;
-	PublicRenderFunction const original = ProcessUnityLifecycle().publicRender;
+	UnityEntry<PublicRenderFunction> const original(ProcessUnityLifecycle, UnityTarget::publicRender);
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
 	FT_Error const result = original(slot, mode);
@@ -867,8 +792,7 @@ FT_Error __fastcall HookInternalRender(
 	FT_Render_Mode mode,
 	const FT_Vector* origin) noexcept
 {
-	renderer::UnityTrampolineLease callbackLease;
-	InternalRenderFunction const original = ProcessUnityLifecycle().internalRender;
+	UnityEntry<InternalRenderFunction> const original(ProcessUnityLifecycle, UnityTarget::internalRender);
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
 	FT_Error const result = original(library, slot, mode, origin);
@@ -883,277 +807,51 @@ bool AttachUnityRenderer(
 	renderer_raii::UniqueModuleReference module,
 	const renderer::unity::ResolvedAdapter& adapter,
 	std::shared_ptr<const renderer::unity::FontFileRedirectTable> redirects,
-	bool& interrupted) noexcept
+	renderer::ProviderStartup const& startup) noexcept
 {
 	std::uintptr_t const base = reinterpret_cast<std::uintptr_t>(module.get());
-	if (adapter.targetRva > (std::numeric_limits<std::uintptr_t>::max)() - base)
-		return false;
-	void* const target = reinterpret_cast<void*>(base + adapter.targetRva);
-	if (!renderer::unity::IsExecutableMemoryRange(target, 32))
-		return false;
 	bool const substitutionRequired = redirects && !redirects->empty();
 	renderer::unity::FontSubstitutionBoundary const substitutionBoundary =
 		substitutionRequired
 			? renderer::unity::SelectFontSubstitutionBoundary(adapter)
 			: renderer::unity::FontSubstitutionBoundary::unavailable;
-	void* faceOpenTarget = nullptr;
-	void* faceDoneTarget = nullptr;
-	void* fontLoadTarget = nullptr;
-	void* characterLookupTarget = nullptr;
-	void* osFaceResolverTarget = nullptr;
-	void* freeTypeCharIndexTarget = nullptr;
-	void* fontCatalogLoadTarget = nullptr;
-	bool faceOpenFallbackRequired = false;
-	bool const hasLegacyCharacterLookup = adapter.characterLookupRva != 0 &&
-		adapter.characterLookupAbi ==
-			renderer::unity::CharacterLookupAbi::legacyDynamicFont;
-	bool const characterLookupReplacementRequired =
-		substitutionRequired && hasLegacyCharacterLookup;
-	bool const characterLookupRequired = hasLegacyCharacterLookup &&
-		(characterLookupReplacementRequired || UnityEvidence() != nullptr);
-	bool const faceDoneRequired = characterLookupReplacementRequired &&
-		adapter.faceDoneRva != 0 &&
-		adapter.faceDoneAbi == renderer::unity::FaceDoneAbi::standard;
-	bool const osFaceResolverRequired = substitutionRequired &&
-		adapter.osFaceResolverRva != 0 &&
-		adapter.osFaceResolverAbi ==
-			renderer::unity::CharacterLookupAbi::legacyDynamicFont;
-	if (substitutionRequired)
-	{
-		if (substitutionBoundary ==
-			renderer::unity::FontSubstitutionBoundary::textCoreFontLoad)
-		{
-			if (adapter.fontLoadRva == 0 || adapter.fontLoadRva >
-					(std::numeric_limits<std::uintptr_t>::max)() - base)
-				return false;
-			fontLoadTarget = reinterpret_cast<void*>(base + adapter.fontLoadRva);
-			faceOpenFallbackRequired = adapter.faceOpenRva != 0 &&
-				adapter.faceOpenAbi == renderer::unity::FaceOpenAbi::unityInternal;
-			if (faceOpenFallbackRequired)
-			{
-				if (adapter.faceOpenRva >
-						(std::numeric_limits<std::uintptr_t>::max)() - base)
-					return false;
-				faceOpenTarget =
-					reinterpret_cast<void*>(base + adapter.faceOpenRva);
-			}
-		}
-		else if (substitutionBoundary ==
-			renderer::unity::FontSubstitutionBoundary::freeTypeFaceOpen)
-		{
-			if (adapter.faceOpenRva == 0 || adapter.faceOpenRva >
-					(std::numeric_limits<std::uintptr_t>::max)() - base)
-				return false;
-			faceOpenTarget =
-				reinterpret_cast<void*>(base + adapter.faceOpenRva);
-		}
-		else
-			return false;
-		if ((fontLoadTarget != nullptr &&
-			 !renderer::unity::IsExecutableMemoryRange(fontLoadTarget, 32)) ||
-			(faceOpenTarget != nullptr &&
-			 !renderer::unity::IsExecutableMemoryRange(faceOpenTarget, 32)))
-			return false;
-	}
-	if (characterLookupRequired)
-	{
-		if (adapter.characterLookupRva >
-				(std::numeric_limits<std::uintptr_t>::max)() - base)
-			return false;
-		characterLookupTarget =
-			reinterpret_cast<void*>(base + adapter.characterLookupRva);
-		if (!renderer::unity::IsExecutableMemoryRange(characterLookupTarget, 32))
-			return false;
-	}
-	if (faceDoneRequired)
-	{
-		if (adapter.faceDoneRva >
-				(std::numeric_limits<std::uintptr_t>::max)() - base)
-			return false;
-		faceDoneTarget = reinterpret_cast<void*>(base + adapter.faceDoneRva);
-		if (!renderer::unity::IsExecutableMemoryRange(faceDoneTarget, 32))
-			return false;
-		lifecycle.faceDone =
-			reinterpret_cast<FaceDoneFunction>(faceDoneTarget);
-	}
-	if ((osFaceResolverRequired || UnityEvidence() != nullptr) &&
-		adapter.osFaceResolverRva != 0 &&
-		adapter.osFaceResolverAbi ==
-			renderer::unity::CharacterLookupAbi::legacyDynamicFont)
-	{
-		if (adapter.osFaceResolverRva >
-				(std::numeric_limits<std::uintptr_t>::max)() - base)
-			return false;
-		osFaceResolverTarget =
-			reinterpret_cast<void*>(base + adapter.osFaceResolverRva);
-		if (!renderer::unity::IsExecutableMemoryRange(osFaceResolverTarget, 32))
-			return false;
-		lifecycle.osFaceResolver =
-			reinterpret_cast<LegacyOsFaceResolverFunction>(osFaceResolverTarget);
-	}
-	lifecycle.osFaceResolverRequired = osFaceResolverRequired;
-	bool const fontCatalogLoadRequired = substitutionRequired &&
-		adapter.fontCatalogLoadRva != 0 &&
-		adapter.fontCatalogLoadAbi ==
-			renderer::unity::FontCatalogLoadAbi::systemCatalogEntry;
-	if (fontCatalogLoadRequired)
-	{
-		if (adapter.fontCatalogLoadRva >
-				(std::numeric_limits<std::uintptr_t>::max)() - base)
-			return false;
-		fontCatalogLoadTarget = reinterpret_cast<void*>(
-			base + adapter.fontCatalogLoadRva);
-		if (!renderer::unity::IsExecutableMemoryRange(
-			fontCatalogLoadTarget, 32))
-			return false;
-	}
-	lifecycle.fontCatalogLoadRequired = fontCatalogLoadRequired;
-	if (UnityEvidence() != nullptr &&
-		adapter.freeTypeCharIndexRva != 0 &&
-		adapter.freeTypeCharIndexAbi ==
-			renderer::unity::FreeTypeCharIndexAbi::standard)
-	{
-		if (adapter.freeTypeCharIndexRva >
-				(std::numeric_limits<std::uintptr_t>::max)() - base)
-			return false;
-		freeTypeCharIndexTarget = reinterpret_cast<void*>(
-			base + adapter.freeTypeCharIndexRva);
-		if (!renderer::unity::IsExecutableMemoryRange(
-			freeTypeCharIndexTarget, 32))
-			return false;
-	}
-
-	renderer_raii::DetourTransaction transaction;
-	auto const before = renderer::HookCoordinator::ThreadStopRefusals();
-	LONG status = transaction.status();
-	if (status == NOERROR)
-	{
-		if (adapter.abi == renderer::unity::RenderAbi::publicRender)
-		{
-			lifecycle.publicRender = reinterpret_cast<PublicRenderFunction>(target);
-			status = transaction.Attach(
-				reinterpret_cast<PVOID*>(&lifecycle.publicRender),
-				reinterpret_cast<PVOID>(&HookPublicRender));
-		}
-		else
-		{
-			lifecycle.internalRender = reinterpret_cast<InternalRenderFunction>(target);
-			status = transaction.Attach(
-				reinterpret_cast<PVOID*>(&lifecycle.internalRender),
-				reinterpret_cast<PVOID>(&HookInternalRender));
-		}
-	}
-	if (status == NOERROR && substitutionRequired)
-	{
-		if (substitutionBoundary ==
-			renderer::unity::FontSubstitutionBoundary::textCoreFontLoad)
-		{
-			lifecycle.fontLoad =
-				reinterpret_cast<TextCoreFontLoadFunction>(fontLoadTarget);
-			status = transaction.Attach(
-				reinterpret_cast<PVOID*>(&lifecycle.fontLoad),
-				reinterpret_cast<PVOID>(&HookTextCoreFontLoad));
-			if (status == NOERROR && faceOpenFallbackRequired)
-			{
-				lifecycle.faceOpen =
-					reinterpret_cast<FaceOpenFunction>(faceOpenTarget);
-				status = transaction.Attach(
-					reinterpret_cast<PVOID*>(&lifecycle.faceOpen),
-					reinterpret_cast<PVOID>(&HookFaceOpen));
-			}
-		}
-		else
-		{
-			lifecycle.faceOpen =
-				reinterpret_cast<FaceOpenFunction>(faceOpenTarget);
-			status = transaction.Attach(
-				reinterpret_cast<PVOID*>(&lifecycle.faceOpen),
-				reinterpret_cast<PVOID>(&HookFaceOpen));
-		}
-	}
-	if (status == NOERROR && characterLookupTarget != nullptr)
-	{
-		lifecycle.characterLookup =
-			reinterpret_cast<LegacyCharacterLookupFunction>(characterLookupTarget);
-		status = transaction.Attach(
-			reinterpret_cast<PVOID*>(&lifecycle.characterLookup),
-			reinterpret_cast<PVOID>(&HookLegacyCharacterLookup));
-	}
-	if (status == NOERROR && faceDoneTarget != nullptr)
-	{
-		status = transaction.Attach(
-			reinterpret_cast<PVOID*>(&lifecycle.faceDone),
-			reinterpret_cast<PVOID>(&HookFaceDone));
-	}
-	if (status == NOERROR && osFaceResolverTarget != nullptr)
-	{
-		status = transaction.Attach(
-			reinterpret_cast<PVOID*>(&lifecycle.osFaceResolver),
-			reinterpret_cast<PVOID>(&HookLegacyOsFaceResolver));
-	}
-	if (status == NOERROR && freeTypeCharIndexTarget != nullptr)
-	{
-		lifecycle.freeTypeCharIndex =
-			reinterpret_cast<FreeTypeCharIndexFunction>(freeTypeCharIndexTarget);
-		status = transaction.Attach(
-			reinterpret_cast<PVOID*>(&lifecycle.freeTypeCharIndex),
-			reinterpret_cast<PVOID>(&HookFreeTypeCharIndex));
-	}
-	if (status == NOERROR && fontCatalogLoadTarget != nullptr)
-	{
-		lifecycle.fontCatalogLoad =
-			reinterpret_cast<FontCatalogLoadFunction>(fontCatalogLoadTarget);
-		status = transaction.Attach(
-			reinterpret_cast<PVOID*>(&lifecycle.fontCatalogLoad),
-			reinterpret_cast<PVOID>(&HookFontCatalogLoad));
-	}
-	if (status == NOERROR)
-		status = transaction.Commit();
-	else
-		transaction.Commit();
+	renderer::unity::UnityTargets::Hooks const hooks{
+		std::bit_cast<void*>(&HookPublicRender),
+		std::bit_cast<void*>(&HookInternalRender),
+		std::bit_cast<void*>(&HookTextCoreFontLoad),
+		std::bit_cast<void*>(&HookFaceOpen),
+		std::bit_cast<void*>(&HookLegacyCharacterLookup),
+		std::bit_cast<void*>(&HookFaceDone),
+		std::bit_cast<void*>(&HookLegacyOsFaceResolver),
+		std::bit_cast<void*>(&HookFreeTypeCharIndex),
+		std::bit_cast<void*>(&HookFontCatalogLoad)
+	};
+	if (!lifecycle.targets.Prepare(base, adapter, substitutionBoundary, UnityEvidence() != nullptr,
+		hooks, renderer::unity::IsExecutableMemoryRange))
+		return false;
+	auto const target = base + adapter.targetRva;
+	LONG const status = lifecycle.targets.Attach<renderer_raii::DetourTransaction>();
 	if (status != NOERROR)
 	{
-		lifecycle.ClearHookTargets();
-		lifecycle.osFaceResolverRequired = false;
-		lifecycle.fontCatalogLoadRequired = false;
-		if (before != renderer::HookCoordinator::ThreadStopRefusals())
-		{
-			interrupted = true;
+		if (startup.Interrupted())
 			return false;
-		}
 		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
-			reinterpret_cast<std::uintptr_t>(target), true, renderer::CapabilityReason::transactionFailed, status);
+			target, true, renderer::CapabilityReason::transactionFailed, status);
 		return false;
 	}
-	lifecycle.renderAttached = true;
-	lifecycle.faceOpenAttached = substitutionRequired &&
-		(substitutionBoundary ==
-			renderer::unity::FontSubstitutionBoundary::freeTypeFaceOpen ||
-		 faceOpenFallbackRequired);
-	lifecycle.faceDoneAttached = faceDoneTarget != nullptr;
-	lifecycle.fontLoadAttached = substitutionRequired &&
-		substitutionBoundary ==
-			renderer::unity::FontSubstitutionBoundary::textCoreFontLoad;
-	lifecycle.substitutionBoundary = substitutionBoundary;
-	lifecycle.faceOpenFallbackRequired = faceOpenFallbackRequired;
-	lifecycle.characterLookupAttached = characterLookupTarget != nullptr;
-	lifecycle.osFaceResolverAttached = osFaceResolverTarget != nullptr;
-	lifecycle.freeTypeCharIndexAttached = freeTypeCharIndexTarget != nullptr;
-	lifecycle.fontCatalogLoadAttached = fontCatalogLoadTarget != nullptr;
 	lifecycle.redirects.store(
 		std::move(redirects), std::memory_order_release);
 
-	lifecycle.abi = adapter.abi;
 	lifecycle.unityPlayer = std::move(module);
 	lifecycle.operational.store(
 		!lifecycle.stopping.load(std::memory_order_acquire),
 		std::memory_order_release);
 	renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
-		reinterpret_cast<std::uintptr_t>(target), true, renderer::CapabilityReason::none);
+		target, true, renderer::CapabilityReason::none);
 	return true;
 }
 
-bool InitializeUnityFontHook(bool& interrupted)
+bool InitializeUnityFontHook(renderer::ProviderStartup& startup)
 {
 	CGdippSettings::GetInstance();
 	renderer::RendererPolicyRef const policy = renderer::CurrentRendererPolicy();
@@ -1206,7 +904,7 @@ bool InitializeUnityFontHook(bool& interrupted)
 	}
 	if (ProcessUnityLifecycle().stopping.load(std::memory_order_acquire))
 	{
-		interrupted = true;
+		startup.cancelled = true;
 		return false;
 	}
 	std::shared_ptr<const renderer::unity::FontFileRedirectTable> redirects;
@@ -1230,12 +928,12 @@ bool InitializeUnityFontHook(bool& interrupted)
 	InitializeUnityEvidenceIfRequested(ProcessUnityLifecycle());
 	if (ProcessUnityLifecycle().stopping.load(std::memory_order_acquire))
 	{
-		interrupted = true;
+		startup.cancelled = true;
 		return false;
 	}
 	return AttachUnityRenderer(
 		ProcessUnityLifecycle(), std::move(module), *adapter,
-		std::move(redirects), interrupted);
+		std::move(redirects), startup);
 }
 
 
@@ -1247,7 +945,7 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 	renderer::ProviderStartup startup;
 	try
 	{
-		succeeded = InitializeUnityFontHook(startup.cancelled);
+		succeeded = InitializeUnityFontHook(startup);
 	}
 	catch (...)
 	{
@@ -1259,8 +957,7 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 	{
 		std::scoped_lock lock(lifecycle.mutex);
 		interrupted = lifecycle.CompleteStartup(succeeded, startup);
-		lifecycle.operational.store(lifecycle.Active() && lifecycle.renderAttached &&
-			IsSubstitutionBoundaryOperational(lifecycle), std::memory_order_release);
+		lifecycle.operational.store(lifecycle.Active() && lifecycle.targets.attached(), std::memory_order_release);
 	}
 	// A timed-out stop may have rolled back before this worker recorded its result.
 	if (interrupted)
@@ -1324,63 +1021,13 @@ void AbortUnityFontHookLifecycleStop()
 	std::scoped_lock lock(lifecycle.mutex);
 	if (!lifecycle.AbortStop())
 		return;
-	bool const operational = lifecycle.Active() && lifecycle.renderAttached &&
-		IsSubstitutionBoundaryOperational(lifecycle);
+	bool const operational = lifecycle.Active() && lifecycle.targets.attached();
 	lifecycle.operational.store(operational, std::memory_order_release);
 }
 
 static LONG DetachUnityHooks()
 {
-	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
-	LONG status = NOERROR;
-	if (lifecycle.renderAttached)
-	{
-		renderer_raii::DetourTransaction transaction;
-		status = transaction.status();
-		if (status == NOERROR && lifecycle.abi == renderer::unity::RenderAbi::publicRender)
-			status = transaction.Detach(
-				reinterpret_cast<PVOID*>(&lifecycle.publicRender),
-				reinterpret_cast<PVOID>(&HookPublicRender));
-		else if (status == NOERROR)
-			status = transaction.Detach(
-				reinterpret_cast<PVOID*>(&lifecycle.internalRender),
-				reinterpret_cast<PVOID>(&HookInternalRender));
-		if (status == NOERROR && lifecycle.faceOpenAttached)
-			status = transaction.Detach(
-				reinterpret_cast<PVOID*>(&lifecycle.faceOpen),
-				reinterpret_cast<PVOID>(&HookFaceOpen));
-		if (status == NOERROR && lifecycle.fontLoadAttached)
-			status = transaction.Detach(
-				reinterpret_cast<PVOID*>(&lifecycle.fontLoad),
-				reinterpret_cast<PVOID>(&HookTextCoreFontLoad));
-		if (status == NOERROR && lifecycle.characterLookupAttached)
-			status = transaction.Detach(
-				reinterpret_cast<PVOID*>(&lifecycle.characterLookup),
-				reinterpret_cast<PVOID>(&HookLegacyCharacterLookup));
-		if (status == NOERROR && lifecycle.faceDoneAttached)
-			status = transaction.Detach(
-				reinterpret_cast<PVOID*>(&lifecycle.faceDone),
-				reinterpret_cast<PVOID>(&HookFaceDone));
-		if (status == NOERROR && lifecycle.osFaceResolverAttached)
-			status = transaction.Detach(
-				reinterpret_cast<PVOID*>(&lifecycle.osFaceResolver),
-				reinterpret_cast<PVOID>(&HookLegacyOsFaceResolver));
-		if (status == NOERROR && lifecycle.freeTypeCharIndexAttached)
-			status = transaction.Detach(
-				reinterpret_cast<PVOID*>(&lifecycle.freeTypeCharIndex),
-				reinterpret_cast<PVOID>(&HookFreeTypeCharIndex));
-		if (status == NOERROR && lifecycle.fontCatalogLoadAttached)
-			status = transaction.Detach(
-				reinterpret_cast<PVOID*>(&lifecycle.fontCatalogLoad),
-				reinterpret_cast<PVOID>(&HookFontCatalogLoad));
-		if (status == NOERROR)
-			status = transaction.Commit();
-		else
-			transaction.Commit();
-	}
-	if (status == NOERROR)
-		lifecycle.renderAttached = false;
-	return status;
+	return ProcessUnityLifecycle().targets.Detach<renderer_raii::DetourTransaction>();
 }
 
 bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds)
@@ -1392,7 +1039,7 @@ bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds)
 		if (result != renderer::UnloadProviderPreparation::prepared)
 			return result == renderer::UnloadProviderPreparation::alreadyStopped;
 	}
-	return !lifecycle.renderAttached ||
+	return !lifecycle.targets.attached() ||
 		renderer::DetachAfterUnityCalls(DetachUnityHooks, timeoutMilliseconds) == NOERROR;
 }
 
@@ -1406,20 +1053,7 @@ void FinishUnityFontHookLifecycleStop()
 	lifecycle.evidenceView.reset();
 	lifecycle.evidenceMapping.reset();
 	lifecycle.unityPlayer.reset();
-	lifecycle.ClearHookTargets();
-	lifecycle.renderAttached = false;
-	lifecycle.faceOpenAttached = false;
-	lifecycle.faceDoneAttached = false;
-	lifecycle.fontLoadAttached = false;
-	lifecycle.faceOpenFallbackRequired = false;
-	lifecycle.characterLookupAttached = false;
-	lifecycle.osFaceResolverAttached = false;
-	lifecycle.freeTypeCharIndexAttached = false;
-	lifecycle.fontCatalogLoadAttached = false;
-	lifecycle.fontCatalogLoadRequired = false;
-	lifecycle.osFaceResolverRequired = false;
-	lifecycle.substitutionBoundary =
-		renderer::unity::FontSubstitutionBoundary::unavailable;
+	lifecycle.targets = {};
 	lifecycle.redirects.store(
 		std::shared_ptr<const renderer::unity::FontFileRedirectTable>{},
 		std::memory_order_release);

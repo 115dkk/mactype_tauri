@@ -1,3 +1,4 @@
+#include "../../../renderer/unity_targets.h"
 #include "../../../renderer/unload_lifecycle.h"
 #include "../../../renderer/hookCounter.h"
 #include "../../../renderer/hook_lifecycle.h"
@@ -160,9 +161,16 @@ int main()
     auto const provider = Adapter(dormant);
     auto const detach = []() -> LONG { return NOERROR; };
     {
-        renderer::UnityTrampolineLease faceDone;
+        struct { renderer::unity::UnityTargets targets; } state;
+        auto lookup = [&]() -> auto& {
+            Require(renderer::DetachAfterUnityCalls(detach, 0) == ERROR_BUSY,
+                "provider lookup happened before callback admission");
+            return state;
+        };
+        renderer::unity::UnityEntry<int(*)()> faceDone(lookup, renderer::unity::UnityTarget::faceDone);
+        Require(!faceDone, "a missing Unity trampoline should select the hook's sentinel");
         {
-            renderer::UnityTrampolineLease nested;
+            renderer::unity::UnityEntry<int(*)()> nested(lookup, renderer::unity::UnityTarget::faceOpen);
         }
         Require(renderer::DetachAfterUnityCalls(detach, 0) == ERROR_BUSY,
             "the paired face must still be able to use the copied trampoline");

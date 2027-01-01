@@ -381,6 +381,7 @@
     <ClInclude Include="renderer\unity_font_evidence.h" />
     <ClInclude Include="renderer\unity_font_hook.h" />
     <ClInclude Include="renderer\unity_font_hook_core.h" />
+    <ClInclude Include="renderer\unity_targets.h" />
     <ClInclude Include="renderer\unity_font_selection_context.h" />
     <ClInclude Include="renderer\undocAPI.h" />
   </ItemGroup>

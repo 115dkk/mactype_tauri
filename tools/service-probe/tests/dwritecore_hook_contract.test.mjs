@@ -10,11 +10,14 @@ async function source(path) {
 
 test('Unity callback leases cover trampoline reads until return', async () => {
   const unity = await source('renderer/unity_font_hook.cpp');
+  const targets = await source('renderer/unity_targets.h');
   const callbacks = [...unity.matchAll(/\b(Hook\w+)\([^)]*\) noexcept\s*\{\s*([^;]+);/g)];
   assert.equal(callbacks.length, 9);
   for (const [, name, firstStatement] of callbacks) {
-    assert.match(firstStatement, /UnityTrampolineLease\b/, name);
+    assert.match(firstStatement, /UnityEntry<\w+> const original\(ProcessUnityLifecycle, UnityTarget::\w+\)/, name);
   }
+  assert.match(targets, /class UnityEntry\s*\{\s*UnityTrampolineLease lease_;\s*Method original_;/);
+  assert.match(targets, /original_\(provider\(\)\.targets\.template Get<Method>\(id\)\)/);
   assert.ok(unity.includes('DetachAfterUnityCalls('));
 });
 

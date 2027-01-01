@@ -129,6 +129,10 @@ if ($failures.Count -ne 0) {
 $negative = Read-GitHubWorkflow -Path (Join-Path $fixtureRoot 'release-negative.yml')
 Assert-FailuresContain -Failures @(Test-ReleaseGatePolicy -Workflow $negative) `
     -Expected "quality job 'release-gallery'" -Label 'Release negative fixture'
+$positive.Jobs['release-main-snapshot'].Permissions = @{ contents = 'write' }
+$caller = Read-GitHubWorkflow -Path (Join-Path $fixtureRoot 'release-caller-negative.yml')
+Assert-FailuresContain -Failures @(Test-ReleaseGatePolicy -Workflow $positive -Caller $caller) `
+    -Expected "requests 'contents: write'" -Label 'Release caller negative fixture'
 
 Import-PolicyScript -Name 'Test-InstallerRollbackPolicy.ps1'
 $positive = Read-GitHubWorkflow -Path (Join-Path $fixtureRoot 'installer-positive.yml')

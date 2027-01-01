@@ -43,11 +43,11 @@
 #      is the next audit's baseline: tech-debt-audit reads the file in the
 #      repository root as the previous run, keeps its TD-NN IDs and lists
 #      what was resolved since; improve-codebase-architecture reads it in
-#      Part 1 too, without changing it. The job checks out with the RELEASE_DEPLOY_KEY
-#      secret when the repository has one (a deploy key gets past a ruleset
-#      that requires checks) and with the workflow token otherwise. Neither
-#      credential is given to the audit job, where the Claude session has a
-#      shell.
+#      Part 1 too, without changing it. The job checks out the trusted workflow
+#      revision with the RELEASE_DEPLOY_KEY secret when the repository has one
+#      (a deploy key gets past a ruleset that requires checks) and with the
+#      workflow token otherwise. It updates the alpha tree with Git plumbing;
+#      branch-controlled files are never checked out or executed in that job.
 #
 # Before any runner is provisioned, the check-quota job asks whether the weekly
 # Fable allowance of that subscription has room for an audit. The audit model
@@ -91,8 +91,7 @@ on:
         default: false
 
 permissions:
-  contents: write
-  issues: write
+  contents: read
 
 env:
   AUDIT_REF: codex/alpha-plus-dll
@@ -116,18 +115,23 @@ jobs:
       should_audit: ${{ steps.detect.outputs.should_audit }}
       last_audit_ref: ${{ steps.detect.outputs.last_audit_ref }}
       changed_files_count: ${{ steps.detect.outputs.changed_files_count }}
+      audit_sha: ${{ steps.detect.outputs.audit_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: codex/alpha-plus-dll
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
 
       - name: Detect code changes since last audit
         id: detect
         shell: bash
         run: |
           set -euo pipefail
+
+          AUDIT_SHA=$(git rev-parse --verify 'HEAD^{commit}')
+          echo "audit_sha=$AUDIT_SHA" >> "$GITHUB_OUTPUT"
 
           mapfile -t code_pathspecs < .github/audit-pathspecs.txt
 
@@ -169,6 +173,7 @@ jobs:
     needs: check-changes
     if: inputs.quota_check_only || needs.check-changes.outputs.should_audit == 'true'
     runs-on: ubuntu-latest
+    permissions: {}
     outputs:
       proceed: ${{ steps.quota.outputs.proceed }}
     steps:
@@ -177,6 +182,7 @@ jobs:
           node-version: 24
 
       - name: Install Claude Code
+        working-directory: ${{ runner.temp }}
         run: npm install -g @anthropic-ai/claude-code
 
       # The subscription token goes to this step and the audit step only.
@@ -255,33 +261,26 @@ jobs:
           echo "$summary" >> "$GITHUB_STEP_SUMMARY"
           echo "proceed=true" >> "$GITHUB_OUTPUT"
 
-  audit:
+  prepare-audit:
     needs: [check-changes, check-quota]
     if: >-
       needs.check-changes.outputs.should_audit == 'true'
       && needs.check-quota.outputs.proceed == 'true'
       && !inputs.quota_check_only
-    # Same image the rest of this repository's Windows jobs use, so the
-    # toolchain the session finds is the toolchain CI builds with.
+    # Branch-controlled build code runs only in this read-only, secretless job.
+    permissions:
+      contents: read
     runs-on: windows-2022
-    timeout-minutes: 240
+    timeout-minutes: 120
     defaults:
       run:
-        # Git Bash, which is also what Claude Code's own shell tool reaches
-        # for on Windows. Every run step below stays POSIX-shaped.
         shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: codex/alpha-plus-dll
+          ref: ${{ needs.check-changes.outputs.audit_sha }}
           fetch-depth: 0
-
-      # The checkpoint tag goes on this commit, not on whatever HEAD is after
-      # the session: a session that commits must not move the tag onto code
-      # nobody reviewed.
-      - name: Record the audited commit
-        id: head
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
         with:
@@ -293,9 +292,6 @@ jobs:
           cache: pnpm
           cache-dependency-path: control-center/pnpm-lock.yaml
 
-      - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.99.0'
@@ -303,10 +299,6 @@ jobs:
 
       - uses: microsoft/setup-msbuild@v3
 
-      # Gives the session a built renderer to reason against instead of a
-      # source tree it can only read. Also leaves the pinned dependencies and
-      # the Rel+Detours object trees in place, so a targeted rebuild of one
-      # project costs seconds rather than another full provision.
       - name: Build the open core, renderer included
         shell: pwsh
         run: .github/scripts/Build-OpenCore.ps1
@@ -315,8 +307,40 @@ jobs:
         working-directory: control-center
         run: pnpm install --frozen-lockfile
 
+  audit:
+    needs: [check-changes, check-quota, prepare-audit]
+    if: >-
+      needs.check-changes.outputs.should_audit == 'true'
+      && needs.check-quota.outputs.proceed == 'true'
+      && needs.prepare-audit.result == 'success'
+      && !inputs.quota_check_only
+    permissions:
+      contents: read
+    outputs:
+      plugin_ref: ${{ steps.skills.outputs.plugin_ref }}
+    runs-on: windows-2022
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check-changes.outputs.audit_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install Claude Code
+        working-directory: ${{ runner.temp }}
+        run: npm install -g @anthropic-ai/claude-code
+
       - name: Install audit skills
         id: skills
+        working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
 
@@ -344,18 +368,21 @@ jobs:
           PLUGIN_SHA=$(jq -r '.plugins["115dkk-skills@115dkk"][0].gitCommitSha // "unknown"' \
             "$HOME/.claude/plugins/installed_plugins.json" 2>/dev/null || echo unknown)
           echo "plugin_ref=115dkk/agent-skills@${PLUGIN_SHA:0:12}" >> "$GITHUB_OUTPUT"
+          echo "plugin_path=$PLUGIN_PATH" >> "$GITHUB_OUTPUT"
 
           echo "Installed audit skills from 115dkk/agent-skills@${PLUGIN_SHA}:"
           find "$PLUGIN_PATH/skills" -maxdepth 2 -name SKILL.md -print
 
       - name: Generate change summary
         id: changes
+        env:
+          LAST_AUDIT_REF: ${{ needs.check-changes.outputs.last_audit_ref }}
         run: |
           set -euo pipefail
 
           mapfile -t code_pathspecs < .github/audit-pathspecs.txt
 
-          LAST_REF="${{ needs.check-changes.outputs.last_audit_ref }}"
+          LAST_REF="$LAST_AUDIT_REF"
           if [ -n "$LAST_REF" ]; then
             echo "## Changed files" > change-summary.txt
             echo "" >> change-summary.txt
@@ -368,18 +395,22 @@ jobs:
         id: audit
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          AUDITED_SHA: ${{ steps.head.outputs.sha }}
+          AUDITED_SHA: ${{ needs.check-changes.outputs.audit_sha }}
+          AUDIT_PLUGIN_PATH: ${{ steps.skills.outputs.plugin_path }}
+          SOURCE_ROOT: ${{ github.workspace }}
         run: |
-          # TECH_DEBT_AUDIT.md in the checkout is the previous audit, which
-          # the commit-baseline job committed (requirement 4). The skill reads
-          # it as its baseline and overwrites it, so remember its blob: a
-          # session that never writes a new report must not pass on the old
-          # file.
-          BASELINE_BLOB=$(git hash-object TECH_DEBT_AUDIT.md 2>/dev/null || echo none)
-
           # Either of these outranks the subscription token in the CLI and
           # would bill something other than the CVP subscription account.
           unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
+
+          # Run outside the checkout with project settings and MCP discovery
+          # disabled. The model can inspect the immutable source, but it has
+          # no shell or file-writing tool with which branch text could reach
+          # this step's OAuth credential.
+          audit_dir="$RUNNER_TEMP/credentialed-audit"
+          mkdir -p "$audit_dir"
+          echo '{"mcpServers":{}}' > "$audit_dir/empty-mcp.json"
+          cd "$audit_dir"
 
           # The audit runs on Mythos 5.2. The availableModels restriction
           # dates from the Fable 5.1 pin, whose safety classifiers could
@@ -406,7 +437,14 @@ jobs:
             --append-system-prompt "This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it." \
             --effort xhigh \
             --settings "{\"availableModels\": [\"$AUDIT_MODEL\"]}" \
-            --permission-mode auto \
+            --setting-sources "" \
+            --strict-mcp-config \
+            --mcp-config "$audit_dir/empty-mcp.json" \
+            --plugin-dir "$AUDIT_PLUGIN_PATH" \
+            --add-dir "$SOURCE_ROOT" \
+            --tools "Read,Glob,Grep,Skill,TaskCreate,TaskUpdate,TaskList" \
+            --allowedTools "Read,Glob,Grep,Skill,TaskCreate,TaskUpdate,TaskList" \
+            --permission-mode dontAsk \
             --max-turns 200 \
             -p "
           Task tools (TaskCreate, TaskUpdate, TaskList) are available. Before
@@ -415,53 +453,37 @@ jobs:
           so no dimension is skipped when the session runs long.
 
           You will perform two analyses in sequence within this single
-          session. Each part writes its deliverable to its own Markdown
-          file in the repository root (do not commit them). Print only a
-          short completion summary to stdout: in this non-interactive
-          session only the final message reaches stdout, so anything not
-          written to a file is lost.
+          session. You have read-only source tools and cannot run commands
+          or change files. When you find something you would fix or
+          restructure, put the change in its finding and judge every
+          finding against the immutable source you were given.
 
-          Only the two report files leave this job. Any other change you
-          make in this checkout is discarded when the job ends, so the
-          repository keeps the code you were given. When you find
-          something you would fix or restructure, write the change into
-          its finding (what to change, where, and why) instead of making
-          it, and judge every finding, including whether an earlier one
-          is resolved, against the code as you were given it. Do not
-          commit.
+          Return both complete Markdown deliverables in your final response,
+          each between these exact marker lines, followed by a short summary:
+          __ARCHITECTURE_AUDIT_BEGIN__
+          [full architecture report]
+          __ARCHITECTURE_AUDIT_END__
+          __TECH_DEBT_AUDIT_BEGIN__
+          [full tech debt report]
+          __TECH_DEBT_AUDIT_END__
+          __AUDIT_SUMMARY_BEGIN__
+          [short completion summary]
+          __AUDIT_SUMMARY_END__
+          Do not put the marker lines in code fences or use them elsewhere.
 
           ENVIRONMENT:
-          - This checkout is the codex/alpha-plus-dll branch of the
+          - The source root is $SOURCE_ROOT. It is the immutable commit
+            $AUDITED_SHA resolved from codex/alpha-plus-dll in a separate
+            read-only job. It belongs to the
             115dkk/mactype_tauri fork, not main. main is a narrower tree
             that feeds an upstream pull request; alpha is where the work
             happens. Audit what is in front of you and do not reason about
             what main does or does not carry.
-          - You are on a Windows runner with Git Bash as your shell.
-            MSBuild, the stable Rust toolchain with clippy and rustfmt,
-            Node 24 and pnpm are on PATH, and the Control Center's
-            dependencies are already installed.
-          - The open core is already built. A previous step ran
-            .github/scripts/Build-OpenCore.ps1, so the four pinned
-            dependencies are cloned and built under
-            build/core-dependencies, their import libraries are in
-            deps/lib, MacType x86 and x64 are built in Rel+Detours and
-            x64/Rel+Detours, and both service injectors are built and
-            their ctest suites have passed.
-          - You MAY build and test anything here to check a finding. The
-            renderer rebuilds through gdipp.sln with
-            /p:Configuration=Rel+Detours and /p:PlatformToolset=v143, and
-            because the object trees are warm a targeted project rebuild
-            is quick. The Rust workspace under service-runtime takes cargo
-            clippy and cargo test, the Control Center is under
-            control-center, and service-injector, preview-helper and
-            tools/service-probe are CMake.
-          - The renderer-specific gates on this branch are available and
-            are the fastest way to check a claim about it:
-            scripts/ci/Test-RendererStackFrames.ps1 for the foreign-thread
-            stack budget, Test-RendererAsan.ps1, Test-OpenCoreCppcheck.ps1,
-            Test-RendererActivationContract.ps1 and
-            Test-RendererProfileContract.ps1. Run the ones a finding needs
-            rather than all of them.
+          - The same immutable commit passed Build-OpenCore.ps1 and the
+            frozen frontend dependency install in the preceding secretless
+            preparation job. No executable build output enters this job.
+          - Inspect implementation and test source with Read, Glob and Grep.
+            You cannot run builds or tests in this credentialed job.
           - Say plainly when a finding is unverified. Do not imply you ran
             something you did not.
 
@@ -504,91 +526,91 @@ jobs:
           TECH_DEBT_AUDIT.md in the repository root, when present, is
           the previous tech debt audit, which the skill may read. Leave
           it unchanged: it is Part 2's baseline.
-          Instead of the skill's HTML report, write the full deliverable as
-          Markdown to ARCHITECTURE_AUDIT.md in the repository root, with
-          every section and candidate field the skill specifies for its CI
-          report; Part 2 reads it. Do not write to the OS temp directory
-          and do not open a browser.
+          Instead of the skill's HTML report, prepare the full Markdown
+          deliverable with every section and candidate field the skill
+          specifies for its CI report. Keep it in context for Part 2 and
+          return it inside the architecture marker lines in the final response.
           Stop there. The skill's step 3 is a grilling loop that asks the
           user which candidate to pursue, and this session has no user, so
-          do not ask and do not let that step's side effects happen: leave
-          CONTEXT.md and docs/adr/ untouched.
-          When the file is complete, proceed immediately to Part 2.
+          do not ask and do not let that step's side effects happen.
+          When the report is complete, proceed immediately to Part 2.
 
           PART 2: Tech Debt Audit
           Run /115dkk-skills:tech-debt-audit.
           TECH_DEBT_AUDIT.md in the repository root, when present, is the
           previous audit, committed by this workflow: read it as the
-          skill's baseline. Write the new deliverable over it as the skill
+          skill's baseline. Prepare the new Markdown deliverable as the skill
           specifies, with severity, effort estimates, and its 'looks bad
-          but is fine' section.
-          ARCHITECTURE_AUDIT.md from Part 1 is the architecture review
-          the skill reads.
-          " > combined-audit-report.md 2>&1
+          but is fine' section. Use the Part 1 report in context as the
+          architecture review, then return both reports using the exact
+          marker format above.
+          " > "$SOURCE_ROOT/combined-audit-report.md" 2>&1
           CLAUDE_EXIT=$?
           set -e
 
-          # The prompt asks the session not to commit; say so when it did,
-          # because its reports may then describe code the branch does not
-          # have. The checkpoint tag stays on the audited commit either way.
-          if [ "$(git rev-parse HEAD)" != "$AUDITED_SHA" ]; then
-            echo "::warning::The audit session committed on top of the audited commit ${AUDITED_SHA}. Check findings marked resolved against that commit."
-            git log --oneline "$AUDITED_SHA..HEAD" || true
-          fi
-
-          if [ ! -s combined-audit-report.md ]; then
-            echo "Audit produced no output." > combined-audit-report.md
-            cat combined-audit-report.md
+          if [ ! -s "$SOURCE_ROOT/combined-audit-report.md" ]; then
+            echo "Audit produced no output." > "$SOURCE_ROOT/combined-audit-report.md"
+            cat "$SOURCE_ROOT/combined-audit-report.md"
             exit 1
           fi
 
           if [ "$CLAUDE_EXIT" -ne 0 ]; then
             echo "Claude audit failed with exit code $CLAUDE_EXIT."
-            cat combined-audit-report.md
+            cat "$SOURCE_ROOT/combined-audit-report.md"
             exit "$CLAUDE_EXIT"
           fi
 
-          # -p prints only the session's final message, so any part not
-          # written to its own file never reaches the issue. Both
-          # deliverables are therefore files, and a missing one is a hard
-          # failure rather than a quiet gap.
-          for deliverable in ARCHITECTURE_AUDIT.md TECH_DEBT_AUDIT.md; do
-            if [ ! -s "$deliverable" ]; then
-              echo "::error::The audit session did not produce ${deliverable}."
-              cat combined-audit-report.md
-              exit 1
-            fi
-          done
+      - name: Extract audit reports
+        id: extract
+        run: |
+          set -euo pipefail
 
-          if [ "$(git hash-object TECH_DEBT_AUDIT.md)" = "$BASELINE_BLOB" ]; then
+          extract_report() {
+            local begin="$1"
+            local end="$2"
+            local output="$3"
+
+            awk -v begin="$begin" -v end="$end" '
+              $0 == begin { inside = 1; found_begin = 1; next }
+              $0 == end && inside { found_end = 1; exit }
+              inside { print }
+              END { if (!found_begin || !found_end) exit 1 }
+            ' combined-audit-report.md > "$output"
+            test -s "$output"
+          }
+
+          extract_report __ARCHITECTURE_AUDIT_BEGIN__ __ARCHITECTURE_AUDIT_END__ ARCHITECTURE_AUDIT.md
+          extract_report __TECH_DEBT_AUDIT_BEGIN__ __TECH_DEBT_AUDIT_END__ TECH_DEBT_AUDIT.md
+
+          if cmp -s TECH_DEBT_AUDIT.md <(git show HEAD:TECH_DEBT_AUDIT.md 2>/dev/null); then
             echo "::error::The audit session left the baseline TECH_DEBT_AUDIT.md unchanged."
-            cat combined-audit-report.md
             exit 1
           fi
 
-      # A session that fails late (turn limit, a refused request, the job
-      # timeout) has already spent most of its budget, and every step below
-      # is skipped, so whatever it wrote would leave with the runner. Keep
-      # it under a separate name; commit-baseline never sees this artifact.
-      # The checkout's TECH_DEBT_AUDIT.md is the previous baseline until the
-      # session rewrites it, so it goes in only when it differs from HEAD.
+      # A session that fails late may still have useful read-only output.
+      # Keep it under a separate name; commit-baseline never sees this artifact.
       - name: Keep partial audit output
-        if: always() && (steps.audit.outcome == 'failure' || steps.audit.outcome == 'cancelled')
+        if: >-
+          always()
+          && (steps.audit.outcome == 'failure'
+          || steps.audit.outcome == 'cancelled'
+          || steps.extract.outcome == 'failure'
+          || steps.extract.outcome == 'cancelled')
         run: |
           out="$RUNNER_TEMP/audit-partial"
           mkdir -p "$out"
-          for f in combined-audit-report.md change-summary.txt ARCHITECTURE_AUDIT.md; do
+          for f in combined-audit-report.md change-summary.txt ARCHITECTURE_AUDIT.md TECH_DEBT_AUDIT.md; do
             if [ -s "$f" ]; then cp "$f" "$out/"; fi
           done
-          if [ -s TECH_DEBT_AUDIT.md ] &&
-             { ! git ls-files --error-unmatch TECH_DEBT_AUDIT.md >/dev/null 2>&1 ||
-               ! git diff --quiet HEAD -- TECH_DEBT_AUDIT.md; }; then
-            cp TECH_DEBT_AUDIT.md "$out/"
-          fi
           ls -l "$out"
 
       - name: Upload partial audit output
-        if: always() && (steps.audit.outcome == 'failure' || steps.audit.outcome == 'cancelled')
+        if: >-
+          always()
+          && (steps.audit.outcome == 'failure'
+          || steps.audit.outcome == 'cancelled'
+          || steps.extract.outcome == 'failure'
+          || steps.extract.outcome == 'cancelled')
         uses: actions/upload-artifact@v7
         with:
           name: "alpha-audit-partial-${{ github.run_id }}"
@@ -596,13 +618,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+      - name: Upload audit results
+        uses: actions/upload-artifact@v7
+        with:
+          name: "alpha-audit-results-${{ github.run_id }}"
+          path: |
+            combined-audit-report.md
+            change-summary.txt
+            ARCHITECTURE_AUDIT.md
+            TECH_DEBT_AUDIT.md
+          retention-days: 90
+
+  publish-audit:
+    needs: [check-changes, audit]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: "alpha-audit-results-${{ github.run_id }}"
+          path: .
+
       - name: Create GitHub Issue or summary
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUDITED_SHA: ${{ needs.check-changes.outputs.audit_sha }}
+          AUDIT_PLUGIN_REF: ${{ needs.audit.outputs.plugin_ref }}
+          CHANGED_FILES_COUNT: ${{ needs.check-changes.outputs.changed_files_count }}
         run: |
           DATE=$(date +%Y-%m-%d)
-          COUNT="${{ needs.check-changes.outputs.changed_files_count }}"
-          HEAD_SHA=$(git rev-parse HEAD)
+          COUNT="$CHANGED_FILES_COUNT"
+          HEAD_SHA="$AUDITED_SHA"
 
           {
             echo "# Alpha Audit: ${DATE}"
@@ -610,7 +658,7 @@ jobs:
             echo "Branch: \`codex/alpha-plus-dll\` at \`${HEAD_SHA}\`"
             echo "Changed relevant files: **${COUNT}**"
             echo "Model: \`${AUDIT_MODEL}\` - Effort: xhigh"
-            echo "Audit skills: 115dkk-skills (${{ steps.skills.outputs.plugin_ref }})"
+            echo "Audit skills: 115dkk-skills ($AUDIT_PLUGIN_REF)"
             echo ""
             echo "The open core was built before the session started, renderer included, so findings about it could be checked against a build rather than a reading."
             echo ""
@@ -738,11 +786,13 @@ jobs:
 
       - name: Tag audit checkpoint
         env:
-          AUDITED_SHA: ${{ steps.head.outputs.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUDITED_SHA: ${{ needs.check-changes.outputs.audit_sha }}
         run: |
           AUDIT_TAG="audit/alpha-$(date +%Y%m%d-%H%M%S)"
-          git tag "$AUDIT_TAG" "$AUDITED_SHA"
-          git push origin "refs/tags/$AUDIT_TAG"
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/$AUDIT_TAG" \
+            -f sha="$AUDITED_SHA" >/dev/null
           echo "Tagged $AUDITED_SHA as $AUDIT_TAG."
 
   commit-baseline:
@@ -750,7 +800,7 @@ jobs:
     # next audit's baseline (requirement 4 in the header). It runs only after
     # the audit job finished, deliverables checked, issue filed and
     # checkpoint tagged.
-    needs: audit
+    needs: [audit, publish-audit]
     runs-on: ubuntu-latest
     # Write access for the token fallback; with RELEASE_DEPLOY_KEY set the
     # push goes over SSH with that key instead.
@@ -759,10 +809,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.AUDIT_REF }}
-          # Full history, so the rebase onto a branch that moved meanwhile has
-          # its merge base.
-          fetch-depth: 0
+          # Keep the credentialed checkout on the trusted workflow revision.
+          # The mutable alpha branch is read only through Git objects below.
+          ref: ${{ github.sha }}
+          fetch-depth: 1
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
           persist-credentials: true
 
@@ -775,30 +825,42 @@ jobs:
         run: |
           set -euo pipefail
 
-          cp "$RUNNER_TEMP/audit-report/TECH_DEBT_AUDIT.md" TECH_DEBT_AUDIT.md
-          if git ls-files --error-unmatch TECH_DEBT_AUDIT.md >/dev/null 2>&1 \
-            && git diff --quiet -- TECH_DEBT_AUDIT.md; then
-            echo "TECH_DEBT_AUDIT.md is unchanged; nothing to commit."
-            exit 0
-          fi
-
+          report="$RUNNER_TEMP/audit-report/TECH_DEBT_AUDIT.md"
+          test -s "$report"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add TECH_DEBT_AUDIT.md
-          # [skip ci] keeps this push from starting the branch's workflows on
-          # a commit that only touches this report. The audit's change
-          # detection ignores *.md, so it does not trigger the next audit
-          # either.
-          git commit -m "docs(audit): refresh the tech debt audit baseline [skip ci]" \
-            -m "TECH_DEBT_AUDIT.md from Alpha Audit run ${{ github.run_id }}, committed as the next audit's baseline."
+          report_blob=$(git hash-object -w "$report")
 
           for attempt in 1 2 3; do
             git fetch origin "$AUDIT_REF"
-            if git rebase FETCH_HEAD && git push origin "HEAD:$AUDIT_REF"; then
-              echo "Committed the baseline as $(git rev-parse HEAD)."
+            base=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
+            current_blob=$(git rev-parse "$base:TECH_DEBT_AUDIT.md" 2>/dev/null || true)
+
+            if [ "$current_blob" = "$report_blob" ]; then
+              echo "TECH_DEBT_AUDIT.md is unchanged; nothing to commit."
               exit 0
             fi
-            git rebase --abort 2>/dev/null || true
+
+            if [ -n "$current_blob" ] && [ "$(git cat-file -t "$current_blob")" != "blob" ]; then
+              echo "::error::TECH_DEBT_AUDIT.md is not a file on $AUDIT_REF."
+              exit 1
+            fi
+
+            index_file="$RUNNER_TEMP/alpha-baseline-index"
+            rm -f "$index_file"
+            GIT_INDEX_FILE="$index_file" git read-tree "$base^{tree}"
+            GIT_INDEX_FILE="$index_file" git update-index \
+              --add --cacheinfo 100644 "$report_blob" TECH_DEBT_AUDIT.md
+            tree=$(GIT_INDEX_FILE="$index_file" git write-tree)
+            commit=$(git commit-tree "$tree" -p "$base" \
+              -m "docs(audit): refresh the tech debt audit baseline [skip ci]" \
+              -m "TECH_DEBT_AUDIT.md from Alpha Audit run $GITHUB_RUN_ID, committed as the next audit's baseline.")
+
+            if git push origin "$commit:refs/heads/$AUDIT_REF"; then
+              echo "Committed the baseline as $commit."
+              exit 0
+            fi
+
             echo "::warning::Baseline push attempt ${attempt} failed; retrying."
             sleep 5
           done

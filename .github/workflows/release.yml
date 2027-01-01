@@ -12,7 +12,6 @@ jobs:
   # than this job grants, whether or not that job would run for a tag.
   build-release:
     permissions:
-      actions: read
       contents: write
     uses: ./.github/workflows/build.yml
 

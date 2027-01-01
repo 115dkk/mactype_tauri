@@ -644,16 +644,19 @@ HRESULT BuildAliasedSfnt(
 		return DWRITE_E_FILEFORMAT;
 
 	std::vector<SfntTable> tables;
-	tables.reserve(face->tables.size());
+	tables.reserve(face->TableCount());
 	bool rewroteVariable = false;
-	for (auto const& table : face->tables)
+	for (size_t index = 0; index < face->TableCount(); ++index)
 	{
-		if (table.tag == kTagDsig)
+		auto const table = face->TableAt(index);
+		if (!table)
+			return DWRITE_E_FILEFORMAT;
+		if (table->tag == kTagDsig)
 			continue;
-		tables.push_back({table, {}});
-		if (table.tag != sfnt::kFvar || options.axisValues.empty())
+		tables.push_back({*table, {}});
+		if (table->tag != sfnt::kFvar || options.axisValues.empty())
 			continue;
-		if (!BuildPinnedFvar(table.bytes, options, tables.back().replacement))
+		if (!BuildPinnedFvar(table->bytes, options, tables.back().replacement))
 			return DWRITE_E_FILEFORMAT;
 		rewroteVariable = true;
 	}

@@ -779,7 +779,7 @@ std::optional<long> ParseSfntNamedInstanceIndex(
 		if (!face)
 			return std::nullopt;
 		auto const fvar = sfnt::ReadFvar(face->Find(sfnt::kFvar));
-		if (!fvar || fvar->instances.size() > 0x7FFF)
+		if (!fvar || !fvar->standardLayout || fvar->instances.size() > 0x7FFF)
 			return std::nullopt;
 		std::vector<float> requestedValues;
 		requestedValues.reserve(fvar->axes.size());

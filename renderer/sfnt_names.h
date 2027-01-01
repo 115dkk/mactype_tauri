@@ -33,7 +33,10 @@ struct Table
 struct Face
 {
 	UINT32 scaler;
-	std::vector<Table> tables;
+	Bytes file;
+	Bytes directory;
+	[[nodiscard]] std::size_t TableCount() const noexcept { return directory.size() / 16; }
+	[[nodiscard]] std::optional<Table> TableAt(std::size_t index) const noexcept;
 	[[nodiscard]] Bytes Find(UINT32 tag) const noexcept;
 };
 
@@ -59,6 +62,7 @@ struct Fvar
 		std::int32_t defaultValue;
 	};
 	Bytes prefix;
+	bool standardLayout;
 	std::vector<Axis> axes;
 	std::vector<Bytes> instances;
 	[[nodiscard]] std::optional<std::int32_t> Coordinate(
@@ -85,7 +89,9 @@ struct NameTable
 
 [[nodiscard]] bool IsUnicodeNameRecord(NameRecord const& record) noexcept;
 [[nodiscard]] std::optional<std::wstring> DecodeName(NameRecord const& record);
-[[nodiscard]] std::optional<NameTable> ReadNameTable(Bytes table);
+enum class NameScope { complete, catalog };
+[[nodiscard]] std::optional<NameTable> ReadNameTable(
+	Bytes table, NameScope scope = NameScope::complete);
 
 // Every decodable typographic family name (ID 16); the family names (ID 1)
 // when the table has no ID 16 record. Duplicates are removed.

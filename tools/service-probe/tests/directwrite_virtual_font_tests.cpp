@@ -177,7 +177,6 @@ std::vector<BYTE> VariableSfnt()
     std::vector<BYTE> fvar(84, 0);
     sfnt::WriteU32(fvar, 0, 0x00010000);
     sfnt::WriteU16(fvar, 4, 16);
-    sfnt::WriteU16(fvar, 6, 2);
     sfnt::WriteU16(fvar, 8, 2);
     sfnt::WriteU16(fvar, 10, 20);
     sfnt::WriteU16(fvar, 12, 2);
@@ -242,8 +241,8 @@ void TestSfntView()
         sfnt::View const view(font);
         auto const face = view.FaceAt(0);
         Require(view.FaceCount() == 1 && !view.FaceAt(1) && face &&
-                face->scaler == scaler && face->tables.size() == 6 &&
-                face->tables.front().tag == kOs2 && face->Find(0).empty(),
+                face->scaler == scaler && face->TableCount() == 6 &&
+                face->TableAt(0) && face->TableAt(0)->tag == kOs2 && face->Find(0).empty(),
             "standalone face selection or directory order changed");
         auto const variable = sfnt::ReadFvar(face->Find(kFvar));
         Require(variable && variable->axes.size() == 2 &&
@@ -256,14 +255,18 @@ void TestSfntView()
             "axis order, signed fixed coordinates or instance bounds changed");
     }
     for (std::size_t size = 0; size < font.size(); ++size)
-        Require(!sfnt::View(std::span<const BYTE>(font).first(size)).FaceAt(0),
+    {
+        auto const face = sfnt::View(std::span<const BYTE>(font).first(size)).FaceAt(0);
+        Require(!face || !face->TableAt(5),
             "a truncated directory or table escaped the file");
+    }
     for (auto [offset, value] : std::vector<std::pair<size_t, UINT32>>{
              {0, 0}, {4, 0}, {4, 4097U << 16}, {20, 0xFFFFFFFC}, {24, 0xFFFFFFFF}})
     {
         auto bad = font;
         sfnt::WriteU32(bad, offset, value);
-        Require(!sfnt::View(bad).FaceAt(0), "an invalid table directory was accepted");
+        auto const face = sfnt::View(bad).FaceAt(0);
+        Require(!face || !face->TableAt(0), "an invalid table directory was accepted");
     }
 
     std::vector<BYTE> collection(20 + 2 * 28, 0);
@@ -327,7 +330,12 @@ void TestSfntRecords()
     auto const font = VariableSfnt();
     auto const face = sfnt::View(font).FaceAt(0);
     Require(face.has_value(), "missing variable face");
-    auto const fvar = face->Find(kFvar);
+    auto const raw = face->Find(kFvar);
+    std::vector<BYTE> source(raw.begin(), raw.end());
+    sfnt::WriteU16(source, 6, 2);
+    sfnt::Bytes const fvar = source;
+    auto const valid = sfnt::ReadFvar(fvar);
+    Require(valid && valid->standardLayout, "the standard fvar was not recognized");
     for (std::size_t size = 0; size < fvar.size(); ++size)
         Require(!sfnt::ReadFvar(fvar.first(size)), "a truncated fvar was accepted");
     for (auto [offset, value] : std::initializer_list<Field>{
@@ -336,7 +344,8 @@ void TestSfntRecords()
     {
         std::vector<BYTE> bad(fvar.begin(), fvar.end());
         sfnt::WriteU16(bad, offset, value);
-        Require(!sfnt::ReadFvar(bad), "an invalid axis or instance was accepted");
+        auto const parsed = sfnt::ReadFvar(bad);
+        Require(!parsed || !parsed->standardLayout, "an invalid axis or instance was accepted");
     }
 }
 
@@ -856,6 +865,22 @@ int wmain(int argc, WCHAR** argv)
     expected.erase(expected.begin() + 56, expected.begin() + 70);
     expected[13] = 1;
     Require(pinnedFvar == expected, "pinning changed bytes outside the removed instance and count");
+    auto padded = variableSource;
+    auto paddedFvar = Table(variableSource, kFvar, false);
+    sfnt::WriteU16(paddedFvar, 6, 2);
+    sfnt::WriteU16(paddedFvar, 14, 16);
+    paddedFvar.insert(paddedFvar.begin() + 70, {0x11, 0x22});
+    paddedFvar.insert(paddedFvar.end(), {0x33, 0x44});
+    sfnt::WriteU32(padded, 36, static_cast<UINT32>(padded.size()));
+    sfnt::WriteU32(padded, 40, static_cast<UINT32>(paddedFvar.size()));
+    padded.insert(padded.end(), paddedFvar.begin(), paddedFvar.end());
+    std::vector<BYTE> paddedAlias;
+    Require(SUCCEEDED(font::BuildAliasedSfnt(padded, 0, L"Alias", pinned, paddedAlias, identity)),
+        "a padded fvar instance could not be pinned");
+    paddedFvar.erase(paddedFvar.begin() + 56, paddedFvar.begin() + 72);
+    paddedFvar[13] = 1;
+    Require(Table(paddedAlias, kFvar, true) == paddedFvar,
+        "the selected fvar instance lost its padding");
     Require(Read16(pinnedFvar, 12) == 1 && pinnedFvar.size() == 70 &&
                 Read16(pinnedFvar, 56) == 258 &&
                 Read32(pinnedFvar, 60) == (500U << 16) &&

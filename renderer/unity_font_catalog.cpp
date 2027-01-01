@@ -39,8 +39,11 @@ bool AppendSfntFaceNames(
 	long faceIndex,
 	std::vector<SfntFamilyFace>& families)
 {
-	auto const names = sfnt::ReadNameTable(face.Find(sfnt::kName));
-	if (!names || names->records.size() > 4096)
+	auto const table = face.Find(sfnt::kName);
+	if (table.data() == face.file.data())
+		return false;
+	auto const names = sfnt::ReadNameTable(table, sfnt::NameScope::catalog);
+	if (!names)
 		return false;
 	auto const first = families.size();
 	for (auto const& record : names->records)

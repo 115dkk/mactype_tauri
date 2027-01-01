@@ -69,42 +69,43 @@ std::optional<Face> View::FaceAt(UINT32 index) const
 	UINT16 const count = *Read16(bytes_, offset + 4);
 	if (!count || count > 4096 || !big_endian::CanRead(bytes_, offset + 12, count * 16))
 		return std::nullopt;
-	Face face{scaler, {}};
-	face.tables.reserve(count);
-	std::size_t remaining = bytes_.size();
-	for (std::size_t i = 0; i < count; ++i)
-	{
-		std::size_t const record = offset + 12 + i * 16;
-		UINT32 const start = *Read32(bytes_, record + 8);
-		UINT32 const length = *Read32(bytes_, record + 12);
-		if ((!start && length) || length > remaining ||
-			!big_endian::CanRead(bytes_, start, length))
-			return std::nullopt;
-		remaining -= length;
-		face.tables.push_back({*Read32(bytes_, record), bytes_.subspan(start, length)});
-	}
-	return face;
+	return Face{scaler, bytes_, bytes_.subspan(offset + 12, count * 16)};
+}
+
+std::optional<Table> Face::TableAt(std::size_t index) const noexcept
+{
+	if (index >= TableCount())
+		return std::nullopt;
+	std::size_t const record = index * 16;
+	UINT32 const start = *Read32(directory, record + 8);
+	UINT32 const length = *Read32(directory, record + 12);
+	if (!big_endian::CanRead(file, start, length))
+		return std::nullopt;
+	return Table{*Read32(directory, record), file.subspan(start, length)};
 }
 
 Bytes Face::Find(UINT32 tag) const noexcept
 {
-	for (auto const& table : tables)
-		if (table.tag == tag)
-			return table.bytes;
+	for (std::size_t i = 0; i < TableCount(); ++i)
+	{
+		if (*Read32(directory, i * 16) != tag)
+			continue;
+		auto const table = TableAt(i);
+		return table ? table->bytes : Bytes{};
+	}
 	return {};
 }
 
 std::optional<Fvar> ReadFvar(Bytes table)
 {
-	if (table.size() < 16 || *Read32(table, 0) != 0x00010000 || *Read16(table, 6) != 2)
+	if (table.size() < 16)
 		return std::nullopt;
 	std::size_t const offset = *Read16(table, 4);
 	std::size_t const axes = *Read16(table, 8);
 	std::size_t const stride = *Read16(table, 10);
 	std::size_t const count = *Read16(table, 12);
 	std::size_t const size = *Read16(table, 14);
-	if (offset < 16 || !axes || stride < 20 || !count ||
-		(size != 4 + axes * 4 && size != 6 + axes * 4) ||
+	if (!axes || stride < 20 || !count || size < 4 + axes * 4 ||
 		!big_endian::CanRead(table, offset, axes * stride))
 		return std::nullopt;
 	std::size_t const start = offset + axes * stride;
@@ -113,6 +114,8 @@ std::optional<Fvar> ReadFvar(Bytes table)
 
 	Fvar result;
 	result.prefix = table.first(start);
+	result.standardLayout = *Read32(table, 0) == 0x00010000 && *Read16(table, 6) == 2 &&
+		offset >= 16 && (size == 4 + axes * 4 || size == 6 + axes * 4);
 	result.axes.reserve(axes);
 	for (std::size_t i = 0; i < axes; ++i)
 	{
@@ -121,7 +124,7 @@ std::optional<Fvar> ReadFvar(Bytes table)
 		auto const value = static_cast<std::int32_t>(*Read32(table, axis + 8));
 		auto const maximum = static_cast<std::int32_t>(*Read32(table, axis + 12));
 		if (minimum > value || value > maximum)
-			return std::nullopt;
+			result.standardLayout = false;
 		result.axes.push_back({_byteswap_ulong(*Read32(table, axis)), value});
 	}
 	result.instances.reserve(count);
@@ -175,7 +178,7 @@ std::optional<std::wstring> DecodeName(NameRecord const& record)
 	return value;
 }
 
-std::optional<NameTable> ReadNameTable(Bytes table)
+std::optional<NameTable> ReadNameTable(Bytes table, NameScope scope)
 {
 	if (table.size() < 6)
 		return std::nullopt;
@@ -184,7 +187,9 @@ std::optional<NameTable> ReadNameTable(Bytes table)
 	std::size_t const count = *Read16(table, 2);
 	std::size_t const storage = *Read16(table, 4);
 	std::size_t const recordsEnd = 6 + count * 12;
-	if (result.format > 1 || storage < recordsEnd || storage > table.size())
+	bool const catalog = scope == NameScope::catalog;
+	if (result.format > 1 || recordsEnd > table.size() || storage > table.size() ||
+		(catalog ? count > 4096 : storage < recordsEnd))
 		return std::nullopt;
 	auto stringAt = [&](std::size_t field) -> std::optional<Bytes> {
 		std::size_t const length = *Read16(table, field);
@@ -197,12 +202,14 @@ std::optional<NameTable> ReadNameTable(Bytes table)
 	for (std::size_t offset = 6; offset < recordsEnd; offset += 12)
 	{
 		auto const value = stringAt(offset + 8);
+		if (!value && catalog)
+			continue;
 		if (!value)
 			return std::nullopt;
 		result.records.push_back({*Read16(table, offset), *Read16(table, offset + 2),
 			*Read16(table, offset + 4), *Read16(table, offset + 6), *value});
 	}
-	if (result.format == 1)
+	if (result.format == 1 && !catalog)
 	{
 		auto const countTags = Read16(table, recordsEnd);
 		std::size_t const tagsOffset = recordsEnd + 2;

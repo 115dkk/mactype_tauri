@@ -31,7 +31,7 @@ impl GenerationId {
 
     pub fn parse(value: impl Into<String>) -> Result<Self, ProfileError> {
         let value = value.into();
-        if canonical_digest(&value) {
+        if crate::canonical_sha256(&value) {
             Ok(Self(value))
         } else {
             Err(ProfileError::InvalidGenerationId)
@@ -214,19 +214,41 @@ impl ProfileCatalog {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProcessAdmissionPolicies {
+    pub unity_font_hook: crate::UnityFontHookPolicy,
+    pub private_freetype: crate::PrivateFreeTypePolicy,
+    pub console_process: crate::ConsoleProcessPolicy,
+}
+
 pub fn validate_protected_renderer_profile(
     bytes: &[u8],
 ) -> Result<(), ProtectedRendererProfileError> {
+    parse_protected_renderer_profile(bytes).map(|_| ())
+}
+
+pub fn parse_protected_renderer_profile(
+    bytes: &[u8],
+) -> Result<ProcessAdmissionPolicies, ProtectedRendererProfileError> {
     let structure =
         profile_structure_bytes(bytes).map_err(ProtectedRendererProfileError::InvalidProfile)?;
     validate_ini_structure(&structure).map_err(ProtectedRendererProfileError::InvalidProfile)?;
 
     let mut saw_general = false;
     let mut alternative_file = false;
+    let mut policies = ProcessAdmissionPolicies::default();
     ini_policy::scan(
         &structure,
         |section| saw_general |= section.eq_ignore_ascii_case(b"General"),
         |section, key, value| {
+            policies.unity_font_hook.read_entry(section, key, value);
+            if trim_ascii(section).eq_ignore_ascii_case(b"General") {
+                if key.eq_ignore_ascii_case(b"SkipPrivateFreeType") {
+                    policies.private_freetype.skip_detected = value == Some(b"1");
+                } else if key.eq_ignore_ascii_case(b"SkipConsoleProcesses") {
+                    policies.console_process.skip_console = value == Some(b"1");
+                }
+            }
             if section.eq_ignore_ascii_case(b"General")
                 && key.eq_ignore_ascii_case(b"AlternativeFile")
                 && value.is_some_and(|value| !value.is_empty())
@@ -241,7 +263,7 @@ pub fn validate_protected_renderer_profile(
     if !saw_general {
         return Err(ProtectedRendererProfileError::MissingGeneralSection);
     }
-    Ok(())
+    Ok(policies)
 }
 
 fn validate_profile(bytes: &[u8]) -> Result<(), ProfileError> {
@@ -337,12 +359,4 @@ pub(crate) fn trim_ascii(mut bytes: &[u8]) -> &[u8] {
         bytes = &bytes[..bytes.len() - 1];
     }
     bytes
-}
-
-fn canonical_digest(value: &str) -> bool {
-    value.len() == 71
-        && value.starts_with("sha256:")
-        && value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

@@ -40,130 +40,133 @@ impl WindowsInstallerBackend {
         }
 
         let payload = FixedPayload::beside_setup_executable()?;
-        let mut published_default = false;
-        let activation = installer.deploy_with_prepare_and_health_check(
-            &payload,
-            |binary| {
-                let generation = match &plan.profile {
-                    BootstrapProfileMode::PublishBundledDefault => {
-                        if store.inspect_active_generation_stable()?.is_some() {
-                            return Err(SetupError::Runtime(
-                                "an active profile appeared after fresh-install preflight"
-                                    .to_owned(),
-                            ));
-                        }
-                        let data_root = self.paths.active_profile().parent().ok_or_else(|| {
-                            SetupError::Runtime("protected profile root is unavailable".to_owned())
-                        })?;
-                        create_protected_directory(data_root)?;
-                        super::super::acl::harden_machine_directory(data_root)?;
-                        let generation = store.publish_and_activate(
-                            BUNDLED_DEFAULT_PROFILE,
-                            SourceMetadata {
-                                display_name: "MacType Control Center bundled default".to_owned(),
-                            },
-                        )?;
-                        published_default = true;
-                        Some(generation)
-                    }
-                    BootstrapProfileMode::PreserveExisting { generation } => {
-                        let generation = GenerationId::parse(format!("sha256:{generation}"))?;
-                        if store.inspect_active_generation_stable()?.as_ref() != Some(&generation) {
-                            return Err(SetupError::Runtime(
-                                "protected active profile changed after preflight".to_owned(),
-                            ));
-                        }
-                        store.synchronize_active_runtime()?;
-                        Some(generation)
-                    }
-                    BootstrapProfileMode::LeaveUnpublished => {
-                        if store.inspect_active_generation_stable()?.is_some() {
-                            return Err(SetupError::Runtime(
+        let published_default = std::cell::Cell::new(false);
+        let (_, generation) = installer.maintain(
+            &self.manager,
+            crate::RuntimeVerb::Bootstrap,
+            || {
+                installer.deploy_with_prepare_and_health_check(
+                    &payload,
+                    |binary| {
+                        let generation = match &plan.profile {
+                            BootstrapProfileMode::PublishBundledDefault => {
+                                if store.inspect_active_generation_stable()?.is_some() {
+                                    return Err(SetupError::Runtime(
+                                        "an active profile appeared after fresh-install preflight"
+                                            .to_owned(),
+                                    ));
+                                }
+                                let data_root =
+                                    self.paths.active_profile().parent().ok_or_else(|| {
+                                        SetupError::Runtime(
+                                            "protected profile root is unavailable".to_owned(),
+                                        )
+                                    })?;
+                                create_protected_directory(data_root)?;
+                                super::super::acl::harden_machine_directory(data_root)?;
+                                let generation = store.publish_and_activate(
+                                    BUNDLED_DEFAULT_PROFILE,
+                                    SourceMetadata {
+                                        display_name: "MacType Control Center bundled default"
+                                            .to_owned(),
+                                    },
+                                )?;
+                                published_default.set(true);
+                                Some(generation)
+                            }
+                            BootstrapProfileMode::PreserveExisting { generation } => {
+                                let generation =
+                                    GenerationId::parse(format!("sha256:{generation}"))?;
+                                if store.inspect_active_generation_stable()?.as_ref()
+                                    != Some(&generation)
+                                {
+                                    return Err(SetupError::Runtime(
+                                        "protected active profile changed after preflight"
+                                            .to_owned(),
+                                    ));
+                                }
+                                store.synchronize_active_runtime()?;
+                                Some(generation)
+                            }
+                            BootstrapProfileMode::LeaveUnpublished => {
+                                if store.inspect_active_generation_stable()?.is_some() {
+                                    return Err(SetupError::Runtime(
                                 "a protected profile appeared after fresh-install preflight"
                                     .to_owned(),
                             ));
+                                }
+                                None
+                            }
+                        };
+                        if generation.is_some() {
+                            let data_root =
+                                self.paths.active_profile().parent().ok_or_else(|| {
+                                    SetupError::Runtime(
+                                        "protected profile root is unavailable".to_owned(),
+                                    )
+                                })?;
+                            super::super::acl::harden_machine_directory(data_root)?;
                         }
-                        None
-                    }
-                };
-                if generation.is_some() {
-                    let data_root = self.paths.active_profile().parent().ok_or_else(|| {
-                        SetupError::Runtime("protected profile root is unavailable".to_owned())
-                    })?;
-                    super::super::acl::harden_machine_directory(data_root)?;
-                }
-                super::super::acl::harden_machine_directory(self.paths.service_root())?;
+                        super::super::acl::harden_machine_directory(self.paths.service_root())?;
 
-                match snapshot.open_service {
-                    OpenServiceObservation::Absent => self.manager.install(binary)?,
-                    OpenServiceObservation::OwnedStopped | OpenServiceObservation::OwnedRunning => {
-                        self.manager.reconfigure(binary)?;
-                    }
-                    OpenServiceObservation::Foreign | OpenServiceObservation::Unknown => {
-                        return Err(SetupError::Runtime(
-                            "bootstrap service identity changed after preflight".to_owned(),
-                        ));
-                    }
-                }
-                Ok(generation)
+                        match snapshot.open_service {
+                            OpenServiceObservation::Absent => self.manager.install(binary)?,
+                            OpenServiceObservation::OwnedStopped
+                            | OpenServiceObservation::OwnedRunning => {
+                                self.manager.reconfigure(binary)?;
+                            }
+                            OpenServiceObservation::Foreign | OpenServiceObservation::Unknown => {
+                                return Err(SetupError::Runtime(
+                                    "bootstrap service identity changed after preflight".to_owned(),
+                                ));
+                            }
+                        }
+                        Ok(generation)
+                    },
+                    |_, generation| {
+                        if !plan.start_service {
+                            // The preserve policy leaves an observed-stopped service stopped.
+                            // PreserveExisting re-materialised the DLL-adjacent profile above,
+                            // and a supported stop requires that child-relay lease to be
+                            // absent, so clear it again instead of probing Ready.
+                            if preserve_stopped_state(snapshot.open_service) {
+                                store.suspend_active_runtime()?;
+                            }
+                            return Ok(());
+                        }
+                        let generation = generation.as_ref().ok_or_else(|| {
+                            SetupError::Runtime(
+                                "bootstrap cannot start the service without a published profile"
+                                    .to_owned(),
+                            )
+                        })?;
+                        self.manager
+                            .start_and_wait_ready_for_profile(generation.as_str())
+                    },
+                )
             },
-            |_, generation| {
-                if !plan.start_service {
-                    // The preserve policy leaves an observed-stopped service stopped.
-                    // PreserveExisting re-materialised the DLL-adjacent profile above,
-                    // and a supported stop requires that child-relay lease to be
-                    // absent, so clear it again instead of probing Ready.
-                    if preserve_stopped_state(snapshot.open_service) {
-                        store.suspend_active_runtime()?;
-                    }
-                    return Ok(());
-                }
-                let generation = generation.as_ref().ok_or_else(|| {
-                    SetupError::Runtime(
-                        "bootstrap cannot start the service without a published profile".to_owned(),
-                    )
-                })?;
-                self.manager
-                    .start_and_wait_ready_for_profile(generation.as_str())
-            },
-        );
-
-        match activation {
-            Ok((_, generation)) => Ok(generation.map(|generation| generation.as_str().to_owned())),
-            Err(operation) => {
-                let restoration = self.restore_after_failure(
+            |recovered| {
+                self.restore_after_failure(
                     snapshot,
+                    recovered,
                     previous_runtime,
                     previous_profile.as_ref(),
-                    published_default,
-                );
-                match restoration {
-                    Ok(()) => Err(operation),
-                    Err(restoration) => Err(SetupError::RollbackFailed {
-                        operation: format!("bootstrap failed ({operation})"),
-                        restoration: format!("rollback failed ({restoration})"),
-                    }),
-                }
-            }
-        }
+                    published_default.get(),
+                )
+            },
+        )?;
+        Ok(generation.map(|generation| generation.as_str().to_owned()))
     }
 
     fn restore_after_failure(
         &self,
         snapshot: &BootstrapPreflight,
+        recovered: Option<crate::InstalledRuntime>,
         previous_runtime: Option<crate::InstalledRuntime>,
         previous_profile: Option<&GenerationId>,
         published_default: bool,
     ) -> Result<(), SetupError> {
         let mut failures = Vec::new();
-        let recovered = match super::super::runtime_recovery::recover(&self.paths, &self.manager) {
-            Ok(recovered) => recovered,
-            Err(error) => {
-                return Err(SetupError::CleanupUnknown(format!(
-                    "recover exact service and runtime binding: {error}"
-                )));
-            }
-        };
         if recovered.as_ref() != previous_runtime.as_ref() {
             return Err(SetupError::CleanupUnknown(
                 "bootstrap failure did not recover the exact previous runtime; refusing to infer profile or service state"
@@ -200,7 +203,6 @@ impl WindowsInstallerBackend {
             }
         }
         if failures.is_empty() {
-            crate::event_log::rollback_completed("bootstrap-install");
             Ok(())
         } else {
             Err(SetupError::CleanupUnknown(failures.join("; ")))

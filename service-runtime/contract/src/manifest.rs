@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use crate::MachinePaths;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -8,11 +9,11 @@ pub const RUNTIME_MANIFEST_SCHEMA: u32 = 1;
 pub const MAX_RUNTIME_FILE_BYTES: usize = 32 * 1024 * 1024;
 
 pub const IMMUTABLE_RUNTIME_FILES: [&str; 5] = [
-    "mactype-service.exe",
-    "mactype-injector32.exe",
-    "mactype-injector64.exe",
-    "MacType.dll",
-    "MacType64.dll",
+    MachinePaths::SERVICE,
+    MachinePaths::INJECTOR32,
+    MachinePaths::INJECTOR64,
+    MachinePaths::RENDERER32,
+    MachinePaths::RENDERER64,
 ];
 
 #[derive(Debug, Deserialize)]
@@ -103,16 +104,7 @@ pub fn verify_runtime_manifest(
     if !valid_version(&manifest.version) {
         return Err(ManifestError::InvalidVersion);
     }
-    if manifest.files.len() != IMMUTABLE_RUNTIME_FILES.len()
-        || IMMUTABLE_RUNTIME_FILES
-            .iter()
-            .any(|name| !manifest.files.contains_key(*name))
-        || manifest.files.keys().any(|name| !is_allowed_name(name))
-        || package_files.len() != manifest.files.len()
-        || package_files
-            .keys()
-            .any(|name| !manifest.files.contains_key(name))
-    {
+    if !exact_runtime_file_set(&manifest.files) || !exact_runtime_file_set(package_files) {
         return Err(ManifestError::InvalidFileSet);
     }
 
@@ -144,7 +136,7 @@ fn is_allowed_name(name: &str) -> bool {
     IMMUTABLE_RUNTIME_FILES.contains(&name)
 }
 
-pub(crate) fn exact_runtime_file_set<T>(files: &BTreeMap<String, T>) -> bool {
+pub fn exact_runtime_file_set<T>(files: &BTreeMap<String, T>) -> bool {
     files.len() == IMMUTABLE_RUNTIME_FILES.len()
         && IMMUTABLE_RUNTIME_FILES
             .iter()
@@ -152,12 +144,8 @@ pub(crate) fn exact_runtime_file_set<T>(files: &BTreeMap<String, T>) -> bool {
         && files.keys().all(|name| is_allowed_name(name))
 }
 
-pub(crate) fn canonical_sha256(value: &str) -> bool {
-    value.len() == 71
-        && value.starts_with("sha256:")
-        && value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+pub fn canonical_sha256(value: &str) -> bool {
+    crate::renderer_activation::canonical_profile_digest(value.as_bytes())
 }
 
 pub(crate) fn valid_version(version: &str) -> bool {

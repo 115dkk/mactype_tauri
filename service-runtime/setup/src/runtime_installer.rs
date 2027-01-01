@@ -32,6 +32,66 @@ pub enum RuntimeServiceBinding {
     Absent,
 }
 
+pub trait RuntimeService {
+    fn inspect(
+        &self,
+        candidate: Option<&Path>,
+        previous: Option<&Path>,
+    ) -> Result<RuntimeServiceBinding, SetupError>;
+    fn restore(&self, candidate: &Path, previous: Option<&Path>) -> Result<(), SetupError>;
+    fn rollback_completed(&self, verb: &str);
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum RuntimeVerb {
+    Install,
+    Repair,
+    Upgrade,
+    Bootstrap,
+}
+
+impl RuntimeVerb {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Install => "install",
+            Self::Repair => "repair",
+            Self::Upgrade => "upgrade",
+            Self::Bootstrap => "bootstrap-install",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum RuntimeFailure {
+    Restored(SetupError),
+    RollbackFailed {
+        verb: RuntimeVerb,
+        operation: SetupError,
+        restoration: SetupError,
+    },
+}
+
+impl From<RuntimeFailure> for SetupError {
+    fn from(value: RuntimeFailure) -> Self {
+        match value {
+            RuntimeFailure::Restored(error) => error,
+            RuntimeFailure::RollbackFailed {
+                verb: RuntimeVerb::Bootstrap,
+                operation,
+                restoration,
+            } => Self::RollbackFailed {
+                operation: format!("bootstrap failed ({operation})"),
+                restoration: format!("rollback failed ({restoration})"),
+            },
+            RuntimeFailure::RollbackFailed {
+                operation,
+                restoration,
+                ..
+            } => Self::combine_operation_and_restore_error(operation, restoration),
+        }
+    }
+}
+
 impl InstalledRuntime {
     pub fn version(&self) -> &str {
         &self.version
@@ -51,6 +111,102 @@ impl RuntimeInstaller {
         Self { paths }
     }
 
+    pub fn recover_before_maintenance(
+        &self,
+        service: &impl RuntimeService,
+    ) -> Result<(), SetupError> {
+        self.recover_runtime(service).map_err(|error| {
+            error.at_machine_path("recover protected runtime state", self.paths.service_root())
+        })?;
+        crate::ProfileStore::new(self.paths.clone())
+            .recover_interrupted_activation()
+            .map_err(|error| {
+                error.at_machine_path(
+                    "recover protected profile state",
+                    self.paths.active_profile(),
+                )
+            })?;
+        Ok(())
+    }
+
+    pub fn recover_runtime(
+        &self,
+        service: &impl RuntimeService,
+    ) -> Result<Option<InstalledRuntime>, SetupError> {
+        self.recover_interrupted_activation_with_service_binding(
+            |candidate, previous| service.inspect(candidate, previous),
+            |candidate, previous| service.restore(candidate, previous),
+        )
+    }
+
+    pub(crate) fn settle_stopped_runtime(&self, legacy_retires: bool) -> Result<(), SetupError> {
+        let store = crate::ProfileStore::new(self.paths.clone());
+        // After a completed migration SCM alone starts the service at reboot.
+        if legacy_retires && !self.migration_is_in_progress()? {
+            store.materialize_active_runtime()?;
+        } else {
+            store.suspend_active_runtime()?;
+        }
+        Ok(())
+    }
+
+    pub fn finish_bootstrap(
+        &self,
+        outcome: Result<crate::BootstrapOutcome, SetupError>,
+        service: crate::OpenServiceObservation,
+        legacy_retires: impl FnOnce() -> Result<bool, SetupError>,
+    ) -> Result<crate::BootstrapOutcome, SetupError> {
+        // SCM restarts a service that stops after reporting ready, and that restart needs the profile.
+        if matches!(
+            outcome,
+            Ok(crate::BootstrapOutcome::Applied {
+                service_started: true,
+                ..
+            })
+        ) {
+            return outcome;
+        }
+        let settlement = match service {
+            crate::OpenServiceObservation::OwnedStopped => {
+                legacy_retires().and_then(|retires| self.settle_stopped_runtime(retires))
+            }
+            crate::OpenServiceObservation::Absent => self.settle_stopped_runtime(false),
+            _ => return outcome,
+        };
+        match (outcome, settlement) {
+            (outcome, Ok(())) => outcome,
+            (Ok(_), Err(error)) => Err(error),
+            (Err(operation), Err(restoration)) => Err(RuntimeFailure::RollbackFailed {
+                verb: RuntimeVerb::Bootstrap,
+                operation,
+                restoration,
+            }
+            .into()),
+        }
+    }
+
+    pub fn maintain<T>(
+        &self,
+        service: &impl RuntimeService,
+        verb: RuntimeVerb,
+        operation: impl FnOnce() -> Result<T, SetupError>,
+        restore: impl FnOnce(Option<InstalledRuntime>) -> Result<(), SetupError>,
+    ) -> Result<T, RuntimeFailure> {
+        operation().map_err(
+            |operation| match self.recover_runtime(service).and_then(restore) {
+                Ok(()) => {
+                    service.rollback_completed(verb.name());
+                    RuntimeFailure::Restored(operation)
+                }
+                Err(restoration) => RuntimeFailure::RollbackFailed {
+                    verb,
+                    operation,
+                    restoration,
+                },
+            },
+        )
+    }
+
     fn activation_transaction(&self) -> RuntimeActivationTransaction<'_> {
         RuntimeActivationTransaction::new(&self.paths)
     }
@@ -59,27 +215,7 @@ impl RuntimeInstaller {
         RuntimeGenerationStore::new(&self.paths)
     }
 
-    pub fn deploy_with_health_check<F>(
-        &self,
-        payload: &FixedPayload,
-        health_check: F,
-    ) -> Result<InstalledRuntime, SetupError>
-    where
-        F: FnOnce(&Path) -> Result<(), SetupError>,
-    {
-        self.deploy(
-            payload,
-            |_| Ok(()),
-            |binary, _| health_check(binary),
-            false,
-            false,
-        )
-        .map(|(installed, ())| installed)
-    }
-
-    /// On error this retains RollbackRequired plus the candidate pointer. The caller must invoke
-    /// `recover_interrupted_activation_with_service_binding`; its adapter restores the exact
-    /// previous external binding before this type restores the pointer and removes the receipt.
+    /// Run inside `maintain` so the external binding is restored before the pointer.
     pub fn deploy_with_prepare_and_health_check<P, H, T>(
         &self,
         payload: &FixedPayload,
@@ -90,42 +226,10 @@ impl RuntimeInstaller {
         P: FnOnce(&Path) -> Result<T, SetupError>,
         H: FnOnce(&Path, &T) -> Result<(), SetupError>,
     {
-        self.deploy(payload, prepare, health_check, false, true)
+        self.deploy(payload, prepare, health_check, false)
     }
 
-    pub fn repair_with_health_check<F>(
-        &self,
-        payload: &FixedPayload,
-        health_check: F,
-    ) -> Result<InstalledRuntime, SetupError>
-    where
-        F: FnOnce(&Path) -> Result<(), SetupError>,
-    {
-        self.repair_current_with_health_check(payload, health_check)
-    }
-
-    pub fn repair_current_with_health_check<F>(
-        &self,
-        payload: &FixedPayload,
-        health_check: F,
-    ) -> Result<InstalledRuntime, SetupError>
-    where
-        F: FnOnce(&Path) -> Result<(), SetupError>,
-    {
-        self.validate_repair_payload(payload, true)?;
-        self.deploy(
-            payload,
-            |_| Ok(()),
-            |binary, _| health_check(binary),
-            true,
-            false,
-        )
-        .map(|(installed, ())| installed)
-    }
-
-    /// On error this retains RollbackRequired plus the candidate pointer. The caller must invoke
-    /// `recover_interrupted_activation_with_service_binding`; same-version bindings are treated
-    /// as the exact previous binding before the pointer and receipt are finalized.
+    /// Same-version bindings count as the exact previous binding during recovery.
     pub fn repair_current_with_prepare_and_health_check<P, H, T>(
         &self,
         payload: &FixedPayload,
@@ -136,22 +240,11 @@ impl RuntimeInstaller {
         P: FnOnce(&Path) -> Result<T, SetupError>,
         H: FnOnce(&Path, &T) -> Result<(), SetupError>,
     {
-        self.validate_repair_payload(payload, false)?;
-        self.deploy(payload, prepare, health_check, true, true)
+        self.deploy(payload, prepare, health_check, true)
     }
 
-    fn validate_repair_payload(
-        &self,
-        payload: &FixedPayload,
-        allow_generic_recovery: bool,
-    ) -> Result<(), SetupError> {
-        let current = if allow_generic_recovery {
-            self.recover_interrupted_activation()?
-        } else {
-            self.reject_pending_runtime_transaction()?;
-            self.current()?
-        }
-        .ok_or_else(|| {
+    fn validate_repair_payload(&self, payload: &FixedPayload) -> Result<(), SetupError> {
+        let current = self.current()?.ok_or_else(|| {
             SetupError::Runtime("no active protected runtime is installed".to_owned())
         })?;
         let bundled_version = payload.load()?.verified.version().to_owned();
@@ -185,7 +278,7 @@ impl RuntimeInstaller {
     /// Whether a migration still holds pins. They record every runtime exactly
     /// as it was captured, including whether a profile lay beside it.
     pub fn migration_is_in_progress(&self) -> Result<bool, SetupError> {
-        let pins = self.generation_store().migration_runtime_pins_root();
+        let pins = self.paths.migration_runtime_pins_root();
         match std::fs::read_dir(&pins) {
             Ok(mut entries) => Ok(entries.next().transpose()?.is_some()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -219,16 +312,14 @@ impl RuntimeInstaller {
         prepare: P,
         health_check: H,
         replace_invalid: bool,
-        defer_external_rollback: bool,
     ) -> Result<(InstalledRuntime, T), SetupError>
     where
         P: FnOnce(&Path) -> Result<T, SetupError>,
         H: FnOnce(&Path, &T) -> Result<(), SetupError>,
     {
-        if defer_external_rollback {
-            self.reject_pending_runtime_transaction()?;
-        } else {
-            self.recover_interrupted_activation()?;
+        self.reject_pending_runtime_transaction()?;
+        if replace_invalid {
+            self.validate_repair_payload(payload)?;
         }
         let payload = payload.load()?;
         let version = payload.verified.version().to_owned();
@@ -238,13 +329,12 @@ impl RuntimeInstaller {
                     self.replace_runtime_payload(destination, payload)
                 })?;
 
-        let service_binary = destination.join("mactype-service.exe");
+        let service_binary = destination.join(MachinePaths::SERVICE);
         let activation = self.activation_transaction().activate(
             &version,
             &service_binary,
             prepare,
             health_check,
-            defer_external_rollback,
         )?;
         let prepared = self.activation_transaction().finalize(activation)?;
 
@@ -258,7 +348,7 @@ impl RuntimeInstaller {
     }
 
     fn reject_pending_runtime_transaction(&self) -> Result<(), SetupError> {
-        let repair_journal = self.paths.service_root().join("runtime-repair.json");
+        let repair_journal = self.paths.runtime_repair_journal();
         for (path, label) in [
             (self.paths.runtime_activation_journal(), "activation"),
             (repair_journal.as_path(), "repair"),
@@ -286,7 +376,7 @@ impl RuntimeInstaller {
     }
 
     pub fn inspect_current_stable(&self) -> Result<Option<InstalledRuntime>, SetupError> {
-        let repair_journal = self.paths.service_root().join("runtime-repair.json");
+        let repair_journal = self.paths.runtime_repair_journal();
         if self.paths.runtime_activation_journal().exists() || repair_journal.exists() {
             return Err(SetupError::Runtime(
                 "a runtime transaction is pending".to_owned(),

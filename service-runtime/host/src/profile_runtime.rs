@@ -4,11 +4,10 @@ use std::io;
 use std::path::Path;
 
 use mactype_service_contract::{
-    ConsoleProcessPolicy, GenerationId, GenerationPointer, MAX_PROFILE_BYTES,
-    MAX_RUNTIME_ACTIVATION_RECEIPT_BYTES, MachinePaths, ParsedRuntimeActivationReceipt,
-    PrivateFreeTypePolicy, ProfileDigest, RuntimeActivationPhase, RuntimeGenerationPointer,
-    StructuredServiceError, UnityFontHookPolicy, parse_runtime_activation_receipt,
-    validate_protected_renderer_profile,
+    GenerationId, GenerationPointer, MAX_PROFILE_BYTES, MAX_RUNTIME_ACTIVATION_RECEIPT_BYTES,
+    MachinePaths, ParsedRuntimeActivationReceipt, ProcessAdmissionPolicies, ProfileDigest,
+    RuntimeActivationPhase, RuntimeGenerationPointer, StructuredServiceError,
+    parse_protected_renderer_profile, parse_runtime_activation_receipt,
 };
 
 use crate::StartupError;
@@ -19,9 +18,7 @@ pub const ACTIVE_PROFILE_ABSENT_CODE: &str = "active-profile-absent";
 pub(crate) struct ProtectedProfileSnapshot {
     digest: ProfileDigest,
     bytes: Vec<u8>,
-    unity_font_hook: UnityFontHookPolicy,
-    private_freetype: PrivateFreeTypePolicy,
-    console_process: ConsoleProcessPolicy,
+    pub(crate) admission_policies: ProcessAdmissionPolicies,
 }
 
 impl ProtectedProfileSnapshot {
@@ -33,7 +30,7 @@ impl ProtectedProfileSnapshot {
         let profile_path = paths
             .profile_generations()
             .join(pointer.generation().directory_name())
-            .join("profile.ini");
+            .join(MachinePaths::PROFILE);
         let bytes = read_bounded_protected_file(
             &profile_path,
             MAX_PROFILE_BYTES as u64,
@@ -46,7 +43,7 @@ impl ProtectedProfileSnapshot {
                 "the protected profile generation is not a bounded regular file",
             ),
         )?;
-        validate_protected_renderer_profile(&bytes).map_err(|_| {
+        let admission_policies = parse_protected_renderer_profile(&bytes).map_err(|_| {
             StructuredServiceError::new(
                 "active-profile-invalid",
                 "the protected profile is not a valid self-contained renderer profile",
@@ -68,15 +65,10 @@ impl ProtectedProfileSnapshot {
                 None,
             )
         })?;
-        let unity_font_hook = UnityFontHookPolicy::from_profile_bytes(&bytes);
-        let private_freetype = PrivateFreeTypePolicy::from_profile_bytes(&bytes);
-        let console_process = ConsoleProcessPolicy::from_profile_bytes(&bytes);
         let snapshot = Self {
             digest,
             bytes,
-            unity_font_hook,
-            private_freetype,
-            console_process,
+            admission_policies,
         };
         snapshot.verify_runtime_copy(runtime_root)?;
         Ok(snapshot)
@@ -86,23 +78,11 @@ impl ProtectedProfileSnapshot {
         self.digest
     }
 
-    pub(crate) const fn unity_font_hook_policy(&self) -> &UnityFontHookPolicy {
-        &self.unity_font_hook
-    }
-
-    pub(crate) const fn private_freetype_policy(&self) -> PrivateFreeTypePolicy {
-        self.private_freetype
-    }
-
-    pub(crate) const fn console_process_policy(&self) -> ConsoleProcessPolicy {
-        self.console_process
-    }
-
     pub(crate) fn verify_runtime_copy(
         &self,
         runtime_root: &Path,
     ) -> Result<(), StructuredServiceError> {
-        let runtime_profile = runtime_root.join("MacType.ini");
+        let runtime_profile = runtime_root.join(MachinePaths::GENERATED_PROFILE);
         let runtime_bytes = read_bounded_protected_file(
             &runtime_profile,
             MAX_PROFILE_BYTES as u64,

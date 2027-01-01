@@ -7,14 +7,12 @@ use std::{
 };
 
 use mactype_service_contract::{
-    ComponentReadiness, ConsoleProcessPolicy, HealthState, InjectionTelemetry,
-    PrivateFreeTypePolicy, ReadinessReport, RendererRuntimeBinding, StructuredServiceError,
-    UnityFontHookPolicy,
+    ComponentReadiness, HealthState, InjectionTelemetry, ProcessAdmissionPolicies, ReadinessReport,
+    RendererRuntimeBinding, StructuredServiceError,
 };
 
 use crate::injection_orchestrator::{
-    DeferralPolicy, InjectionOrchestrator, ProcessAdmissionPolicies, ProcessOutcome, RetryPolicy,
-    RetryScheduler,
+    InjectionOrchestrator, OrchestratorConfiguration, ProcessOutcome, RetryScheduler,
 };
 use crate::observer::{
     InjectionBroker, ProcessArchitecture, ProcessEventSource, subscribe_process_creation,
@@ -45,35 +43,15 @@ impl Default for ObserverRecoveryPolicy {
     }
 }
 
-pub fn initialize_process_orchestration(
-    binding: RendererRuntimeBinding,
-    service_pid: u32,
-    source: Box<dyn ProcessEventSource>,
-    inspector: Box<dyn ProcessInspector>,
-    broker: Box<dyn InjectionBroker>,
-    events: Arc<dyn HostEventSink>,
-) -> Result<InitializedRuntime, StructuredServiceError> {
-    initialize_process_orchestration_with_profile_policies(
-        binding,
-        UnityFontHookPolicy::default(),
-        PrivateFreeTypePolicy::default(),
-        ConsoleProcessPolicy::default(),
-        ObserverRecoveryPolicy::default(),
-        service_pid,
-        source,
-        inspector,
-        broker,
-        events,
-    )
+#[derive(Default)]
+pub struct OrchestrationPolicies {
+    pub admission: ProcessAdmissionPolicies,
+    pub observer_recovery: ObserverRecoveryPolicy,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn initialize_process_orchestration_with_profile_policies(
+pub fn initialize_process_orchestration(
     binding: RendererRuntimeBinding,
-    unity_font_hook: UnityFontHookPolicy,
-    private_freetype: PrivateFreeTypePolicy,
-    console_process: ConsoleProcessPolicy,
-    observer_recovery: ObserverRecoveryPolicy,
+    policies: OrchestrationPolicies,
     service_pid: u32,
     mut source: Box<dyn ProcessEventSource>,
     inspector: Box<dyn ProcessInspector>,
@@ -91,11 +69,9 @@ pub fn initialize_process_orchestration_with_profile_policies(
         Box::new(ProcessOrchestrationDriver {
             service_pid,
             binding,
-            unity_font_hook,
-            private_freetype,
-            console_process,
+            admission: policies.admission,
             observer: ObserverState {
-                recovery: observer_recovery,
+                recovery: policies.observer_recovery,
                 snapshot_pids,
                 source,
             },
@@ -109,9 +85,7 @@ pub fn initialize_process_orchestration_with_profile_policies(
 struct ProcessOrchestrationDriver {
     service_pid: u32,
     binding: RendererRuntimeBinding,
-    unity_font_hook: UnityFontHookPolicy,
-    private_freetype: PrivateFreeTypePolicy,
-    console_process: ConsoleProcessPolicy,
+    admission: ProcessAdmissionPolicies,
     observer: ObserverState,
     inspector: Box<dyn ProcessInspector>,
     broker: Box<dyn InjectionBroker>,
@@ -169,12 +143,10 @@ impl ObserverState {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn recover_observer(
         &mut self,
         error: StructuredServiceError,
-        stop: &dyn StopSignal,
-        health: &dyn RuntimeHealthReporter,
+        health: &RuntimeHealthReporter<'_>,
         scheduler: &StopRetryScheduler<'_>,
         consecutive_health_report_failures: &mut usize,
         injection: InjectionTelemetry,
@@ -196,7 +168,7 @@ impl ObserverState {
         let mut latest_error = error;
         let mut delay = self.recovery.initial_delay;
         for _attempt in 1..=self.recovery.max_attempts {
-            if !scheduler.wait(delay) || stop.stop_requested() {
+            if !scheduler.wait(delay) || scheduler.0.stop_requested() {
                 return Ok(ObserverRecovery::Stopped);
             }
             match self.resubscribe(inspector) {
@@ -232,22 +204,19 @@ impl RuntimeDriver for ProcessOrchestrationDriver {
     fn run(
         &mut self,
         stop: &dyn StopSignal,
-        health: &dyn RuntimeHealthReporter,
+        health: &RuntimeHealthReporter<'_>,
     ) -> Result<(), StructuredServiceError> {
         let scheduler = StopRetryScheduler(stop);
-        let mut orchestrator = InjectionOrchestrator::with_retry_policy_and_profile_policies(
+        let mut orchestrator = InjectionOrchestrator::new(
             self.service_pid,
             self.binding,
             self.inspector.as_ref(),
             self.broker.as_ref(),
-            RetryPolicy::default(),
-            &scheduler,
-            ProcessAdmissionPolicies::new(
-                self.unity_font_hook.clone(),
-                self.private_freetype,
-                self.console_process,
-            ),
-            DeferralPolicy::default(),
+            OrchestratorConfiguration {
+                retry_scheduler: Some(&scheduler),
+                admission_policies: self.admission.clone(),
+                ..Default::default()
+            },
             self.events.clone(),
         );
         let mut consecutive_health_report_failures = 0;
@@ -274,7 +243,6 @@ impl RuntimeDriver for ProcessOrchestrationDriver {
                 Ok(None) => (self.observer.snapshot_pids.pop_front(), false),
                 Err(error) => match self.observer.recover_observer(
                     error,
-                    stop,
                     health,
                     &scheduler,
                     &mut consecutive_health_report_failures,
@@ -322,7 +290,7 @@ impl RuntimeDriver for ProcessOrchestrationDriver {
 fn apply_orchestration_outcome(
     result: Result<Option<ProcessOutcome>, StructuredServiceError>,
     orchestrator: &InjectionOrchestrator<'_>,
-    health: &dyn RuntimeHealthReporter,
+    health: &RuntimeHealthReporter<'_>,
     consecutive_health_report_failures: &mut usize,
 ) -> Result<bool, StructuredServiceError> {
     match result {
@@ -364,7 +332,7 @@ fn apply_orchestration_outcome(
 }
 
 fn report_runtime_health(
-    health: &dyn RuntimeHealthReporter,
+    health: &RuntimeHealthReporter<'_>,
     consecutive_failures: &mut usize,
     state: HealthState,
     readiness: ReadinessReport,

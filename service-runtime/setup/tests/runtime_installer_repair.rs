@@ -13,15 +13,13 @@ use mactype_service_contract::{MachinePaths, sha256_digest};
 use mactype_service_setup::{RuntimeInstaller, RuntimeServiceBinding, SetupError};
 
 use active_support::active_version;
-use support::{payload, test_paths};
+use support::{DeployFixture, payload, test_paths};
 #[test]
 fn repair_replaces_a_corrupted_current_runtime_from_the_verified_payload() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     let payload = payload(base.path(), "0.2.0", b"service-v2");
-    installer
-        .deploy_with_health_check(&payload, |_| Ok(()))
-        .unwrap();
+    installer.deploy_fixture(&payload, |_| Ok(())).unwrap();
     let service = paths
         .runtime_versions()
         .join("0.2.0")
@@ -29,7 +27,7 @@ fn repair_replaces_a_corrupted_current_runtime_from_the_verified_payload() {
     fs::write(&service, b"corrupted").unwrap();
 
     installer
-        .repair_with_health_check(&payload, |_| Ok(()))
+        .repair_current_with_prepare_and_health_check(&payload, |_| Ok(()), |_, _| Ok(()))
         .unwrap();
 
     assert_eq!(fs::read(service).unwrap(), b"service-v2");
@@ -40,12 +38,13 @@ fn repair_refuses_to_turn_an_outdated_runtime_into_an_implicit_upgrade() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
 
-    let result = installer.repair_current_with_health_check(
+    let result = installer.repair_current_with_prepare_and_health_check(
         &payload(base.path(), "0.3.0", b"service-v3"),
         |_| Ok(()),
+        |_, _| Ok(()),
     );
 
     assert!(result.is_err());
@@ -57,9 +56,7 @@ fn same_version_repair_treats_the_exact_candidate_binding_as_the_previous_bindin
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     let payload = payload(base.path(), "0.2.0", b"service-v2");
-    installer
-        .deploy_with_health_check(&payload, |_| Ok(()))
-        .unwrap();
+    installer.deploy_fixture(&payload, |_| Ok(())).unwrap();
 
     let repair = installer.repair_current_with_prepare_and_health_check(
         &payload,
@@ -96,9 +93,7 @@ fn two_phase_repair_retry_refuses_pending_rollback_without_running_prepare() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     let payload = payload(base.path(), "0.2.0", b"service-v2");
-    installer
-        .deploy_with_health_check(&payload, |_| Ok(()))
-        .unwrap();
+    installer.deploy_fixture(&payload, |_| Ok(())).unwrap();
     installer
         .repair_current_with_prepare_and_health_check(
             &payload,
@@ -139,9 +134,7 @@ fn two_phase_repair_refuses_a_pending_repair_journal_without_running_prepare() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     let payload = payload(base.path(), "0.2.0", b"service-v2");
-    installer
-        .deploy_with_health_check(&payload, |_| Ok(()))
-        .unwrap();
+    installer.deploy_fixture(&payload, |_| Ok(())).unwrap();
     let repair_journal = paths.service_root().join("runtime-repair.json");
     let pending = b"pending repair transaction";
     fs::write(&repair_journal, pending).unwrap();
@@ -223,7 +216,7 @@ fn interrupted_repair_after_old_rename_restores_the_old_destination() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-old"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-old"), |_| Ok(()))
         .unwrap();
     let destination = paths.runtime_versions().join("0.2.0");
     let staging_name = ".repair-new-0.2.0-test";
@@ -255,7 +248,7 @@ fn interrupted_repair_after_new_rename_keeps_new_and_cleans_old() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-old"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-old"), |_| Ok(()))
         .unwrap();
     let destination = paths.runtime_versions().join("0.2.0");
     let staging_name = ".repair-new-0.2.0-test";
@@ -286,7 +279,7 @@ fn verified_repair_recovers_after_cleanup_was_interrupted_mid_directory() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-old"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-old"), |_| Ok(()))
         .unwrap();
     let destination = paths.runtime_versions().join("0.2.0");
     let staging_name = ".repair-new-0.2.0-test";
@@ -324,7 +317,7 @@ fn repair_cleanup_failure_preserves_the_new_active_runtime_and_pending_journal()
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-old"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-old"), |_| Ok(()))
         .unwrap();
     let destination = paths.runtime_versions().join("0.2.0");
     let staging_name = ".repair-new-0.2.0-test";
@@ -356,7 +349,7 @@ fn unverified_repair_destination_is_never_committed_when_rollback_staging_is_mis
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-old"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-old"), |_| Ok(()))
         .unwrap();
     let destination = paths.runtime_versions().join("0.2.0");
     let staging_name = ".repair-new-0.2.0-test";

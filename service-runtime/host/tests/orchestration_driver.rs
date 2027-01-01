@@ -12,18 +12,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mactype_service_contract::{
-    ComponentReadiness, ConsoleProcessPolicy, HealthReport, HealthState, PrivateFreeTypePolicy,
-    ProfileDigest, RendererRuntimeBinding, RuntimeGenerationId, StructuredServiceError,
-    UnityFontHookPolicy,
+    ComponentReadiness, HealthReport, HealthState, ProfileDigest, RendererRuntimeBinding,
+    RuntimeGenerationId, StructuredServiceError,
 };
 use mactype_service_host::{
     BinarySignaturePolicy, BrokerDisposition, BrokerResult, DynamicCodePolicy, HealthPublisher,
     InitializedRuntime, InjectionBroker, InjectionRequest, InspectionEvidence,
-    ObserverRecoveryPolicy, ProcessArchitecture, ProcessEventSource, ProcessIdentity,
-    ProcessInspection, ProcessInspectionError, ProcessInspector, RuntimeInitializer,
-    ServiceRuntime, SessionChange, StartupError, StopSignal, SystemCallDisablePolicy,
-    TargetLifecycle, TargetLiveness, initialize_process_orchestration,
-    initialize_process_orchestration_with_profile_policies,
+    ObserverRecoveryPolicy, OrchestrationPolicies, ProcessArchitecture, ProcessEventSource,
+    ProcessIdentity, ProcessInspection, ProcessInspectionError, ProcessInspector,
+    RuntimeInitializer, ServiceRuntime, SessionChange, StartupError, StopSignal,
+    SystemCallDisablePolicy, TargetLifecycle, TargetLiveness, initialize_process_orchestration,
 };
 
 use recorder_support::Recorder;
@@ -143,12 +141,12 @@ fn initialize_with_recovery_source(
     source: ScriptedSource,
     requests: Arc<Mutex<Vec<InjectionRequest>>>,
 ) -> Result<InitializedRuntime, StructuredServiceError> {
-    initialize_process_orchestration_with_profile_policies(
+    initialize_process_orchestration(
         binding(),
-        UnityFontHookPolicy::default(),
-        PrivateFreeTypePolicy::default(),
-        ConsoleProcessPolicy::default(),
-        recovery_policy(),
+        OrchestrationPolicies {
+            observer_recovery: recovery_policy(),
+            ..Default::default()
+        },
         900,
         Box::new(source),
         Box::new(FixedInspector),
@@ -236,6 +234,7 @@ impl RuntimeInitializer for TestInitializer {
     fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
+            Default::default(),
             900,
             Box::new(QueueSource {
                 snapshot: vec![40, 41],
@@ -523,6 +522,7 @@ impl RuntimeInitializer for FrozenInitializer {
     fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
+            Default::default(),
             900,
             Box::new(QueueSource {
                 snapshot: Vec::new(),
@@ -621,6 +621,7 @@ impl RuntimeInitializer for TerminalInitializer {
     fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
+            Default::default(),
             900,
             Box::new(QueueSource {
                 snapshot: Vec::new(),
@@ -708,6 +709,7 @@ impl RuntimeInitializer for RecoveringInitializer {
     fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
+            Default::default(),
             900,
             Box::new(QueueSource {
                 snapshot: Vec::new(),
@@ -824,6 +826,7 @@ impl RuntimeInitializer for VanishedTargetInitializer {
     fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
+            Default::default(),
             900,
             Box::new(QueueSource {
                 snapshot: Vec::new(),
@@ -1037,6 +1040,7 @@ impl RuntimeInitializer for TargetInspectionRaceInitializer {
     fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
+            Default::default(),
             900,
             Box::new(QueueSource {
                 snapshot: Vec::new(),
@@ -1127,6 +1131,7 @@ impl RuntimeInitializer for TelemetryInitializer {
     fn initialize(&self) -> Result<InitializedRuntime, StartupError> {
         initialize_process_orchestration(
             binding(),
+            Default::default(),
             900,
             Box::new(QueueSource {
                 snapshot: Vec::new(),

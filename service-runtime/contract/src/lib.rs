@@ -4,6 +4,7 @@ mod appinit;
 mod broker;
 mod console_process;
 pub mod event_log;
+mod generation;
 mod health;
 mod ini_policy;
 mod manifest;
@@ -18,26 +19,29 @@ mod unity;
 
 pub use broker::{BrokerCommand, BrokerCommandError, parse_broker_command};
 pub use console_process::ConsoleProcessPolicy;
+pub use generation::{GenerationCheck, GenerationContents, GenerationError, verify_generation};
 pub use health::{
     ArchitectureInjectionTelemetry, ComponentReadiness, HEALTH_PROTOCOL_VERSION,
     HealthContractError, HealthReport, HealthState, InjectedTarget, InjectionArchitecture,
-    InjectionSuccess, InjectionTelemetry, MAX_RECENT_INJECTED_TARGETS, ReadinessReport,
-    StructuredServiceError,
+    InjectionSuccess, InjectionTelemetry, MAX_HEALTH_BYTES, MAX_RECENT_INJECTED_TARGETS,
+    ReadinessReport, StructuredServiceError,
 };
 pub use manifest::{
     IMMUTABLE_RUNTIME_FILES, MAX_RUNTIME_FILE_BYTES, ManifestError, RUNTIME_MANIFEST_SCHEMA,
-    VerifiedRuntimeManifest, runtime_generation_id, sha256_digest, verify_runtime_manifest,
+    VerifiedRuntimeManifest, canonical_sha256, exact_runtime_file_set, runtime_generation_id,
+    sha256_digest, verify_runtime_manifest,
 };
 pub use migration_pin::{
     MAX_MIGRATION_RUNTIME_PIN_BYTES, MAX_PINNED_RUNTIMES, MIGRATION_RUNTIME_PIN_SCHEMA,
     MigrationPinError, MigrationPinnedRuntime, MigrationRuntimePin,
 };
-pub use paths::{MachinePathError, MachinePaths};
+pub use paths::{MachinePathError, MachinePaths, ServiceEntry};
 pub use private_freetype::PrivateFreeTypePolicy;
 pub use profile::{
     GenerationId, GenerationPointer, MAX_PROFILE_BYTES, MAX_PROFILE_POINTER_BYTES,
-    PROFILE_POINTER_SCHEMA, ProfileCatalog, ProfileError, ProtectedRendererProfileError,
-    SourceMetadata, validate_protected_renderer_profile,
+    PROFILE_POINTER_SCHEMA, ProcessAdmissionPolicies, ProfileCatalog, ProfileError,
+    ProtectedRendererProfileError, SourceMetadata, parse_protected_renderer_profile,
+    validate_protected_renderer_profile,
 };
 pub use renderer_activation::{
     PROFILE_DIGEST_CANONICAL_CHARS, PROFILE_DIGEST_PREFIX, PROFILE_DIGEST_TEXT_BYTES,

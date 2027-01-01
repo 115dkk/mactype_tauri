@@ -694,7 +694,7 @@ function generateRust() {
 `fn canonical_runtime_generation_wire(value: &[u8; RUNTIME_GENERATION_TEXT_BYTES]) -> bool {\n` +
 `    canonical_runtime_generation(&value[..RUNTIME_GENERATION_CANONICAL_CHARS]) &&\n` +
 `        value[RUNTIME_GENERATION_CANONICAL_CHARS] == 0\n}\n\n` +
-`fn canonical_profile_digest(value: &[u8]) -> bool {\n` +
+`pub(crate) fn canonical_profile_digest(value: &[u8]) -> bool {\n` +
 `    value.len() == PROFILE_DIGEST_CANONICAL_CHARS &&\n` +
 `        value.starts_with(PROFILE_DIGEST_PREFIX.as_bytes()) &&\n` +
 `        value[PROFILE_DIGEST_PREFIX.len()..].iter().copied().all(lower_hex)\n}\n\n` +

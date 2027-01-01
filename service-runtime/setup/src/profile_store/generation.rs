@@ -1,7 +1,9 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 
-use mactype_service_contract::{GenerationId, MAX_PROFILE_BYTES, ProfileCatalog, SourceMetadata};
+use mactype_service_contract::{
+    GenerationId, MAX_PROFILE_BYTES, MachinePaths, ProfileCatalog, SourceMetadata,
+};
 use serde::Serialize;
 
 use super::ProfileStore;
@@ -30,7 +32,7 @@ impl ProfileStore {
         if destination.exists() {
             self.verify_generation(generation)?;
             if read_bounded_regular_file(
-                &destination.join("profile.ini"),
+                &destination.join(MachinePaths::PROFILE),
                 MAX_PROFILE_BYTES as u64,
                 "profile generation",
             )? != profile_bytes
@@ -52,12 +54,12 @@ impl ProfileStore {
         }
         create_protected_directory(&staging)?;
         let result = (|| {
-            write_synced(&staging.join("profile.ini"), profile_bytes)?;
+            write_synced(&staging.join(MachinePaths::PROFILE), profile_bytes)?;
             let metadata = serde_json::to_vec(&StoredMetadata {
                 schema: 1,
                 source: source_metadata,
             })?;
-            write_synced(&staging.join("metadata.json"), &metadata)?;
+            write_synced(&staging.join(MachinePaths::PROFILE_METADATA), &metadata)?;
             fs::rename(&staging, &destination)?;
             self.verify_generation(generation)
         })();
@@ -73,7 +75,7 @@ impl ProfileStore {
             .profile_generations()
             .join(generation.directory_name());
         reject_reparse_ancestors(&directory)?;
-        let profile_path = directory.join("profile.ini");
+        let profile_path = directory.join(MachinePaths::PROFILE);
         let bytes = read_bounded_regular_file(
             &profile_path,
             MAX_PROFILE_BYTES as u64,
@@ -115,7 +117,7 @@ fn remove_legacy_staging_collision(
     let mut files = Vec::new();
     for entry in read_bounded_directory(&staging, 2, "profile staging entry count")? {
         let name = entry.file_name();
-        if name != "profile.ini" && name != "metadata.json" {
+        if name != MachinePaths::PROFILE && name != MachinePaths::PROFILE_METADATA {
             return Err(SetupError::Runtime(
                 "profile staging collision contains an unexpected entry".to_owned(),
             ));

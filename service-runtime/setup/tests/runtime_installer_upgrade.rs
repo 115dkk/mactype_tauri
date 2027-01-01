@@ -17,7 +17,7 @@ use mactype_service_setup::{
 };
 
 use active_support::active_version;
-use support::{payload, test_paths};
+use support::{DeployFixture, payload, test_paths};
 #[test]
 fn failed_upgrade_restores_a_runtime_whose_adjacent_profile_matches_active_bytes() {
     let (base, paths) = test_paths();
@@ -32,13 +32,12 @@ fn failed_upgrade_restores_a_runtime_whose_adjacent_profile_matches_active_bytes
         )
         .unwrap();
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
 
-    let result = installer
-        .deploy_with_health_check(&payload(base.path(), "0.3.0", b"service-v3"), |_| {
-            Err(SetupError::Runtime("health never became ready".to_owned()))
-        });
+    let result = installer.deploy_fixture(&payload(base.path(), "0.3.0", b"service-v3"), |_| {
+        Err(SetupError::Runtime("health never became ready".to_owned()))
+    });
 
     assert!(result.is_err());
     assert_eq!(active_version(paths.runtime_pointer()), "0.2.0");
@@ -63,7 +62,7 @@ fn interrupted_upgrade_before_durable_commit_recovers_the_previous_runtime_and_p
         )
         .unwrap();
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
 
     let interrupted = catch_unwind(AssertUnwindSafe(|| {
@@ -106,7 +105,7 @@ fn interrupted_prepare_rolls_scm_and_pointer_back_to_the_previous_runtime() {
         )
         .unwrap();
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
 
     let interrupted = catch_unwind(AssertUnwindSafe(|| {
@@ -183,7 +182,7 @@ fn interrupted_upgrade_after_durable_commit_recovers_the_candidate_runtime_and_p
         )
         .unwrap();
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
 
     let interrupted = catch_unwind(AssertUnwindSafe(|| {
@@ -220,9 +219,7 @@ fn invalid_manifest_never_changes_the_active_runtime() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     let first = payload(base.path(), "0.2.0", b"service-v2");
-    installer
-        .deploy_with_health_check(&first, |_| Ok(()))
-        .unwrap();
+    installer.deploy_fixture(&first, |_| Ok(())).unwrap();
 
     let invalid_root = base.path().join("payload-invalid");
     fs::create_dir_all(invalid_root.join("files")).unwrap();
@@ -237,11 +234,7 @@ fn invalid_manifest_never_changes_the_active_runtime() {
     )
     .unwrap();
     let invalid = FixedPayload::from_test_root(invalid_root).unwrap();
-    assert!(
-        installer
-            .deploy_with_health_check(&invalid, |_| Ok(()))
-            .is_err()
-    );
+    assert!(installer.deploy_fixture(&invalid, |_| Ok(())).is_err());
     assert_eq!(active_version(paths.runtime_pointer()), "0.2.0");
 }
 
@@ -250,7 +243,7 @@ fn two_phase_health_failure_keeps_rollback_receipt_until_service_binding_is_rest
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
 
     let result = installer.deploy_with_prepare_and_health_check(
@@ -296,7 +289,7 @@ fn two_phase_retry_refuses_pending_rollback_without_running_prepare() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     let candidate_payload = payload(base.path(), "0.3.0", b"service-v3");
     installer

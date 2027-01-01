@@ -4,7 +4,7 @@ mod transaction;
 
 use mactype_service_contract::MachinePaths;
 
-use super::{known_folders, machine_lock, runtime_recovery, scm};
+use super::{known_folders, machine_lock, scm};
 use crate::{
     BootstrapOutcome, BootstrapPlan, BootstrapPreflight, BootstrapStartPolicy,
     InstallBootstrapBackend, OpenServiceObservation, RuntimeInstaller, SetupError,
@@ -16,8 +16,14 @@ pub fn run_bootstrap(policy: BootstrapStartPolicy) -> Result<BootstrapOutcome, S
     let paths = known_folders::machine_paths()?;
     preflight::validate_and_harden_installer_root(&paths)?;
     let manager = scm::ServiceManager::connect(paths.service_root().to_owned())?;
-    runtime_recovery::recover(&paths, &manager)?;
-    run_install_bootstrap_with(&mut WindowsInstallerBackend::new(paths, manager), policy)
+    let installer = RuntimeInstaller::new(paths.clone());
+    let mut backend = WindowsInstallerBackend::new(paths, manager);
+    let outcome = installer
+        .recover_before_maintenance(&backend.manager)
+        .and_then(|()| run_install_bootstrap_with(&mut backend, policy));
+    installer.finish_bootstrap(outcome, backend.manager.observe_fixed_service(), || {
+        backend.manager.legacy_retires_at_restart()
+    })
 }
 
 pub fn run_uninstall() -> Result<UninstallOutcome, SetupError> {
@@ -25,7 +31,7 @@ pub fn run_uninstall() -> Result<UninstallOutcome, SetupError> {
     let paths = known_folders::machine_paths()?;
     preflight::validate_and_harden_installer_root(&paths)?;
     let manager = scm::ServiceManager::connect(paths.service_root().to_owned())?;
-    runtime_recovery::recover(&paths, &manager)?;
+    RuntimeInstaller::new(paths.clone()).recover_runtime(&manager)?;
     run_uninstall_owned_with(&mut WindowsInstallerBackend::new(paths, manager))
 }
 

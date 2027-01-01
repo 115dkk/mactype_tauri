@@ -1,4 +1,3 @@
-use super::super::runtime_recovery;
 use super::BrokerContext;
 use crate::storage::create_protected_directory;
 use crate::{FixedPayload, ProfileStore, RuntimeInstaller, SetupError};
@@ -72,27 +71,19 @@ pub(super) fn install(context: &BrokerContext) -> Result<String, SetupError> {
     create_protected_directory(context.paths.service_root())?;
     super::super::acl::harden_machine_directory(context.paths.service_root())?;
     let payload = FixedPayload::beside_setup_executable()?;
-    let installed = RuntimeInstaller::new(context.paths.clone())
-        .deploy_with_prepare_and_health_check(
-            &payload,
-            |binary| context.manager.install(binary),
-            |_, _| settle_child_relay(context),
-        );
-    let installed = match installed {
-        Ok((installed, ())) => installed,
-        Err(operation) => {
-            let restoration = runtime_recovery::recover(&context.paths, &context.manager)
-                .and_then(|_| settle_child_relay(context));
-            if let Err(restoration) = restoration {
-                return Err(SetupError::combine_operation_and_restore_error(
-                    operation,
-                    restoration,
-                ));
-            }
-            crate::event_log::rollback_completed("install");
-            return Err(operation);
-        }
-    };
+    let installer = RuntimeInstaller::new(context.paths.clone());
+    let (installed, ()) = installer.maintain(
+        &context.manager,
+        crate::RuntimeVerb::Install,
+        || {
+            installer.deploy_with_prepare_and_health_check(
+                &payload,
+                |binary| context.manager.install(binary),
+                |_, _| settle_child_relay(context),
+            )
+        },
+        |_| settle_child_relay(context),
+    )?;
     super::super::acl::harden_machine_directory(context.paths.service_root())?;
     Ok(version_result("install", installed.version()))
 }
@@ -112,33 +103,25 @@ pub(super) fn upgrade(context: &BrokerContext) -> Result<String, SetupError> {
     let previous = installer.inspect_current_stable()?.ok_or_else(|| {
         SetupError::Runtime("no active protected runtime exists before upgrade".to_owned())
     })?;
-    let installed = installer
-        .deploy_with_prepare_and_health_check(
-            &payload,
-            |binary| context.manager.reconfigure(binary),
-            |_, _| {
-                if plan.0.contains(&UpgradeStep::StartReady) {
-                    synchronize_and_start(context)?;
-                } else if plan.0.contains(&UpgradeStep::SettleAfterUpgrade) {
-                    settle_child_relay(context)?;
-                }
-                Ok(())
-            },
-        )
-        .map(|(installed, ())| installed);
-    let installed = match installed {
-        Ok(installed) => installed,
-        Err(operation) => {
-            if let Err(restoration) = restore_upgrade_state(context, &previous, &recovery_plan) {
-                return Err(SetupError::combine_operation_and_restore_error(
-                    operation,
-                    restoration,
-                ));
-            }
-            crate::event_log::rollback_completed("upgrade");
-            return Err(operation);
-        }
-    };
+    let (installed, ()) = installer.maintain(
+        &context.manager,
+        crate::RuntimeVerb::Upgrade,
+        || {
+            installer.deploy_with_prepare_and_health_check(
+                &payload,
+                |binary| context.manager.reconfigure(binary),
+                |_, _| {
+                    if plan.0.contains(&UpgradeStep::StartReady) {
+                        synchronize_and_start(context)?;
+                    } else if plan.0.contains(&UpgradeStep::SettleAfterUpgrade) {
+                        settle_child_relay(context)?;
+                    }
+                    Ok(())
+                },
+            )
+        },
+        |recovered| restore_upgrade_state(context, &previous, &recovery_plan, recovered),
+    )?;
     super::super::acl::harden_machine_directory(context.paths.service_root())?;
     Ok(version_result("upgrade", installed.version()))
 }
@@ -158,56 +141,44 @@ pub(super) fn repair(context: &BrokerContext) -> Result<String, SetupError> {
             suspend_child_relay(context)?;
         }
     }
-    let repair = (|| {
-        let payload = FixedPayload::beside_setup_executable().map_err(|error| {
-            error.at_machine_path("locate fixed repair payload", context.paths.service_root())
-        })?;
-        RuntimeInstaller::new(context.paths.clone())
-            .repair_current_with_prepare_and_health_check(
-                &payload,
-                |binary| context.manager.reconfigure(binary),
-                |_, _| {
-                    if plan.0.contains(&RepairStep::StartReady) {
-                        synchronize_and_start(context)
-                    } else if plan.0.contains(&RepairStep::SettleAfterRepair) {
-                        settle_child_relay(context)
-                    } else {
-                        Ok(())
-                    }
-                },
-            )
-            .map_err(|error| {
-                error.at_machine_path(
-                    "repair protected runtime transaction",
-                    context.paths.service_root(),
-                )
+    let installer = RuntimeInstaller::new(context.paths.clone());
+    installer.maintain(
+        &context.manager,
+        crate::RuntimeVerb::Repair,
+        || {
+            let payload = FixedPayload::beside_setup_executable().map_err(|error| {
+                error.at_machine_path("locate fixed repair payload", context.paths.service_root())
             })?;
-        super::super::acl::harden_machine_directory(context.paths.service_root())?;
-        Ok::<(), SetupError>(())
-    })();
-    if let Err(operation) = repair {
-        if let Err(restoration) = runtime_recovery::recover(&context.paths, &context.manager) {
-            return Err(SetupError::combine_operation_and_restore_error(
-                operation,
-                restoration,
-            ));
-        }
-        if plan.0.contains(&RepairStep::StartReady) {
-            if let Err(restoration) = synchronize_and_start(context) {
-                return Err(SetupError::combine_operation_and_restore_error(
-                    operation,
-                    restoration,
-                ));
+            installer
+                .repair_current_with_prepare_and_health_check(
+                    &payload,
+                    |binary| context.manager.reconfigure(binary),
+                    |_, _| {
+                        if plan.0.contains(&RepairStep::StartReady) {
+                            synchronize_and_start(context)
+                        } else if plan.0.contains(&RepairStep::SettleAfterRepair) {
+                            settle_child_relay(context)
+                        } else {
+                            Ok(())
+                        }
+                    },
+                )
+                .map_err(|error| {
+                    error.at_machine_path(
+                        "repair protected runtime transaction",
+                        context.paths.service_root(),
+                    )
+                })?;
+            super::super::acl::harden_machine_directory(context.paths.service_root())
+        },
+        |_| {
+            if plan.0.contains(&RepairStep::StartReady) {
+                synchronize_and_start(context)
+            } else {
+                settle_child_relay(context)
             }
-        } else if let Err(restoration) = settle_child_relay(context) {
-            return Err(SetupError::combine_operation_and_restore_error(
-                operation,
-                restoration,
-            ));
-        }
-        crate::event_log::rollback_completed("repair");
-        return Err(operation);
-    }
+        },
+    )?;
     Ok("{\"ok\":true,\"verb\":\"repair\"}".to_owned())
 }
 
@@ -252,9 +223,9 @@ fn restore_upgrade_state(
     context: &BrokerContext,
     previous: &crate::InstalledRuntime,
     plan: &UpgradeRecoveryPlan,
+    recovered: Option<crate::InstalledRuntime>,
 ) -> Result<(), SetupError> {
     debug_assert!(plan.0.contains(&UpgradeRecoveryStep::RecoverExactBinding));
-    let recovered = runtime_recovery::recover(&context.paths, &context.manager)?;
     if recovered.as_ref() != Some(previous) {
         return Err(SetupError::CleanupUnknown(
             "failed upgrade did not recover the exact previous runtime; refusing to infer a service restart"

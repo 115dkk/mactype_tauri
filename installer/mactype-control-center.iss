@@ -414,9 +414,37 @@ begin
   ExistingInstallPage.OnShouldSkipPage := @SkipExistingInstallPage;
 end;
 
+function BrokerField(const S, Key: String): String;
+var
+  I: Integer;
+  Tail: String;
+begin
+  Result := '';
+  I := Pos('"' + Key + '"', S);
+  if I = 0 then Exit;
+  Tail := Trim(Copy(S, I + Length(Key) + 2, Length(S)));
+  if Copy(Tail, 1, 1) <> ':' then Exit;
+  Tail := Trim(Copy(Tail, 2, Length(Tail)));
+  I := Pos(',', Tail);
+  if I = 0 then I := Pos('}', Tail);
+  if I > 0 then Result := Trim(Copy(Tail, 1, I - 1));
+end;
+
+function BrokerToken(const S, Key: String): String;
+var
+  Value: String;
+begin
+  Result := '';
+  Value := BrokerField(S, Key);
+  if (Length(Value) >= 2) and (Copy(Value, 1, 1) = '"') and
+     (Copy(Value, Length(Value), 1) = '"') then
+    Result := Copy(Value, 2, Length(Value) - 2);
+end;
+
 procedure CaptureBrokerOutput(const S: String; const Error, FirstLine: Boolean);
 var
   Remaining: Integer;
+  Outcome, Reason: String;
 begin
   Log(S);
   if Error then
@@ -435,16 +463,21 @@ begin
     if Remaining > 0 then
       BrokerDiagnostic := BrokerDiagnostic + Copy(S, 1, Remaining);
   end;
-  if (Pos('"ok":true', S) > 0) and (Pos('"outcome":"applied"', S) > 0) then
+  if BrokerField(S, 'ok') <> 'true' then Exit;
+  Outcome := BrokerToken(S, 'outcome');
+  if (Outcome = 'removed') or (Outcome = 'already-absent') then Exit;
+  if Outcome = 'applied' then
     BrokerApplied := True;
-  if (Pos('"ok":true', S) > 0) and (Pos('"outcome":"skipped-blocked"', S) > 0) and
-     (Pos('"reason":"legacy-tray-mode"', S) > 0) then
-    BrokerFatalLegacyTrayBlocked := True;
-  if (Pos('"ok":true', S) > 0) and (Pos('"outcome":"skipped-blocked"', S) > 0) and
-     ((Pos('"reason":"legacy-service"', S) > 0) or
-      (Pos('"reason":"appinit"', S) > 0) or
-      (Pos('"reason":"foreign-open-service"', S) > 0)) then
-    BrokerAllowedBlocked := True;
+  if Outcome = 'skipped-blocked' then
+  begin
+    Reason := BrokerToken(S, 'reason');
+    if (Reason = 'unknown-machine-state') or (Reason = 'inconsistent-owned-state') then Exit;
+    if Reason = 'legacy-tray-mode' then
+      BrokerFatalLegacyTrayBlocked := True;
+    if (Reason = 'legacy-service') or (Reason = 'appinit') or
+       (Reason = 'foreign-open-service') then
+      BrokerAllowedBlocked := True;
+  end;
 end;
 
 function BrokerFailure(const MessageText: String): String;
@@ -548,14 +581,14 @@ begin
     '{app}\service-runtime\' + RelativePath;
 end;
 
-procedure ExtractBrokerPayload;
+procedure ExtractBrokerPayload(const Payload: TStringList);
 var
   ExtractedCount: Integer;
 begin
   ExtractedCount := ExtractTemporaryFiles('{app}\service-runtime\*');
-  if ExtractedCount <> 7 then
+  if ExtractedCount <> Payload.Count then
     RaiseException(
-      'expected 7 fixed broker payload files, extracted ' + IntToStr(ExtractedCount)
+      'expected ' + IntToStr(Payload.Count) + ' fixed broker payload files, extracted ' + IntToStr(ExtractedCount)
     );
 end;
 
@@ -569,28 +602,32 @@ begin
 end;
 
 function PopulateStagedBroker(const RuntimeRoot: String): String;
+var
+  Payload, Labels: TStringList;
+  I: Integer;
 begin
   Result := '';
   try
-    ExtractBrokerPayload;
+    Payload := TStringList.Create;
+    Labels := TStringList.Create;
+    Payload.Add('mactype-service-setup.exe'); Labels.Add('the setup broker');
+    Payload.Add('payload\manifest.json'); Labels.Add('the runtime manifest');
+    Payload.Add('payload\files\mactype-service.exe'); Labels.Add('the service host');
+    Payload.Add('payload\files\mactype-injector32.exe'); Labels.Add('the x86 injector');
+    Payload.Add('payload\files\mactype-injector64.exe'); Labels.Add('the x64 injector');
+    Payload.Add('payload\files\MacType.dll'); Labels.Add('the x86 MacType core');
+    Payload.Add('payload\files\MacType64.dll'); Labels.Add('the x64 MacType core');
+    ExtractBrokerPayload(Payload);
     if not ForceDirectories(AddBackslash(RuntimeRoot) + 'payload\files') then
       RaiseException('could not create the staged payload directory');
-    if not CopyBrokerFile(RuntimeRoot, 'mactype-service-setup.exe') then
-      RaiseException('could not stage the setup broker');
-    if not CopyBrokerFile(RuntimeRoot, 'payload\manifest.json') then
-      RaiseException('could not stage the runtime manifest');
-    if not CopyBrokerFile(RuntimeRoot, 'payload\files\mactype-service.exe') then
-      RaiseException('could not stage the service host');
-    if not CopyBrokerFile(RuntimeRoot, 'payload\files\mactype-injector32.exe') then
-      RaiseException('could not stage the x86 injector');
-    if not CopyBrokerFile(RuntimeRoot, 'payload\files\mactype-injector64.exe') then
-      RaiseException('could not stage the x64 injector');
-    if not CopyBrokerFile(RuntimeRoot, 'payload\files\MacType.dll') then
-      RaiseException('could not stage the x86 MacType core');
-    if not CopyBrokerFile(RuntimeRoot, 'payload\files\MacType64.dll') then
-      RaiseException('could not stage the x64 MacType core');
+    for I := 0 to Payload.Count - 1 do
+      if not CopyBrokerFile(RuntimeRoot, Payload[I]) then
+        RaiseException('could not stage ' + Labels[I]);
   except
     Result := 'Machine service bootstrap staging failed: ' + GetExceptionMessage;
+  finally
+    Labels.Free;
+    Payload.Free;
   end;
 end;
 

@@ -1,7 +1,7 @@
 use mactype_service_contract::{
     ComponentReadiness, HEALTH_PIPE_NAME, HEALTH_PROTOCOL_VERSION, HealthReport, HealthState,
-    InjectedTarget, InjectionArchitecture, InjectionSuccess, MAX_RECENT_INJECTED_TARGETS,
-    ReadinessReport, StructuredServiceError,
+    InjectedTarget, InjectionArchitecture, InjectionSuccess, MAX_HEALTH_BYTES,
+    MAX_RECENT_INJECTED_TARGETS, ReadinessReport, StructuredServiceError,
 };
 
 const PROFILE: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -17,23 +17,44 @@ fn ready_health_is_versioned_and_distinct_from_scm_running() {
     assert!(report.is_active_for(PROFILE));
     assert!(!report.is_active_for("sha256:different"));
 
-    let encoded = serde_json::to_vec(&report).unwrap();
-    let decoded: HealthReport = serde_json::from_slice(&encoded).unwrap();
+    let encoded = report.encode().unwrap();
+    assert_eq!(encoded, format!(
+        "{{\"protocolVersion\":1,\"serviceVersion\":\"0.2.0\",\"health\":\"ready\",\"activeProfileDigest\":\"{PROFILE}\",\"readiness\":{{\"profile\":\"ready\",\"observer\":\"ready\",\"injector32\":\"ready\",\"injector64\":\"ready\"}},\"injection\":{{\"x86\":{{\"successCount\":0,\"lastSuccess\":null}},\"x64\":{{\"successCount\":0,\"lastSuccess\":null}}}},\"lastError\":null}}\n"
+    ).as_bytes());
+    let decoded = HealthReport::decode(&encoded).unwrap();
     assert_eq!(decoded, report);
     assert!(decoded.validate().is_ok());
 }
 
 #[test]
+fn health_codec_bounds_and_validates_both_directions() {
+    assert_eq!(MAX_HEALTH_BYTES, 16 * 1024);
+    let error = StructuredServiceError::new("observer-failed", "subscription failed", Some(5));
+    let reports = [
+        HealthReport::initializing("0.2.0"),
+        HealthReport::unknown("0.2.0", Some(error.clone())),
+        HealthReport::degraded("0.2.0", Some(PROFILE.to_owned()), error.clone()),
+        HealthReport::failed("0.2.0", error),
+    ];
+    for report in reports {
+        let mut bytes = serde_json::to_vec(&report).unwrap();
+        bytes.push(b'\n');
+        assert_eq!(report.encode().unwrap(), bytes);
+        bytes.resize(MAX_HEALTH_BYTES, b' ');
+        assert_eq!(HealthReport::decode(&bytes).unwrap(), report);
+        bytes.push(b' ');
+        assert!(HealthReport::decode(&bytes).is_err());
+    }
+    let invalid = HealthReport::ready("0.2.0", None);
+    assert!(invalid.encode().is_err());
+    assert!(HealthReport::decode(&serde_json::to_vec(&invalid).unwrap()).is_err());
+    assert!(HealthReport::decode(b"").is_err());
+    assert!(HealthReport::decode(b"{").is_err());
+}
+
+#[test]
 fn terminal_unknown_health_accepts_not_required_readiness_without_runtime_state() {
-    let report = HealthReport {
-        protocol_version: HEALTH_PROTOCOL_VERSION,
-        service_version: "0.2.0".to_owned(),
-        health: HealthState::Unknown,
-        active_profile_digest: None,
-        readiness: ReadinessReport::not_required(),
-        injection: Default::default(),
-        last_error: None,
-    };
+    let report = HealthReport::unknown("0.2.0", None);
 
     assert_eq!(report.readiness.profile, ComponentReadiness::NotRequired);
     assert_eq!(report.readiness.observer, ComponentReadiness::NotRequired);
@@ -147,8 +168,8 @@ fn migration_verification_requires_both_architectures_for_the_current_runtime_an
         "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     ));
 
-    let encoded = serde_json::to_vec(&report).unwrap();
-    let decoded: HealthReport = serde_json::from_slice(&encoded).unwrap();
+    let encoded = report.encode().unwrap();
+    let decoded = HealthReport::decode(&encoded).unwrap();
     assert_eq!(decoded, report);
 }
 
@@ -163,7 +184,7 @@ fn pre_telemetry_health_reports_decode_with_empty_counters() {
         "lastError":null
     }"#;
 
-    let report: HealthReport = serde_json::from_slice(encoded).unwrap();
+    let report = HealthReport::decode(encoded).unwrap();
     assert_eq!(report.injection.x86.success_count, 0);
     assert_eq!(report.injection.x64.success_count, 0);
 }
@@ -185,7 +206,7 @@ fn reports_from_before_recent_targets_still_decode() {
     }}"#
     );
 
-    let report: HealthReport = serde_json::from_str(&encoded).unwrap();
+    let report = HealthReport::decode(encoded.as_bytes()).unwrap();
     assert!(report.validate().is_ok());
     assert!(report.injection.x64.recent_targets.is_empty());
     assert!(report.injection.injected(
@@ -350,7 +371,7 @@ fn the_largest_valid_report_fits_the_fixed_health_message() {
     });
 
     assert!(report.validate().is_ok());
-    assert!(serde_json::to_vec(&report).unwrap().len() < 16 * 1024);
+    assert!(report.encode().unwrap().len() <= MAX_HEALTH_BYTES);
 
     report
         .injection

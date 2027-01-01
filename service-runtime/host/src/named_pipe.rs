@@ -4,14 +4,13 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use mactype_service_contract::HealthReport;
+use mactype_service_contract::{HealthReport, MAX_HEALTH_BYTES};
 use mactype_service_platform::{ConnectOutcome, NamedPipeServer, SecurityDescriptor};
 
 use crate::{HealthPublisher, HostEvent, HostEventSink};
 
 pub const HEALTH_PIPE_SECURITY_SDDL: &str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;AU)";
 const SETUP_HEALTH_PIPE_SECURITY_SDDL: &str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)";
-const MAX_HEALTH_MESSAGE_BYTES: usize = 16 * 1024;
 
 pub struct NamedPipeHealthPublisher {
     current: Arc<Mutex<Vec<u8>>>,
@@ -51,17 +50,9 @@ impl NamedPipeHealthPublisher {
 
 impl HealthPublisher for NamedPipeHealthPublisher {
     fn publish(&self, report: &HealthReport) -> io::Result<()> {
-        report
-            .validate()
+        let bytes = report
+            .encode()
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let mut bytes = serde_json::to_vec(report)?;
-        bytes.push(b'\n');
-        if bytes.len() > MAX_HEALTH_MESSAGE_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "health report exceeds the fixed named-pipe message bound",
-            ));
-        }
         *self
             .current
             .lock()
@@ -81,7 +72,7 @@ impl Drop for NamedPipeHealthPublisher {
 
 fn create_server(pipe_name: &str, sddl: &str) -> io::Result<NamedPipeServer> {
     let descriptor = SecurityDescriptor::from_sddl(sddl)?;
-    NamedPipeServer::create(pipe_name, &descriptor, 16 * 1024)
+    NamedPipeServer::create(pipe_name, &descriptor, MAX_HEALTH_BYTES as u32)
 }
 
 fn serve(servers: &[NamedPipeServer], current: &Mutex<Vec<u8>>, stop: &AtomicBool) {

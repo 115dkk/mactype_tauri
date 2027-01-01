@@ -4,7 +4,7 @@ use crate::{ini_policy, profile::profile_structure_bytes};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PrivateFreeTypePolicy {
-    skip_detected: bool,
+    pub(crate) skip_detected: bool,
 }
 
 impl PrivateFreeTypePolicy {

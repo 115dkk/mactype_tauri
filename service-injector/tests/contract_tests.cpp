@@ -12,8 +12,11 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <optional>
+#include <sstream>
+#include <stdexcept>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -178,6 +181,87 @@ bool malformed_or_missing_process_handle_is_rejected() {
         std::wstring_view{L"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
     };
     return !mactype::injector::parse_broker_request(missing).has_value();
+}
+
+bool helper_frames_match() {
+    using namespace mactype::injector;
+    const BrokerRequest request{
+        4096U, 42U, 1234U, 2U,
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    };
+    std::ifstream frames{"helper-v2.frames"};
+    std::size_t bound{};
+    if (!(frames >> bound) || bound != 1536U) {
+        return false;
+    }
+    constexpr std::array statuses{
+        ResultStatus::injected, ResultStatus::skipped, ResultStatus::rejected,
+        ResultStatus::failed, ResultStatus::integrity_failed, ResultStatus::timed_out,
+    };
+    unsigned seen{};
+    std::string row;
+    std::getline(frames, row);
+    while (std::getline(frames, row)) {
+        std::istringstream fields{row};
+        unsigned status{}, load{}, disposition{};
+        int exit{};
+        bool cleanup{};
+        std::uint16_t reason{};
+        std::string code, expected, json;
+        if (!(fields >> status >> exit >> expected >> code >> cleanup >> load >> disposition >> reason >> json)
+            || status >= statuses.size()) {
+            return false;
+        }
+        seen |= 1U << status;
+        auto result = make_result(request, statuses[status], code, "MacType64.dll", 0U, cleanup);
+        if (load != 0U) {
+            auto& evidence = result.renderer_evidence.emplace();
+            evidence.struct_size = MACTYPE_RENDERER_ACTIVATION_EVIDENCE_V1_SIZE;
+            evidence.schema_version = MACTYPE_RENDERER_ACTIVATION_SCHEMA_VERSION;
+            evidence.architecture = MACTYPE_RENDERER_ARCHITECTURE_X64;
+            evidence.module_load = static_cast<std::uint8_t>(load);
+            evidence.disposition = static_cast<std::uint8_t>(disposition);
+            evidence.reason = reason;
+            evidence.pid = request.pid;
+            evidence.session_id = request.expected_session_id;
+            evidence.creation_time = request.expected_creation_time;
+            std::memcpy(evidence.binding.runtime_generation_id, request.generation_id.data(), request.generation_id.size());
+            std::memcpy(evidence.binding.profile_digest, request.profile_digest.data(), request.profile_digest.size());
+            std::memcpy(evidence.effective_profile_digest, request.profile_digest.data(), request.profile_digest.size());
+            evidence.lifecycle_revision = 1U;
+            evidence.capability_active = disposition == MACTYPE_RENDERER_DISPOSITION_ACTIVE;
+            evidence.capability_unavailable = disposition == MACTYPE_RENDERER_DISPOSITION_QUIET_SKIP;
+            evidence.capability_failed = disposition == MACTYPE_RENDERER_DISPOSITION_FAILED;
+            if (!MacTypeValidateRendererActivationEvidenceV1(&evidence)) {
+                return false;
+            }
+            if (reason != 0U && result.status != ResultStatus::timed_out) {
+                result.code = MacTypeRendererActivationReasonCode(reason);
+            }
+        }
+        if (exit_code(result.status) != exit || to_json(result) != json) {
+            std::cerr << "helper frame mismatch: " << code << '\n';
+            return false;
+        }
+    }
+    if (!frames.eof() || seen != (1U << statuses.size()) - 1U) {
+        return false;
+    }
+    auto result = make_result(request, ResultStatus::failed, "", "MacType64.dll");
+    std::string code(bound - to_json(result).size(), 'x');
+    result.code = code;
+    if (to_json(result).size() != bound) {
+        return false;
+    }
+    code.push_back('x');
+    result.code = code;
+    try {
+        static_cast<void>(to_json(result));
+    } catch (const std::length_error&) {
+        return true;
+    }
+    return false;
 }
 
 bool structured_result_is_bounded() {
@@ -565,6 +649,10 @@ int wmain() {
     if (!malformed_profile_digest_is_rejected()) {
         std::cerr << "malformed profile digest was accepted\n";
         return 11;
+    }
+    if (!helper_frames_match()) {
+        std::cerr << "helper envelope violated the shared contract\n";
+        return 19;
     }
     if (!structured_result_is_bounded()) {
         std::cerr << "structured result violated its public bound\n";

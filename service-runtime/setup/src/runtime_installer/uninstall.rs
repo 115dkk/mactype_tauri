@@ -3,7 +3,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use mactype_service_contract::{
-    HealthReport, MAX_PINNED_RUNTIMES, valid_runtime_version_component,
+    HealthReport, MAX_HEALTH_BYTES, MAX_PINNED_RUNTIMES, MachinePaths, ServiceEntry,
+    valid_runtime_version_component,
 };
 
 use super::RuntimeInstaller;
@@ -14,9 +15,7 @@ use crate::storage::{
     SetupError, read_bounded_directory, read_bounded_regular_file, reject_reparse_ancestors,
 };
 
-const MAX_HEALTH_SNAPSHOT_BYTES: u64 = 16 * 1024;
 const MAX_RUNTIME_GENERATIONS: usize = MAX_PINNED_RUNTIMES + 2;
-const MAX_SERVICE_RUNTIME_ROOT_ENTRIES: usize = 8;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OwnedRemovalPlan {
@@ -35,11 +34,7 @@ impl RuntimeInstaller {
     /// Removes only a complete runtime tree whose fixed files and generations can
     /// all be proven to belong to this installer. Protected profiles live below
     /// ProgramData and are deliberately outside this operation.
-    pub fn remove_receipted_installation(&self) -> Result<bool, SetupError> {
-        self.generation_store().remove_owned(|| Ok(()))
-    }
-
-    pub(crate) fn remove_receipted_installation_after<F>(
+    pub fn remove_receipted_installation_after<F>(
         &self,
         before_cleanup: F,
     ) -> Result<bool, SetupError>
@@ -85,26 +80,26 @@ impl RuntimeGenerationStore<'_> {
         };
         for entry in read_bounded_directory(
             root,
-            MAX_SERVICE_RUNTIME_ROOT_ENTRIES,
+            MachinePaths::SERVICE_ENTRIES.len(),
             "service runtime root entry count",
         )? {
             let name = entry.file_name().into_string().map_err(|_| {
                 SetupError::Runtime("service runtime entry name is not Unicode".to_owned())
             })?;
             reject_reparse_ancestors(&entry.path())?;
-            match name.as_str() {
-                "bin" => plan.remove_versions_root = true,
-                "runtime-receipts" => plan.remove_receipts_root = true,
-                "current.json" => plan.remove_current = true,
-                "previous-runtime.json" => plan.remove_previous = true,
-                "health.json" => plan.remove_health = true,
-                "migration-runtime-pins" => plan.remove_migration_pins_root = true,
-                "runtime-activation.json" | "runtime-repair.json" => {
+            match MachinePaths::service_entry(&name) {
+                Some(ServiceEntry::Versions) => plan.remove_versions_root = true,
+                Some(ServiceEntry::Receipts) => plan.remove_receipts_root = true,
+                Some(ServiceEntry::Current) => plan.remove_current = true,
+                Some(ServiceEntry::Previous) => plan.remove_previous = true,
+                Some(ServiceEntry::Health) => plan.remove_health = true,
+                Some(ServiceEntry::MigrationPins) => plan.remove_migration_pins_root = true,
+                Some(ServiceEntry::Activation | ServiceEntry::Repair) => {
                     return Err(SetupError::Runtime(
                         "a runtime transaction is pending during uninstall".to_owned(),
                     ));
                 }
-                _ => {
+                None => {
                     return Err(SetupError::Runtime(format!(
                         "unexpected service runtime entry blocks uninstall: {name}"
                     )));
@@ -120,7 +115,7 @@ impl RuntimeGenerationStore<'_> {
             &versions,
         )?;
         self.verify_runtime_pointer_for_removal(
-            &self.previous_runtime_pointer_path(),
+            &self.paths.previous_runtime_pointer_path(),
             "previous runtime pointer",
             plan.remove_previous,
             &versions,
@@ -145,7 +140,7 @@ impl RuntimeGenerationStore<'_> {
         }
         reject_reparse_ancestors(self.paths.runtime_versions())?;
         if !fs::metadata(self.paths.runtime_versions())?.is_dir()
-            || !fs::metadata(self.runtime_receipts_root())?.is_dir()
+            || !fs::metadata(self.paths.runtime_receipts_root())?.is_dir()
         {
             return Err(SetupError::Runtime(
                 "runtime generation storage is not a regular directory".to_owned(),
@@ -172,7 +167,7 @@ impl RuntimeGenerationStore<'_> {
 
         let mut receipts = BTreeSet::new();
         for entry in read_bounded_directory(
-            &self.runtime_receipts_root(),
+            &self.paths.runtime_receipts_root(),
             MAX_RUNTIME_GENERATIONS,
             "runtime receipt count",
         )? {
@@ -223,14 +218,12 @@ impl RuntimeGenerationStore<'_> {
             return Ok(());
         }
         let bytes = read_bounded_regular_file(
-            &self.paths.service_root().join("health.json"),
-            MAX_HEALTH_SNAPSHOT_BYTES,
+            &self.paths.health(),
+            MAX_HEALTH_BYTES as u64,
             "persisted service health",
         )?;
-        let report: HealthReport = serde_json::from_slice(&bytes)
-            .map_err(|_| SetupError::Runtime("persisted service health is invalid".to_owned()))?;
-        report
-            .validate()
+        HealthReport::decode(&bytes)
+            .map(|_| ())
             .map_err(|_| SetupError::Runtime("persisted service health is invalid".to_owned()))
     }
 
@@ -242,7 +235,7 @@ impl RuntimeGenerationStore<'_> {
             return Ok(Vec::new());
         }
         self.load_verified_migration_pins()?;
-        let root = self.migration_runtime_pins_root();
+        let root = self.paths.migration_runtime_pins_root();
         let mut paths = Vec::new();
         for entry in
             read_bounded_directory(&root, MAX_PINNED_RUNTIMES, "migration runtime pin count")?
@@ -272,7 +265,7 @@ impl RuntimeGenerationStore<'_> {
         }
         if plan.remove_receipts_root {
             remove_directory_or_defer(
-                &self.runtime_receipts_root(),
+                &self.paths.runtime_receipts_root(),
                 "remove verified runtime receipts directory",
             )?;
         }
@@ -281,17 +274,17 @@ impl RuntimeGenerationStore<'_> {
         }
         if plan.remove_migration_pins_root {
             remove_directory_or_defer(
-                &self.migration_runtime_pins_root(),
+                &self.paths.migration_runtime_pins_root(),
                 "remove verified migration runtime pins directory",
             )?;
         }
         for (remove, path) in [
             (plan.remove_current, self.paths.runtime_pointer().to_owned()),
-            (plan.remove_previous, self.previous_runtime_pointer_path()),
             (
-                plan.remove_health,
-                self.paths.service_root().join("health.json"),
+                plan.remove_previous,
+                self.paths.previous_runtime_pointer_path(),
             ),
+            (plan.remove_health, self.paths.health()),
         ] {
             if remove {
                 remove_file_or_defer(&path, "remove verified runtime state file")?;

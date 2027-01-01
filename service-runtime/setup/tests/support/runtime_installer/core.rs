@@ -2,7 +2,62 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use mactype_service_contract::{MachinePaths, sha256_digest};
-use mactype_service_setup::FixedPayload;
+use mactype_service_setup::{
+    FixedPayload, InstalledRuntime, RuntimeInstaller, RuntimeService, RuntimeServiceBinding,
+    SetupError,
+};
+
+pub(crate) trait DeployFixture {
+    fn deploy_fixture(
+        &self,
+        payload: &FixedPayload,
+        health: impl FnOnce(&std::path::Path) -> Result<(), SetupError>,
+    ) -> Result<InstalledRuntime, SetupError>;
+}
+
+impl DeployFixture for RuntimeInstaller {
+    fn deploy_fixture(
+        &self,
+        payload: &FixedPayload,
+        health: impl FnOnce(&std::path::Path) -> Result<(), SetupError>,
+    ) -> Result<InstalledRuntime, SetupError> {
+        let (installed, ()) = self.maintain(
+            &PreviousBinding,
+            mactype_service_setup::RuntimeVerb::Install,
+            || {
+                self.deploy_with_prepare_and_health_check(
+                    payload,
+                    |_| Ok(()),
+                    |binary, _| health(binary),
+                )
+            },
+            |_| Ok(()),
+        )?;
+        Ok(installed)
+    }
+}
+
+pub(crate) struct PreviousBinding;
+
+impl RuntimeService for PreviousBinding {
+    fn inspect(
+        &self,
+        _: Option<&std::path::Path>,
+        previous: Option<&std::path::Path>,
+    ) -> Result<RuntimeServiceBinding, SetupError> {
+        Ok(if previous.is_some() {
+            RuntimeServiceBinding::Previous
+        } else {
+            RuntimeServiceBinding::Absent
+        })
+    }
+
+    fn restore(&self, _: &std::path::Path, _: Option<&std::path::Path>) -> Result<(), SetupError> {
+        panic!("previous service binding must not be changed")
+    }
+
+    fn rollback_completed(&self, _: &str) {}
+}
 
 pub(crate) fn test_paths() -> (tempfile::TempDir, MachinePaths) {
     // AppData roots are rejected, and deep checkouts exceed legacy Win32 path limits.

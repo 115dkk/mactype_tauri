@@ -6,7 +6,8 @@ mod inspector_support;
 use identity_support::identity as fixed_identity;
 use inspector_support::{InspectorResponse, ScriptedInspector};
 use mactype_service_contract::{
-    ConsoleProcessPolicy, PrivateFreeTypePolicy, StructuredServiceError, UnityFontHookPolicy,
+    ConsoleProcessPolicy, PrivateFreeTypePolicy, ProcessAdmissionPolicies, StructuredServiceError,
+    UnityFontHookPolicy,
 };
 use mactype_service_host::{
     BinarySignaturePolicy, DeferralReason, DynamicCodePolicy, ImageSubsystem, InspectionEvidence,
@@ -85,7 +86,7 @@ fn private_freetype_policy(enabled: bool) -> PrivateFreeTypePolicy {
 #[test]
 fn validator_returns_only_verified_eligible_identity() {
     let inspector = fixed_inspector(ordinary_inspection(42));
-    let validator = ProcessTargetValidator::new(900, &inspector);
+    let validator = ProcessTargetValidator::new(900, &inspector, Default::default());
 
     assert_eq!(
         validator.validate(42).unwrap(),
@@ -115,7 +116,7 @@ fn validator_defers_frozen_and_quietly_skips_exiting_targets() {
         let inspector =
             ScriptedInspector::new([(42, InspectorResponse::inspected(inspection, lifecycle))]);
         assert_eq!(
-            ProcessTargetValidator::new(900, &inspector)
+            ProcessTargetValidator::new(900, &inspector, Default::default())
                 .validate(42)
                 .unwrap(),
             expected
@@ -150,12 +151,13 @@ fn enabled_console_policy_quietly_skips_only_detected_console_images() {
         let response = InspectorResponse::inspected(inspection.clone(), TargetLifecycle::Running)
             .with_subsystem(classification);
         let inspector = classified_inspector(inspection, response);
-        let validator = ProcessTargetValidator::with_profile_policies(
+        let validator = ProcessTargetValidator::new(
             900,
             &inspector,
-            UnityFontHookPolicy::default(),
-            PrivateFreeTypePolicy::default(),
-            console_process_policy(true),
+            ProcessAdmissionPolicies {
+                console_process: console_process_policy(true),
+                ..Default::default()
+            },
         );
         assert_eq!(validator.validate(42).unwrap(), expected);
     }
@@ -168,12 +170,13 @@ fn console_policy_runs_after_image_checks_and_before_frozen_lifecycle() {
     let response = InspectorResponse::inspected(missing_image.clone(), TargetLifecycle::Frozen)
         .with_subsystem(ImageSubsystem::Console);
     let inspector = classified_inspector(missing_image, response);
-    let validator = ProcessTargetValidator::with_profile_policies(
+    let validator = ProcessTargetValidator::new(
         900,
         &inspector,
-        UnityFontHookPolicy::default(),
-        PrivateFreeTypePolicy::default(),
-        console_process_policy(true),
+        ProcessAdmissionPolicies {
+            console_process: console_process_policy(true),
+            ..Default::default()
+        },
     );
     assert_eq!(
         validator.validate(42).unwrap(),
@@ -187,12 +190,13 @@ fn console_policy_runs_after_image_checks_and_before_frozen_lifecycle() {
     let response = InspectorResponse::inspected(inspection.clone(), TargetLifecycle::Frozen)
         .with_subsystem(ImageSubsystem::Console);
     let inspector = classified_inspector(inspection, response);
-    let validator = ProcessTargetValidator::with_profile_policies(
+    let validator = ProcessTargetValidator::new(
         900,
         &inspector,
-        UnityFontHookPolicy::default(),
-        PrivateFreeTypePolicy::default(),
-        console_process_policy(true),
+        ProcessAdmissionPolicies {
+            console_process: console_process_policy(true),
+            ..Default::default()
+        },
     );
     assert_eq!(
         validator.validate(42).unwrap(),
@@ -209,12 +213,13 @@ fn enabled_private_freetype_policy_quietly_skips_the_detected_process() {
     let response = InspectorResponse::inspected(inspection.clone(), TargetLifecycle::Running)
         .with_private_freetype(PrivateFreeTypeClassification::Detected);
     let inspector = classified_inspector(inspection, response);
-    let validator = ProcessTargetValidator::with_profile_policies(
+    let validator = ProcessTargetValidator::new(
         900,
         &inspector,
-        UnityFontHookPolicy::default(),
-        private_freetype_policy(true),
-        ConsoleProcessPolicy::default(),
+        ProcessAdmissionPolicies {
+            private_freetype: private_freetype_policy(true),
+            ..Default::default()
+        },
     );
 
     assert_eq!(
@@ -233,12 +238,14 @@ fn private_freetype_skip_does_not_disable_an_enabled_unity_hook_target() {
         .with_unity(UnityProcessClassification::Unity)
         .with_private_freetype(PrivateFreeTypeClassification::Detected);
     let inspector = classified_inspector(inspection, response);
-    let validator = ProcessTargetValidator::with_profile_policies(
+    let validator = ProcessTargetValidator::new(
         900,
         &inspector,
-        unity_policy(2),
-        private_freetype_policy(true),
-        ConsoleProcessPolicy::default(),
+        ProcessAdmissionPolicies {
+            unity_font_hook: unity_policy(2),
+            private_freetype: private_freetype_policy(true),
+            ..Default::default()
+        },
     );
 
     assert_eq!(
@@ -263,8 +270,14 @@ fn most_games_mode_quietly_skips_the_entire_anticheat_unity_process() {
         let response = InspectorResponse::inspected(inspection.clone(), TargetLifecycle::Running)
             .with_unity(classification);
         let inspector = classified_inspector(inspection, response);
-        let validator =
-            ProcessTargetValidator::with_unity_font_hook_policy(900, &inspector, unity_policy(2));
+        let validator = ProcessTargetValidator::new(
+            900,
+            &inspector,
+            ProcessAdmissionPolicies {
+                unity_font_hook: unity_policy(2),
+                ..Default::default()
+            },
+        );
         assert_eq!(
             validator.validate(42).unwrap(),
             ProcessTargetDecision::Skipped {
@@ -281,8 +294,14 @@ fn all_games_mode_does_not_bypass_os_guards_but_does_not_apply_the_anticheat_fil
     let response = InspectorResponse::inspected(inspection.clone(), TargetLifecycle::Running)
         .with_unity(UnityProcessClassification::UnityWithAntiCheat);
     let inspector = classified_inspector(inspection, response);
-    let validator =
-        ProcessTargetValidator::with_unity_font_hook_policy(900, &inspector, unity_policy(3));
+    let validator = ProcessTargetValidator::new(
+        900,
+        &inspector,
+        ProcessAdmissionPolicies {
+            unity_font_hook: unity_policy(3),
+            ..Default::default()
+        },
+    );
     assert_eq!(
         validator.validate(42).unwrap(),
         ProcessTargetDecision::Eligible(identity(42))
@@ -296,8 +315,14 @@ fn all_games_mode_does_not_bypass_os_guards_but_does_not_apply_the_anticheat_fil
     let response = InspectorResponse::inspected(blocked.clone(), TargetLifecycle::Running)
         .with_unity(UnityProcessClassification::UnityWithAntiCheat);
     let inspector = classified_inspector(blocked, response);
-    let validator =
-        ProcessTargetValidator::with_unity_font_hook_policy(900, &inspector, unity_policy(3));
+    let validator = ProcessTargetValidator::new(
+        900,
+        &inspector,
+        ProcessAdmissionPolicies {
+            unity_font_hook: unity_policy(3),
+            ..Default::default()
+        },
+    );
     assert_eq!(
         validator.validate(42).unwrap(),
         ProcessTargetDecision::Skipped {
@@ -320,7 +345,7 @@ impl ProcessInspector for RecordingInspector {
 fn service_self_is_skipped_before_any_target_query() {
     let inspector = RecordingInspector(AtomicBool::new(false));
     assert_eq!(
-        ProcessTargetValidator::new(900, &inspector)
+        ProcessTargetValidator::new(900, &inspector, Default::default())
             .validate(900)
             .unwrap(),
         ProcessTargetDecision::Skipped {
@@ -361,7 +386,7 @@ fn validator_preserves_the_exact_process_local_skip_reason() {
         let expected_identity = candidate.identity.clone();
         let inspector = fixed_inspector(candidate);
         assert_eq!(
-            ProcessTargetValidator::new(900, &inspector)
+            ProcessTargetValidator::new(900, &inspector, Default::default())
                 .validate(pid)
                 .unwrap(),
             ProcessTargetDecision::Skipped {
@@ -382,7 +407,7 @@ fn validator_preserves_the_exact_process_local_skip_reason() {
         )),
     )]);
     assert_eq!(
-        ProcessTargetValidator::new(900, &unavailable)
+        ProcessTargetValidator::new(900, &unavailable, Default::default())
             .validate(42)
             .unwrap(),
         ProcessTargetDecision::Skipped {
@@ -398,7 +423,7 @@ fn validator_rejects_identity_mismatch_and_propagates_infrastructure_failures() 
         42,
         InspectorResponse::inspected(ordinary_inspection(43), TargetLifecycle::Running),
     )]);
-    let error = ProcessTargetValidator::new(900, &mismatch)
+    let error = ProcessTargetValidator::new(900, &mismatch, Default::default())
         .validate(42)
         .unwrap_err();
     assert_eq!(error.code, "process-identity-mismatch");
@@ -413,7 +438,7 @@ fn validator_rejects_identity_mismatch_and_propagates_infrastructure_failures() 
             },
         )),
     )]);
-    let error = ProcessTargetValidator::new(900, &infrastructure)
+    let error = ProcessTargetValidator::new(900, &infrastructure, Default::default())
         .validate(42)
         .unwrap_err();
     assert_eq!(error.code, "process-inspector-unavailable");
@@ -435,7 +460,7 @@ fn exact_system_and_installer_names_are_skipped_without_broad_name_bans() {
         inspection.image_name = InspectionEvidence::Known(name.to_owned());
         let inspector = fixed_inspector(inspection);
         assert_eq!(
-            ProcessTargetValidator::new(900, &inspector)
+            ProcessTargetValidator::new(900, &inspector, Default::default())
                 .validate(42)
                 .unwrap(),
             ProcessTargetDecision::Skipped {
@@ -455,7 +480,7 @@ fn exact_system_and_installer_names_are_skipped_without_broad_name_bans() {
         inspection.image_name = InspectionEvidence::Known(name.to_owned());
         let inspector = fixed_inspector(inspection);
         assert!(matches!(
-            ProcessTargetValidator::new(900, &inspector).validate(42),
+            ProcessTargetValidator::new(900, &inspector, Default::default()).validate(42),
             Ok(ProcessTargetDecision::Eligible(_))
         ));
     }
@@ -470,7 +495,7 @@ fn only_known_hook_blocking_mitigations_are_quietly_skipped() {
     });
     let inspector = fixed_inspector(dynamic_block);
     assert_eq!(
-        ProcessTargetValidator::new(900, &inspector)
+        ProcessTargetValidator::new(900, &inspector, Default::default())
             .validate(42)
             .unwrap(),
         ProcessTargetDecision::Skipped {
@@ -486,7 +511,7 @@ fn only_known_hook_blocking_mitigations_are_quietly_skipped() {
     });
     let inspector = fixed_inspector(thread_opt_out);
     assert!(matches!(
-        ProcessTargetValidator::new(900, &inspector).validate(42),
+        ProcessTargetValidator::new(900, &inspector, Default::default()).validate(42),
         Ok(ProcessTargetDecision::Eligible(_))
     ));
 
@@ -511,7 +536,7 @@ fn only_known_hook_blocking_mitigations_are_quietly_skipped() {
         inspection.binary_signature = InspectionEvidence::Known(signature);
         let inspector = fixed_inspector(inspection);
         assert_eq!(
-            ProcessTargetValidator::new(900, &inspector)
+            ProcessTargetValidator::new(900, &inspector, Default::default())
                 .validate(42)
                 .unwrap(),
             ProcessTargetDecision::Skipped {
@@ -527,7 +552,7 @@ fn only_known_hook_blocking_mitigations_are_quietly_skipped() {
     });
     let inspector = fixed_inspector(win32k_block);
     assert_eq!(
-        ProcessTargetValidator::new(900, &inspector)
+        ProcessTargetValidator::new(900, &inspector, Default::default())
             .validate(42)
             .unwrap(),
         ProcessTargetDecision::Skipped {
@@ -542,7 +567,7 @@ fn only_known_hook_blocking_mitigations_are_quietly_skipped() {
     unknown.system_call_disable = InspectionEvidence::Unavailable;
     let inspector = fixed_inspector(unknown);
     assert!(matches!(
-        ProcessTargetValidator::new(900, &inspector).validate(42),
+        ProcessTargetValidator::new(900, &inspector, Default::default()).validate(42),
         Ok(ProcessTargetDecision::Eligible(_))
     ));
 }

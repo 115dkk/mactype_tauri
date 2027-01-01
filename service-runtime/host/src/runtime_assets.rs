@@ -1,26 +1,15 @@
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use mactype_service_contract::{
-    IMMUTABLE_RUNTIME_FILES, MAX_PROFILE_BYTES, MAX_RUNTIME_FILE_BYTES, MachinePaths,
-    RuntimeGenerationId, RuntimeGenerationPointer, StructuredServiceError, runtime_generation_id,
+    GenerationCheck, GenerationError, MachinePaths, RuntimeGenerationId, RuntimeGenerationPointer,
+    StructuredServiceError, runtime_generation_id, verify_generation,
 };
 
 use crate::StartupError;
 use crate::protected_path::{has_reparse_ancestor, read_bounded_regular_file};
-
-const REQUIRED_RUNTIME_FILES: [&str; 6] = [
-    "mactype-service.exe",
-    "mactype-injector32.exe",
-    "mactype-injector64.exe",
-    "MacType.dll",
-    "MacType64.dll",
-    "MacType.ini",
-];
 
 pub const RUNTIME_PROFILE_ABSENT_CODE: &str = "runtime-profile-absent";
 
@@ -48,18 +37,22 @@ impl ProtectedRuntimeAssets {
             .into());
         }
 
-        validate_runtime_file_set(&root)?;
-
-        let mut immutable_files = BTreeMap::new();
-        for name in REQUIRED_RUNTIME_FILES {
-            let file = root.join(name);
-            reject_reparse(&file)?;
-            let maximum_bytes = if name == "MacType.ini" {
-                MAX_PROFILE_BYTES
-            } else {
-                MAX_RUNTIME_FILE_BYTES
-            };
-            let bytes = read_bounded_regular_file(&file, maximum_bytes as u64).map_err(|error| {
+        let enumeration_error = |error: std::io::Error| {
+            StructuredServiceError::new(
+                "runtime-file-set-invalid",
+                "the protected runtime file set could not be enumerated",
+                error.raw_os_error(),
+            )
+        };
+        let entries = fs::read_dir(&root)
+            .map_err(enumeration_error)?
+            .map(|entry| {
+                entry
+                    .map(|entry| entry.file_name())
+                    .map_err(enumeration_error)
+            });
+        let generation = verify_generation(&root, GenerationCheck::Startup, entries, reject_reparse, |file, maximum_bytes| {
+            read_bounded_regular_file(file, maximum_bytes).map_err(|error| {
                 match error.kind() {
                     std::io::ErrorKind::NotFound => StructuredServiceError::new(
                         "runtime-component-missing",
@@ -77,12 +70,9 @@ impl ProtectedRuntimeAssets {
                         error.raw_os_error(),
                     ),
                 }
-            })?;
-            if IMMUTABLE_RUNTIME_FILES.contains(&name) {
-                immutable_files.insert(name.to_owned(), bytes);
-            }
-        }
-        let generation_id = runtime_generation_id(&immutable_files).map_err(|_| {
+            })
+        }).map_err(startup_error)?;
+        let generation_id = runtime_generation_id(&generation.files).map_err(|_| {
             StructuredServiceError::new(
                 "runtime-generation-invalid",
                 "the protected runtime generation identity could not be calculated",
@@ -98,8 +88,8 @@ impl ProtectedRuntimeAssets {
         })?;
 
         Ok(Self {
-            injector32: root.join("mactype-injector32.exe"),
-            injector64: root.join("mactype-injector64.exe"),
+            injector32: root.join(MachinePaths::INJECTOR32),
+            injector64: root.join(MachinePaths::INJECTOR64),
             root: root.to_owned(),
             generation_id,
         })
@@ -122,74 +112,25 @@ impl ProtectedRuntimeAssets {
     }
 }
 
-pub(crate) fn validate_runtime_file_set(root: &Path) -> Result<(), StartupError> {
-    let names = fs::read_dir(root)
-        .map_err(|error| {
-            StructuredServiceError::new(
-                "runtime-file-set-invalid",
-                "the protected runtime file set could not be enumerated",
-                error.raw_os_error(),
-            )
-        })?
-        .map(|entry| {
-            let entry = entry.map_err(|error| {
-                StructuredServiceError::new(
-                    "runtime-file-set-invalid",
-                    "the protected runtime file set could not be enumerated",
-                    error.raw_os_error(),
-                )
-            })?;
-            Ok(entry.file_name())
-        });
-    validate_runtime_file_names(names)
-}
-
-fn validate_runtime_file_names(
-    names: impl IntoIterator<Item = Result<OsString, StructuredServiceError>>,
-) -> Result<(), StartupError> {
-    let mut count = 0;
-    let mut actual = BTreeSet::new();
-    for name in names
-        .into_iter()
-        .take(REQUIRED_RUNTIME_FILES.len().saturating_add(1))
-    {
-        count += 1;
-        actual.insert(name?.into_string().map_err(|_| {
-            StructuredServiceError::new(
+fn startup_error(error: GenerationError<StructuredServiceError>) -> StartupError {
+    match error {
+        GenerationError::Access(error) => error.into(),
+        GenerationError::NonUnicode => StructuredServiceError::new(
                 "runtime-file-set-invalid",
                 "the protected runtime contains a non-Unicode file name",
                 None,
-            )
-        })?);
-    }
-
-    if count == REQUIRED_RUNTIME_FILES.len() - 1
-        && actual.len() == REQUIRED_RUNTIME_FILES.len() - 1
-        && REQUIRED_RUNTIME_FILES
-            .iter()
-            .filter(|name| **name != "MacType.ini")
-            .all(|name| actual.contains(*name))
-    {
-        return Err(StartupError::Stopped(StructuredServiceError::new(
+            ).into(),
+        GenerationError::ProfileAbsent => StartupError::Stopped(StructuredServiceError::new(
             RUNTIME_PROFILE_ABSENT_CODE,
             "the protected runtime has no generated profile, so the service stays stopped until setup publishes one",
             None,
-        )));
-    }
-
-    if count != REQUIRED_RUNTIME_FILES.len()
-        || actual.len() != REQUIRED_RUNTIME_FILES.len()
-        || REQUIRED_RUNTIME_FILES
-            .iter()
-            .any(|name| !actual.contains(*name))
-    {
-        return Err(StructuredServiceError::new(
+        )),
+        _ => StructuredServiceError::new(
             "runtime-file-set-invalid",
             "the protected runtime must contain exactly the fixed service, helpers, DLLs, and generated profile",
             None,
-        ).into());
+        ).into(),
     }
-    Ok(())
 }
 
 fn reject_reparse(path: &Path) -> Result<(), StructuredServiceError> {
@@ -213,7 +154,33 @@ fn reject_reparse(path: &Path) -> Result<(), StructuredServiceError> {
 mod tests {
     use std::ffi::OsString;
 
-    use super::{REQUIRED_RUNTIME_FILES, RUNTIME_PROFILE_ABSENT_CODE, validate_runtime_file_names};
+    use super::{
+        GenerationCheck, RUNTIME_PROFILE_ABSENT_CODE, StructuredServiceError, startup_error,
+        verify_generation,
+    };
+
+    const REQUIRED_RUNTIME_FILES: [&str; 6] = [
+        "mactype-service.exe",
+        "mactype-injector32.exe",
+        "mactype-injector64.exe",
+        "MacType.dll",
+        "MacType64.dll",
+        "MacType.ini",
+    ];
+
+    fn validate_runtime_file_names(
+        names: impl IntoIterator<Item = Result<OsString, StructuredServiceError>>,
+    ) -> Result<(), crate::StartupError> {
+        verify_generation(
+            std::path::Path::new("generation"),
+            GenerationCheck::Startup,
+            names,
+            |_| Ok(()),
+            |_, _| Ok(vec![1]),
+        )
+        .map(|_| ())
+        .map_err(startup_error)
+    }
 
     fn validate(names: &[&str]) -> Result<(), mactype_service_contract::StructuredServiceError> {
         validate_runtime_file_names(names.iter().map(|name| Ok(OsString::from(name))))

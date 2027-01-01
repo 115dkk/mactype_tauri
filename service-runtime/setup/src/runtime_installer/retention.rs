@@ -3,16 +3,15 @@ mod receipt;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mactype_service_contract::{
-    IMMUTABLE_RUNTIME_FILES, MAX_PINNED_RUNTIMES, valid_runtime_version_component,
+    GenerationCheck, MAX_PINNED_RUNTIMES, valid_runtime_version_component,
 };
 
 use super::deferred_delete::{remove_directory_or_defer, remove_file_or_defer};
-use super::generation_store::RuntimeGenerationStore;
+use super::generation_store::{RuntimeGenerationStore, check_generation};
 use super::journal::{MAX_POINTER_BYTES, RuntimePointer, validate_runtime_pointer};
-use crate::profile_bridge::GENERATED_PROFILE_NAME;
 use crate::storage::{
     SetupError, atomic_write, read_bounded_directory, read_bounded_regular_file,
     reject_reparse_ancestors,
@@ -33,15 +32,15 @@ impl RuntimeGenerationStore<'_> {
             .cloned()
         {
             atomic_write(
-                &self.previous_runtime_pointer_path(),
+                &self.paths.previous_runtime_pointer_path(),
                 &previous.to_bytes().map_err(|_| {
                     SetupError::Runtime("previous runtime pointer is invalid".to_owned())
                 })?,
             )?;
             Some(previous)
-        } else if self.previous_runtime_pointer_path().exists() {
+        } else if self.paths.previous_runtime_pointer_path().exists() {
             let bytes = read_bounded_regular_file(
-                &self.previous_runtime_pointer_path(),
+                &self.paths.previous_runtime_pointer_path(),
                 MAX_POINTER_BYTES,
                 "previous runtime pointer",
             )?;
@@ -105,38 +104,7 @@ impl RuntimeGenerationStore<'_> {
         defer_locked_files: bool,
     ) -> Result<(), SetupError> {
         self.verify(version, directory)?;
-        let removable = read_bounded_directory(
-            directory,
-            IMMUTABLE_RUNTIME_FILES.len() + 1,
-            "runtime removal entry count",
-        )?;
-        let mut immutable_names = BTreeSet::new();
-        let mut paths = Vec::with_capacity(removable.len());
-        for entry in removable {
-            let name = entry.file_name().into_string().map_err(|_| {
-                SetupError::Runtime("runtime removal filename is not Unicode".to_owned())
-            })?;
-            if name != GENERATED_PROFILE_NAME && !IMMUTABLE_RUNTIME_FILES.contains(&name.as_str()) {
-                return Err(SetupError::Runtime(
-                    "runtime removal found an unsigned file after verification".to_owned(),
-                ));
-            }
-            reject_reparse_ancestors(&entry.path())?;
-            if !entry.metadata()?.is_file() {
-                return Err(SetupError::Runtime(
-                    "runtime removal found a non-regular file after verification".to_owned(),
-                ));
-            }
-            if name != GENERATED_PROFILE_NAME {
-                immutable_names.insert(name);
-            }
-            paths.push(entry.path());
-        }
-        if immutable_names.len() != IMMUTABLE_RUNTIME_FILES.len() {
-            return Err(SetupError::Runtime(
-                "runtime removal file set changed after verification".to_owned(),
-            ));
-        }
+        let paths = check_generation(directory, GenerationCheck::Removal)?.paths;
         for path in paths {
             if defer_locked_files {
                 remove_file_or_defer(&path, "remove verified runtime file")?;
@@ -162,9 +130,5 @@ impl RuntimeGenerationStore<'_> {
             })?;
         }
         Ok(())
-    }
-
-    pub(in crate::runtime_installer) fn previous_runtime_pointer_path(&self) -> PathBuf {
-        self.paths.service_root().join("previous-runtime.json")
     }
 }

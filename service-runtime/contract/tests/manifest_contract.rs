@@ -1,9 +1,52 @@
 use std::collections::BTreeMap;
 
 use mactype_service_contract::{
-    IMMUTABLE_RUNTIME_FILES, ManifestError, runtime_generation_id, sha256_digest,
+    GenerationCheck, GenerationError, IMMUTABLE_RUNTIME_FILES, MachinePaths, ManifestError,
+    canonical_sha256, runtime_generation_id, sha256_digest, verify_generation,
     verify_runtime_manifest,
 };
+
+#[test]
+fn generation_verification_distinguishes_stopped_partial_and_changed_payloads() {
+    let files = package();
+    let root = std::path::Path::new("generation");
+    let digest = sha256_digest(b"service binary");
+    assert!(canonical_sha256(&digest));
+    assert!(!canonical_sha256(&digest.to_uppercase()));
+    let receipt = BTreeMap::from([("mactype-service.exe".to_owned(), digest)]);
+    let check = |policy| {
+        verify_generation(
+            root,
+            policy,
+            files.keys().map(|name| Ok(name.into())),
+            |_| Ok::<_, ()>(()),
+            |path, limit| {
+                assert_eq!(
+                    limit,
+                    mactype_service_contract::MAX_RUNTIME_FILE_BYTES as u64
+                );
+                Ok(files[path.file_name().unwrap().to_str().unwrap()].clone())
+            },
+        )
+    };
+    assert!(matches!(
+        check(GenerationCheck::Startup),
+        Err(GenerationError::ProfileAbsent)
+    ));
+    assert!(check(GenerationCheck::Payload(&files)).is_ok());
+    assert!(matches!(
+        check(GenerationCheck::Backup(&receipt)),
+        Err(GenerationError::Unexpected)
+    ));
+    let hashes = check(GenerationCheck::RepairReceipt).unwrap().hashes;
+    assert!(check(GenerationCheck::Retained(&hashes)).is_ok());
+    let mut changed = hashes.clone();
+    changed.insert(MachinePaths::SERVICE.to_owned(), sha256_digest(b"changed"));
+    assert!(matches!(
+        check(GenerationCheck::Retained(&changed)),
+        Err(GenerationError::Mismatch)
+    ));
+}
 
 fn package() -> BTreeMap<String, Vec<u8>> {
     BTreeMap::from([

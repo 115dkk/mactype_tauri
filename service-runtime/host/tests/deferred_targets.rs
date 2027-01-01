@@ -13,7 +13,6 @@ use broker_support::ScriptedBroker;
 use event_sink::discard_events;
 use identity_support::{binding, identity};
 use inspector_support::{InspectorResponse, ScriptedInspector};
-use mactype_service_contract::{ConsoleProcessPolicy, PrivateFreeTypePolicy, UnityFontHookPolicy};
 use mactype_service_host::{
     BinarySignaturePolicy, BrokerDisposition, BrokerResult, ConsoleAttachment, DeferralReason,
     DynamicCodePolicy, ImageSubsystem, InspectionEvidence, MAX_DEFERRED_TARGETS, ProcessIdentity,
@@ -103,14 +102,12 @@ fn fresh_console_target_waits_only_for_the_remaining_grace_then_injects() {
         BrokerDisposition::Injected,
         "renderer-active",
     )]);
-    let mut orchestrator = ProcessOrchestrator::with_profile_policies(
+    let mut orchestrator = ProcessOrchestrator::new(
         900,
         binding(),
         &inspector,
         &broker,
-        UnityFontHookPolicy::default(),
-        PrivateFreeTypePolicy::default(),
-        ConsoleProcessPolicy::default(),
+        Default::default(),
         discard_events(),
     );
     let start = Instant::now();
@@ -149,8 +146,14 @@ fn fresh_detached_console_target_injects_without_grace() {
         BrokerDisposition::Injected,
         "renderer-active",
     )]);
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid_at(42, Instant::now()).unwrap(),
@@ -172,8 +175,14 @@ fn fresh_attached_or_unknown_console_target_keeps_the_grace() {
                 .with_console_attachment(attachment),
         )]);
         let broker = ScriptedBroker::new([]);
-        let mut orchestrator =
-            ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+        let mut orchestrator = ProcessOrchestrator::new(
+            900,
+            binding(),
+            &inspector,
+            &broker,
+            Default::default(),
+            discard_events(),
+        );
         let start = Instant::now();
 
         assert_eq!(
@@ -209,8 +218,14 @@ fn console_grace_does_not_defer_old_non_console_or_unknown_age_targets() {
             BrokerDisposition::Injected,
             "renderer-active",
         )]);
-        let mut orchestrator =
-            ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+        let mut orchestrator = ProcessOrchestrator::new(
+            900,
+            binding(),
+            &inspector,
+            &broker,
+            Default::default(),
+            discard_events(),
+        );
 
         assert_eq!(
             orchestrator.handle_pid(42).unwrap(),
@@ -232,8 +247,14 @@ fn console_grace_checks_liveness_before_revalidation_and_records_vanished() {
         TargetLiveness::Vanished,
     )]);
     let broker = ScriptedBroker::new([]);
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
     let start = Instant::now();
 
     assert_eq!(
@@ -274,8 +295,14 @@ fn changed_identity_during_console_grace_is_recorded_as_vanished_without_injecti
         ),
     ]);
     let broker = ScriptedBroker::new([]);
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
     let start = Instant::now();
 
     assert_eq!(
@@ -319,8 +346,14 @@ fn frozen_target_is_deferred_deduplicated_and_injected_after_it_runs() {
         BrokerDisposition::Injected,
         "renderer-active",
     )]);
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
     let start = Instant::now();
 
     assert_eq!(
@@ -364,8 +397,14 @@ fn frozen_target_that_exits_becomes_a_quiet_skip() {
         TargetLiveness::Alive,
     )]);
     let broker = ScriptedBroker::new([]);
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
     let start = Instant::now();
 
     assert_eq!(
@@ -398,8 +437,14 @@ fn pre_resume_launch_failure_for_a_vanished_target_is_a_quiet_skip() {
         BrokerDisposition::LaunchFailed,
         "helper-launch-failed-before-resume",
     )]);
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -424,8 +469,14 @@ fn helper_launch_deferrals_double_to_the_cap_then_reject() {
         )
     };
     let broker = ScriptedBroker::new((0..6).map(|_| launch_failure()));
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
     let start = Instant::now();
 
     assert_eq!(
@@ -466,8 +517,14 @@ fn broker_frozen_race_enters_the_frozen_deferral_queue() {
         BrokerDisposition::TargetFrozen,
         "process-frozen",
     )]);
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
     let start = Instant::now();
 
     assert_eq!(
@@ -487,8 +544,14 @@ fn deferred_capacity_evicts_and_records_the_oldest_target() {
             .map(|pid| response(target(pid), TargetLifecycle::Frozen, TargetLiveness::Alive)),
     );
     let broker = ScriptedBroker::new([]);
-    let mut orchestrator =
-        ProcessOrchestrator::new(u32::MAX, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        u32::MAX,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
     let start = Instant::now();
 
     for pid in 1..=(MAX_DEFERRED_TARGETS as u32 + 1) {
@@ -512,8 +575,14 @@ fn session_changes_retain_other_sessions_and_overflow_clears_all_deferrals() {
         response(target(43), TargetLifecycle::Frozen, TargetLiveness::Alive),
     ]);
     let broker = ScriptedBroker::new([]);
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
     let start = Instant::now();
 
     orchestrator.handle_pid_at(42, start).unwrap();

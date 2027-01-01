@@ -210,6 +210,9 @@ jobs:
       - name: Verify service payload generations are unique and immutable
         shell: pwsh
         run: scripts/ci/Test-ServicePayloadVersionPolicy.ps1
+      - name: Verify installer setup outcomes and fixed payload
+        shell: pwsh
+        run: scripts/ci/Test-InstallerContract.ps1
       - name: Verify installer failed-upgrade rollback coverage
         shell: pwsh
         run: scripts/ci/Test-InstallerRollbackPolicy.ps1

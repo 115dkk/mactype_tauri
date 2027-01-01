@@ -50,7 +50,7 @@ function Test-InstallerRollbackPolicy {
     foreach ($token in @(
         'ExecAndLogOutput',
         'ExtractTemporaryFiles',
-        'ExtractedCount <> 7',
+        'ExtractedCount <> Payload.Count',
         'BootstrapBeforeFileInstall',
         'PrepareToInstall',
         'service-runtime.setup-backup',
@@ -60,10 +60,10 @@ function Test-InstallerRollbackPolicy {
         'ExecAsOriginalUser',
         '--restore-current-user-legacy-tray-autostart',
         '--control-center-service-broker restore-legacy-tray-autostart',
-        '"outcome":"applied"',
-        '"reason":"legacy-service"',
-        '"reason":"appinit"',
-        '"reason":"foreign-open-service"'
+        "Outcome = 'applied'",
+        "Reason = 'legacy-service'",
+        "Reason = 'appinit'",
+        "Reason = 'foreign-open-service'"
     )) {
         if (-not $installerDefinition.Contains($token)) {
             $failures.Add("Installer fatal-bootstrap classification/rollback contract is missing: $token")
@@ -74,7 +74,7 @@ function Test-InstallerRollbackPolicy {
         '(?ms)^procedure\s+CaptureBrokerOutput\b.*?^end;'
     )
     if (-not $bootstrapCapture.Success -or
-        $bootstrapCapture.Value -notmatch '(?s)"reason":"legacy-tray-mode".*BrokerFatalLegacyTrayBlocked\s*:=\s*True') {
+        $bootstrapCapture.Value -notmatch "(?s)Reason = 'legacy-tray-mode'.*BrokerFatalLegacyTrayBlocked\s*:=\s*True") {
         $failures.Add('Installer does not classify a legacy tray-mode bootstrap blocker as fatal.')
     }
     $stagedBootstrap = [regex]::Match(

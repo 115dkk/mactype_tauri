@@ -11,6 +11,8 @@ fn windows_inspector_reports_identity_and_facts_for_the_current_process() {
     let pid = std::process::id();
     let inspector = WindowsProcessInspector::new();
 
+    let view = inspector.open_view(pid).unwrap();
+    let inspector = view.as_ref();
     let inspection = inspector.inspect(pid).unwrap();
     let identity = inspection.identity.clone();
 
@@ -56,6 +58,14 @@ fn windows_inspector_reports_identity_and_facts_for_the_current_process() {
         ..identity
     };
     assert_eq!(inspector.probe_process_age(&reused), None);
+    assert_eq!(
+        inspector.probe_target_lifecycle(&reused),
+        TargetLifecycle::Exiting
+    );
+    assert_eq!(
+        inspector.classify_private_freetype_process(&reused),
+        PrivateFreeTypeClassification::Unavailable
+    );
     assert_eq!(
         inspector.probe_image_subsystem(&reused),
         ImageSubsystem::Unavailable

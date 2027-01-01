@@ -1,7 +1,7 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mactype_service_contract::{HealthReport, HealthState};
+use mactype_service_contract::{HealthReport, HealthState, MAX_HEALTH_BYTES};
 use mactype_service_platform::NamedPipeClient;
 
 use crate::SetupError;
@@ -12,10 +12,9 @@ fn health_report_matches_expected_profile(
     report: &HealthReport,
     expected_profile_digest: Option<&str>,
 ) -> bool {
-    match expected_profile_digest {
-        Some(expected) => report.is_active_for(expected),
-        None => report.validate().is_ok() && report.health == HealthState::Ready,
-    }
+    report.health == HealthState::Ready
+        && expected_profile_digest
+            .is_none_or(|expected| report.active_profile_digest.as_deref() == Some(expected))
 }
 
 pub(super) fn wait_for_ready_health(
@@ -29,26 +28,23 @@ pub(super) fn wait_for_ready_health(
         // The pipe is absent until the service publishes it; every open
         // failure is a reason to keep polling rather than an error.
         if let Ok(client) = NamedPipeClient::open_read_from_process(pipes, expected_service_pid) {
-            let mut buffer = vec![0u8; 16 * 1024];
+            let mut buffer = vec![0u8; MAX_HEALTH_BYTES + 1];
             let read = client.read(&mut buffer).unwrap_or(0);
             drop(client);
-            if read > 0 {
-                buffer.truncate(read);
-                if let Ok(report) = serde_json::from_slice::<HealthReport>(&buffer) {
-                    if health_report_matches_expected_profile(&report, expected_profile_digest) {
-                        return Ok(());
-                    }
-                    if report.validate().is_ok() && report.health == HealthState::Ready {
-                        return Err(SetupError::Runtime(
-                            "service Ready health reported a different active profile digest"
-                                .to_owned(),
-                        ));
-                    }
-                    if report.health == HealthState::Failed {
-                        return Err(SetupError::Runtime(
-                            "service reported failed health during start".to_owned(),
-                        ));
-                    }
+            if let Ok(report) = HealthReport::decode(&buffer[..read]) {
+                if health_report_matches_expected_profile(&report, expected_profile_digest) {
+                    return Ok(());
+                }
+                if report.health == HealthState::Ready {
+                    return Err(SetupError::Runtime(
+                        "service Ready health reported a different active profile digest"
+                            .to_owned(),
+                    ));
+                }
+                if report.health == HealthState::Failed {
+                    return Err(SetupError::Runtime(
+                        "service reported failed health during start".to_owned(),
+                    ));
                 }
             }
         }

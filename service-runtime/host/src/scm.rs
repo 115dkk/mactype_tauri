@@ -10,8 +10,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use mactype_service_contract::{
-    HEALTH_PROTOCOL_VERSION, HealthReport, HealthState, InjectionTelemetry, MachinePaths,
-    ReadinessReport, StructuredServiceError, effective_service_name, effective_setup_health_pipes,
+    HealthReport, MachinePaths, StructuredServiceError, effective_service_name,
+    effective_setup_health_pipes,
 };
 use mactype_service_platform::run_service_dispatcher;
 
@@ -50,7 +50,7 @@ fn service_main() {
     let events: Arc<dyn HostEventSink> = Arc::new(HostEventLogger::new(
         paths.service_host_event_log().to_owned(),
     ));
-    let persisted = FileHealthPublisher::new(paths.service_root().join("health.json"));
+    let persisted = FileHealthPublisher::new(paths.health());
     match catch_unwind(AssertUnwindSafe(|| {
         run_registered_service(paths, &persisted, events)
     })) {
@@ -106,30 +106,13 @@ fn report_terminal_failure(
     error: &StructuredServiceError,
     service_specific_code: u32,
 ) {
-    let _ = persisted.publish(&failed_health_report(
-        &error.code,
-        &error.message,
-        error.win32_error,
+    let _ = persisted.publish(&HealthReport::failed(
+        service_runtime_version(),
+        error.clone(),
     ));
     let reporter = Win32StatusReporter;
     let _ = reporter.report(ServiceStatus::stopped_with_error(
         1066,
         service_specific_code,
     ));
-}
-
-fn failed_health_report(code: &str, message: &str, win32_error: Option<u32>) -> HealthReport {
-    HealthReport {
-        protocol_version: HEALTH_PROTOCOL_VERSION,
-        service_version: service_runtime_version().to_owned(),
-        health: HealthState::Failed,
-        active_profile_digest: None,
-        readiness: ReadinessReport::initializing(),
-        injection: InjectionTelemetry::default(),
-        last_error: Some(StructuredServiceError {
-            code: code.to_owned(),
-            message: message.to_owned(),
-            win32_error,
-        }),
-    }
 }

@@ -1,0 +1,21 @@
+{
+  "successKey": "ok",
+  "outcomes": ["applied", "skipped-blocked", "removed", "already-absent"],
+  "reasons": {
+    "LegacyService": "legacy-service",
+    "LegacyTrayMode": "legacy-tray-mode",
+    "AppInit": "appinit",
+    "ForeignOpenService": "foreign-open-service",
+    "UnknownMachineState": "unknown-machine-state",
+    "InconsistentOwnedState": "inconsistent-owned-state"
+  },
+  "payload": [
+    "mactype-service-setup.exe",
+    "payload\\manifest.json",
+    "payload\\files\\mactype-service.exe",
+    "payload\\files\\mactype-injector32.exe",
+    "payload\\files\\mactype-injector64.exe",
+    "payload\\files\\MacType.dll",
+    "payload\\files\\MacType64.dll"
+  ]
+}

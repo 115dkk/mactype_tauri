@@ -563,7 +563,7 @@ mod tests {
         let payload = test_payload(base.path(), "0.2.0");
         let installer = RuntimeInstaller::new(paths.clone());
         installer
-            .deploy_with_health_check(&payload, |_| Ok(()))
+            .deploy_with_prepare_and_health_check(&payload, |_| Ok(()), |_, _| Ok(()))
             .unwrap();
         harden_machine_directory(paths.service_root()).unwrap();
         let service = paths
@@ -574,7 +574,7 @@ mod tests {
 
         prepare_machine_storage_for_command(BrokerCommand::Repair, paths.service_root()).unwrap();
         installer
-            .repair_current_with_health_check(&payload, |_| Ok(()))
+            .repair_current_with_prepare_and_health_check(&payload, |_| Ok(()), |_, _| Ok(()))
             .unwrap();
 
         verify_protected_acl(&service, &ExpectedSids::new().unwrap(), false).unwrap();

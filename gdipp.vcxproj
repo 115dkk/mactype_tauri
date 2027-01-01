@@ -368,11 +368,9 @@
     <ClInclude Include="renderer\profile_runtime.h" />
     <ClInclude Include="renderer\renderer_activation.h" />
     <ClInclude Include="renderer\renderer_policy.h" />
-    <ClInclude Include="renderer\resource.h" />
     <ClInclude Include="renderer\runtime_pointer.h" />
     <ClInclude Include="renderer\settings.h" />
     <ClInclude Include="shared\hook_compatibility.h" />
-    <ClInclude Include="renderer\stdint.h" />
     <ClInclude Include="renderer\strtoken.h" />
     <ClInclude Include="renderer\supinfo.h" />
     <ClInclude Include="renderer\tlsdata.h" />

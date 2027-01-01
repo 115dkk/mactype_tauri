@@ -262,16 +262,10 @@
     <ClInclude Include="renderer\runtime_pointer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="renderer\resource.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="renderer\settings.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="shared\hook_compatibility.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="renderer\stdint.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer\strtoken.h">

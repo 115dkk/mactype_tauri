@@ -392,6 +392,5 @@ BOOL FreeTypeGetGlyph(	// Get all the glyphs and widths needed.
 					  FT_Referenced_Glyph* Glyphs,
 					  FT_DRAW_STATE* drState
 					  );
-void RefreshAlphaTable();
 
 #endif

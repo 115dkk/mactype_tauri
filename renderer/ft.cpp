@@ -166,224 +166,15 @@ extern "C" FT_Error FT_Glyph_To_BitmapEx(FT_Glyph * the_glyph,
 	FT_Face			face);
 
 
-class CAlphaBlend
-{
-private:
-	std::vector<int> alphatbl;
-	std::vector<int> tbl1;
-	std::vector<BYTE> tbl2;
-	// 通常のアルファ値補正
-	std::vector<int> tunetbl;
-	std::vector<int> tunetblR;
-	std::vector<int> tunetblG;
-	std::vector<int> tunetblB;
-	// 影文字用のアルファ値補正
-	std::vector<int> tunetblS;
-	std::vector<int> tunetblRS;
-	std::vector<int> tunetblGS;
-	std::vector<int> tunetblBS;
-
-	std::vector<int> tunetblLS;
-	std::vector<int> tunetblLRS;
-	std::vector<int> tunetblLGS;
-	std::vector<int> tunetblLBS;
-	//Snowie!!
-	std::vector<double> RGB2CRT;	//table used for RGB<->Lab
-public:
-	static const int BASE;
-public:
-	CAlphaBlend() :
-		alphatbl(256),
-		tbl1(257),
-		tbl2(256 * 16 + 1),
-		tunetbl(256),
-		tunetblR(256),
-		tunetblG(256),
-		tunetblB(256),
-		tunetblS(256),
-		tunetblRS(256),
-		tunetblGS(256),
-		tunetblBS(256),
-		tunetblLS(256),
-		tunetblLRS(256),
-		tunetblLGS(256),
-		tunetblLBS(256),
-		RGB2CRT(256) {}
-	~CAlphaBlend() {}
-	void init(const renderer::freetype::RasterPolicy& policy);
-	void initRGB();
-	double* GetRGBTable() { return RGB2CRT.data(); }
-	BYTE doAB(BYTE fg, BYTE bg, int alpha);
-	void gettunetbl(int paramalpha, BOOL lcd, BOOL dark, const int*& tblR, const int*& tblG, const int*& tblB) const;
-	inline int conv1(BYTE n) {
-		return tbl1[n];
-	}
-	inline BYTE conv2(int n) {
-		return tbl2[n / (BASE * BASE / (tbl2.size() - 1))];
-	}
-private:
-	inline int convalpha(int alpha) {
-		return alphatbl[alpha];
-	}
-	inline BYTE rconv1(int n);
-};
-const int CAlphaBlend::BASE = 0x4000;
-
-static CAlphaBlend s_AlphaBlendTable;
-
-void CAlphaBlend::gettunetbl(int paramalpha, BOOL lcd, BOOL dark, const int*& tblR, const int*& tblG, const int*& tblB) const
-{
-	if (paramalpha == 1) {	//获取文字混合表
-		if (lcd) {
-			tblR = tunetblR.data();
-			tblG = tunetblG.data();
-			tblB = tunetblB.data();
-		}
-		else {
-			tblR = tblG = tblB = tunetbl.data();
-		}
-	}
-	else {	//获取阴影混合表
-		if (dark)
-		{
-			if (lcd) {
-				tblR = tunetblRS.data();
-				tblG = tunetblGS.data();
-				tblB = tunetblBS.data();
-			}
-			else {
-				tblR = tblG = tblB = tunetblS.data();
-			}
-		}
-		else
-		{
-			if (lcd) {
-				tblR = tunetblLRS.data();
-				tblG = tunetblLGS.data();
-				tblB = tunetblLBS.data();
-			}
-			else {
-				tblR = tblG = tblB = tunetblLS.data();
-			}
-		}
-	}
-}
-
-void CAlphaBlend::initRGB()
-{
-	for (int i = 0; i < 256; i++)
-		RGB2CRT[i] = pow(i / 255.0, 2.2);
-}
-
-void CAlphaBlend::init(const renderer::freetype::RasterPolicy& policy)
-{
-	const float gamma = policy.gamma;
-	const float weight = policy.renderWeight;
-	const float contrast = policy.contrast;
-	const int mode = policy.gammaMode;
-
-	int i;
-	float temp, alpha;
-
-	for (i = 0; i < 256; ++i) {
-		temp = pow((1.0f / 255.0f) * i, 1.0f / weight);
-
-		if (temp < 0.5f) {
-			alpha = pow(temp * 2, contrast) / 2.0f;
-		}
-		else {
-			alpha = 1.0f - pow((1.0f - temp) * 2, contrast) / 2.0f;
-		}
-		alphatbl[i] = static_cast<int>(alpha * BASE);
-
-		if (mode < 0) {
-			temp = (1.0f / 255.0f) * i;
-		}
-		else {
-			if (mode == 1) {
-				if (i <= 10) {
-					temp = static_cast<float>(i) / (12.92f * 255.0f);
-				}
-				else {
-					temp = pow(((1.0f / 255.0f) * i + 0.055f) / 1.055f, 2.4f);
-				}
-			}
-			else if (mode == 2) {
-				if (i <= 10) {
-					temp = (static_cast<float>(i) / (12.92f * 255.0f) + static_cast<float>(i) / 255.0f) / 2;
-				}
-				else {
-					temp = (pow(((1.0f / 255.0f) * i + 0.055f) / 1.055f, 2.4f) + static_cast<float>(i) / 255.0f) / 2;
-				}
-			}
-			else {
-				temp = pow((1.0f / 255.0f) * i, gamma);
-			}
-		}
-		tbl1[i] = static_cast<int>(temp * BASE);
-	}
-
-	tbl1[i] = BASE;
-
-	for (i = 0; i <= tbl2.size() - 1; ++i) {
-		tbl2[i] = rconv1(i * (BASE / (tbl2.size() - 1)));
-	}
-
-	const int paramalpha = policy.shadowAlpha;
-	const int lightparamalpha = policy.shadowLightAlpha;
-
-	for (i = 0; i < 256; ++i) {
-		const int gray = policy.coverageTuning[i];
-		const int red = policy.coverageTuningR[i];
-		const int green = policy.coverageTuningG[i];
-		const int blue = policy.coverageTuningB[i];
-		tunetbl[i] = Bound(0, alphatbl[gray], CAlphaBlend::BASE);
-		tunetblR[i] = Bound(0, alphatbl[red], CAlphaBlend::BASE);
-		tunetblG[i] = Bound(0, alphatbl[green], CAlphaBlend::BASE);
-		tunetblB[i] = Bound(0, alphatbl[blue], CAlphaBlend::BASE);
-		tunetblS[i] = Bound(0, alphatbl[Bound(gray * paramalpha / 100, 0, 255)], CAlphaBlend::BASE);
-		tunetblRS[i] = Bound(0, alphatbl[Bound(red * paramalpha / 100, 0, 255)], CAlphaBlend::BASE);
-		tunetblGS[i] = Bound(0, alphatbl[Bound(green * paramalpha / 100, 0, 255)], CAlphaBlend::BASE);
-		tunetblBS[i] = Bound(0, alphatbl[Bound(blue * paramalpha / 100, 0, 255)], CAlphaBlend::BASE);	//浅色混合表
-
-		tunetblLS[i] = Bound(0, alphatbl[Bound(gray * lightparamalpha / 100, 0, 255)], CAlphaBlend::BASE);
-		tunetblLRS[i] = Bound(0, alphatbl[Bound(red * lightparamalpha / 100, 0, 255)], CAlphaBlend::BASE);
-		tunetblLGS[i] = Bound(0, alphatbl[Bound(green * lightparamalpha / 100, 0, 255)], CAlphaBlend::BASE);
-		tunetblLBS[i] = Bound(0, alphatbl[Bound(blue * lightparamalpha / 100, 0, 255)], CAlphaBlend::BASE);	//深色混合表
-	}
-}
-
-BYTE CAlphaBlend::rconv1(int n)
-{
-	int pos = 0x80;
-	int i = pos >> 1;
-	while (i > 0) {
-		if (n >= tbl1[pos]) {
-			pos += i;
-		}
-		else {
-			pos -= i;
-		}
-		i >>= 1;
-	}
-	if (n >= tbl1[pos]) {
-		++pos;
-	}
-	return static_cast<BYTE>(pos - 1);
-}
-
 class CAlphaBlendColorOne
 {
 private:
-	BYTE fg;
+	const renderer::AlphaBlendTable& blend;
 	int temp_fg;
 	const int* tunetbl;
-	BYTE bg0;
-	int alpha0;
-	BYTE c0;
 public:
-	CAlphaBlendColorOne()
-		: fg(0), temp_fg(0), tunetbl(nullptr), bg0(0), alpha0(0), c0(0) {}
+	explicit CAlphaBlendColorOne(const renderer::AlphaBlendTable& table)
+		: blend(table), temp_fg(0), tunetbl(nullptr) {}
 	void init(BYTE f, const int* tbl);
 	~CAlphaBlendColorOne() {};
 	BYTE doAB(BYTE bg, int alpha);
@@ -391,8 +182,7 @@ public:
 
 FORCEINLINE void CAlphaBlendColorOne::init(BYTE f, const int* tbl)
 {
-	fg = f;
-	temp_fg = s_AlphaBlendTable.conv1(fg);
+	temp_fg = blend.conv1(f);
 	tunetbl = tbl;
 }
 
@@ -400,8 +190,8 @@ FORCEINLINE BYTE CAlphaBlendColorOne::doAB(BYTE bg, int alpha)
 {
 	int temp_alpha = tunetbl[alpha];
 
-	return temp_alpha ? s_AlphaBlendTable.conv2(s_AlphaBlendTable.conv1(bg) * (s_AlphaBlendTable.BASE - tunetbl[alpha]) +
-		temp_fg * tunetbl[alpha]) : bg;
+	return temp_alpha ? blend.conv2(blend.conv1(bg) * (blend.BASE - temp_alpha) +
+		temp_fg * temp_alpha) : bg;
 
 }
 
@@ -412,23 +202,24 @@ private:
 	CAlphaBlendColorOne g;
 	CAlphaBlendColorOne b;
 public:
-	CAlphaBlendColor(COLORREF newColor, int paramalpha, BOOL lcd, BOOL dark, BOOL gbr = false);
+	CAlphaBlendColor(const renderer::AlphaBlendTable& blend, COLORREF newColor,
+		int paramalpha, BOOL lcd, BOOL dark, BOOL gbr = false);
 	~CAlphaBlendColor() { }
 	BYTE doABsub(BYTE fg, int temp_fg, BYTE bg, int temp_alpha) const;
 	COLORREF doAB(COLORREF baseColor, int alphaR, int alphaG, int alphaB, BOOL bClearAlpha);
 	COLORREF doAB(COLORREF baseColor, int alpha, BOOL bClearAlpha) {
 		return doAB(baseColor, alpha, alpha, alpha, bClearAlpha);
 	}
-private:
-	CAlphaBlendColor() { }
 };
 
-FORCEINLINE CAlphaBlendColor::CAlphaBlendColor(COLORREF newColor, int paramalpha, BOOL lcd, BOOL dark, BOOL gbr)
+FORCEINLINE CAlphaBlendColor::CAlphaBlendColor(const renderer::AlphaBlendTable& blend,
+	COLORREF newColor, int paramalpha, BOOL lcd, BOOL dark, BOOL gbr)
+	: r(blend), g(blend), b(blend)
 {
-	const int* tblR;
-	const int* tblG;
-	const int* tblB;
-	s_AlphaBlendTable.gettunetbl(paramalpha, lcd, dark, tblR, tblG, tblB);
+	auto const& channels = paramalpha == 1 ? blend.solid : dark ? blend.dark : blend.light;
+	const int* tblR = (lcd ? channels.red : channels.gray).data();
+	const int* tblG = (lcd ? channels.green : channels.gray).data();
+	const int* tblB = (lcd ? channels.blue : channels.gray).data();
 	if (!gbr) {
 		r.init(GetRValue(newColor), tblR);
 		b.init(GetBValue(newColor), tblB);
@@ -456,70 +247,6 @@ FORCEINLINE COLORREF CAlphaBlendColor::doAB(COLORREF baseColor, int alphaR, int 
 	}
 	else
 		return baseColor;
-}
-
-FORCEINLINE BYTE CAlphaBlend::doAB(BYTE fg, BYTE bg, int alpha)
-{
-	if (fg == bg || alpha <= 0) return bg;
-	if (alpha >= 255) return fg;
-	int temp_alpha = convalpha(alpha);
-	int temp_bg = conv1(bg);
-	int temp_fg = conv1(fg);
-	int temp = temp_bg * (BASE - temp_alpha) +
-		temp_fg * temp_alpha;
-	return conv2(temp);
-}
-
-FORCEINLINE BYTE DoAlphaBlend(BYTE fg, BYTE bg, int alpha)
-{
-	return s_AlphaBlendTable.doAB(fg, bg, alpha);
-}
-
-// LCD(液晶)用のアルファブレンド(サブピクセルレンダリング)
-static FORCEINLINE
-COLORREF AlphaBlendColorLCD(
-	COLORREF baseColor,
-	COLORREF newColor,
-	int alphaR, int alphaG, int alphaB,
-	const int* tableR, const int* tableG, const int* tableB,
-	const FreeTypeDrawInfo& ftdi)
-{
-	const BYTE rs = GetRValue(baseColor);
-	const BYTE gs = GetGValue(baseColor);
-	const BYTE bs = GetBValue(baseColor);
-	BYTE rd = GetRValue(newColor);
-	BYTE gd = GetGValue(newColor);
-	BYTE bd = GetBValue(newColor);
-	// アルファ値を補正
-	alphaR = tableR[alphaR] / ftdi.params->alpha;
-	alphaG = tableG[alphaG] / ftdi.params->alpha;
-	alphaB = tableB[alphaB] / ftdi.params->alpha;
-	rd = DoAlphaBlend(rd, rs, alphaR);
-	gd = DoAlphaBlend(gd, gs, alphaG);
-	bd = DoAlphaBlend(bd, bs, alphaB);
-	return RGB(rd, gd, bd);
-}
-
-// アルファブレンド(256階調)
-static FORCEINLINE
-COLORREF AlphaBlendColor(
-	COLORREF baseColor,
-	COLORREF newColor,
-	int alpha, const int* table,
-	const FreeTypeDrawInfo& ftdi)
-{
-	const BYTE rs = GetRValue(baseColor);
-	const BYTE gs = GetGValue(baseColor);
-	const BYTE bs = GetBValue(baseColor);
-	BYTE rd = GetRValue(newColor);
-	BYTE gd = GetGValue(newColor);
-	BYTE bd = GetBValue(newColor);
-	// アルファ値を補正
-	alpha = table[alpha] / ftdi.params->alpha;
-	rd = DoAlphaBlend(rd, rs, alpha);
-	gd = DoAlphaBlend(gd, gs, alpha);
-	bd = DoAlphaBlend(bd, bs, alpha);
-	return RGB(rd, gd, bd);
 }
 
 struct FreeTypeGlyphInfo
@@ -2565,7 +2292,12 @@ int IsColorDark(DWORD Color, double Gamma)
 	//感谢 西安理工大学 贾婉丽 的分析
 	//===============================================================
 	static double s_multipler = 116 / pow(100, 1.0 / 3.0);	//预计算常数,强制使用double版本
-	double* RGBTable = s_AlphaBlendTable.GetRGBTable();	//获得显示器转换表
+	static const auto RGBTable = [] {
+		std::array<double, 256> table{};
+		for (int i = 0; i < 256; ++i)
+			table[i] = pow(i / 255.0, 2.2);
+		return table;
+	}();
 	double ret = pow(23.9746 * RGBTable[GetRValue(Color)] + 73.0653 * RGBTable[GetGValue(Color)] + 6.13799 * RGBTable[GetBValue(Color)], 1.0 / 3.0) * s_multipler - 16;
 	return std::max(static_cast<int>(ret + 0.499), 0);
 }
@@ -2618,25 +2350,26 @@ BOOL FreeTypeTextOut(
 				FTInfo.params->alphatuner = std::max(1, 100 / diff);	//根据色差调整阴影浓度
 		}
 	}
+	auto const& blend = FTInfo.rendererPolicy->alpha_blend();
 	char mode = (*Glyphs) ? FT_BitmapGlyph((*Glyphs)->ft_glyph)->bitmap.pixel_mode : FT_PIXEL_MODE_LCD;
 	switch (mode) {
 	case FT_PIXEL_MODE_MONO:
 		return false;
 	case FT_PIXEL_MODE_LCD:
-		solid = std::make_unique<CAlphaBlendColor>(FTInfo.params->color, 1, true, true, true);
-		shadow = std::make_unique<CAlphaBlendColor>(ShadowColor, FTInfo.params->alpha, true, bDarkColor, true);
+		solid = std::make_unique<CAlphaBlendColor>(blend, FTInfo.params->color, 1, true, true, true);
+		shadow = std::make_unique<CAlphaBlendColor>(blend, ShadowColor, FTInfo.params->alpha, true, bDarkColor, true);
 		break;
 	case FT_PIXEL_MODE_LCD_V:
-		solid = std::make_unique<CAlphaBlendColor>(FTInfo.params->color, 1, true, true, false);
-		shadow = std::make_unique<CAlphaBlendColor>(ShadowColor, FTInfo.params->alpha, true, bDarkColor, false);
+		solid = std::make_unique<CAlphaBlendColor>(blend, FTInfo.params->color, 1, true, true, false);
+		shadow = std::make_unique<CAlphaBlendColor>(blend, ShadowColor, FTInfo.params->alpha, true, bDarkColor, false);
 		break;
 	case FT_PIXEL_MODE_GRAY:
-		solid = std::make_unique<CAlphaBlendColor>(FTInfo.params->color, 1, false, true, true);
-		shadow = std::make_unique<CAlphaBlendColor>(ShadowColor, FTInfo.params->alpha, false, bDarkColor, true);
+		solid = std::make_unique<CAlphaBlendColor>(blend, FTInfo.params->color, 1, false, true, true);
+		shadow = std::make_unique<CAlphaBlendColor>(blend, ShadowColor, FTInfo.params->alpha, false, bDarkColor, true);
 		break;
 	default:
-		solid = std::make_unique<CAlphaBlendColor>(FTInfo.params->color, 1, FTInfo.rasterPolicy.lcdFilter, true);
-		shadow = std::make_unique<CAlphaBlendColor>(ShadowColor, FTInfo.params->alpha, FTInfo.rasterPolicy.lcdFilter, bDarkColor);
+		solid = std::make_unique<CAlphaBlendColor>(blend, FTInfo.params->color, 1, FTInfo.rasterPolicy.lcdFilter, true);
+		shadow = std::make_unique<CAlphaBlendColor>(blend, ShadowColor, FTInfo.params->alpha, FTInfo.rasterPolicy.lcdFilter, bDarkColor);
 		break;
 	}
 
@@ -3082,8 +2815,6 @@ BOOL FontLInit(void) {
 	cmap_cache = newCmapCache;
 	image_cache = newImageCache;
 
-	s_AlphaBlendTable.initRGB();
-
 	return TRUE;
 }
 
@@ -3096,12 +2827,4 @@ void FontLFree(void) {
 	image_cache = nullptr;
 	resources.Reset();
 	freetype_library = nullptr;
-}
-
-//Snowie
-void RefreshAlphaTable()
-{
-	renderer::RendererPolicyRef const policy = renderer::CurrentRendererPolicy();
-	if (policy)
-		s_AlphaBlendTable.init(policy->raster());
 }

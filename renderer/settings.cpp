@@ -397,9 +397,7 @@ void CGdippSettings::DelayedInit()
 		}
 	}
 
-	if (PublishRendererPolicySnapshot(true))
-		RefreshAlphaTable();
-	else
+	if (!PublishRendererPolicySnapshot(true))
 		m_bDelayedInit = false;
 }
 

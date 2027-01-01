@@ -21,6 +21,19 @@ test('Unity callback leases cover trampoline reads until return', async () => {
   assert.ok(unity.includes('DetachAfterUnityCalls('));
 });
 
+test('FreeType reads the alpha tables published with its draw policy', async () => {
+  const [settings, control, raster] = await Promise.all([
+    source('renderer/settings.cpp'),
+    source('renderer/settings.h'),
+    source('renderer/ft.cpp'),
+  ]);
+  assert.equal(/PublishRendererPolicySnapshot\(true\)\)\s*RefreshAlphaTable\(/.test(settings),
+    false, 'ready policy becomes visible before alpha initialization');
+  assert.equal(/RefreshAlphaTable\(/.test(control), false, 'reload rewrites tables of live readers');
+  assert.equal(raster.includes('s_AlphaBlendTable'), false);
+  assert.ok(raster.includes('FTInfo.rendererPolicy->alpha_blend()'));
+});
+
 test('provider detachment never waits on another attached provider', async () => {
   const [directWrite, unity] = await Promise.all([
     source('renderer/directwrite.cpp'),

@@ -845,7 +845,6 @@ public:
 			if (g_pFTEngine)
 				g_pFTEngine->ReloadAll();
 		}
-		RefreshAlphaTable();
 		m_bDirty = false;
 		return true;
 	};
@@ -956,7 +955,6 @@ public:
 		UpdateLcdFilter();
 		if (g_pFTEngine)
 			g_pFTEngine->ReloadAll();
-		RefreshAlphaTable();
 	}
 	HWND WINAPI CreateMessageWnd() {
 		auto event = std::make_shared<renderer_raii::UniqueHandle>(

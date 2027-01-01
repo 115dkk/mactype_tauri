@@ -201,7 +201,17 @@ void TestAdmissionAndReload()
         }
         auto ready = runtime.Publish(Candidate(2.0f, L"Parsed"));
         Require(renderer::CurrentRendererPolicy() == ready.snapshot,
-            "parser's alpha refresh saw the previous snapshot");
+            "parser saw the previous snapshot");
+        std::thread reader([&] {
+            renderer::RendererPolicyScope draw(+[]() -> renderer::RendererPolicyRef { return {}; });
+            Require(draw && draw.snapshot() == ready.snapshot, "ready policy still called the parser");
+            auto const& alpha = draw->alpha_blend();
+            Require(alpha.conv1(255) == 0x4000 && alpha.conv2(0x4000 * 0x4000) == 255 &&
+                    alpha.solid.gray[255] == 0x4000 && alpha.dark.gray[255] < alpha.light.gray[255] &&
+                    alpha.light.gray[255] < alpha.solid.gray[255],
+                "reader observed incomplete alpha tables before parser return");
+        });
+        reader.join();
         return ready.snapshot;
     };
     {
@@ -411,6 +421,8 @@ int main()
 
     renderer::ProfilePublication second = runtime.Publish(
         Candidate(1.5f, L"Segoe UI"));
+    Require(retained->alpha_blend().conv1(128) > second.snapshot->alpha_blend().conv1(128),
+        "reload changed the alpha table of a retained draw");
     Require(second.published() && second.generation == 2 && second.revision == 2,
             "a later publication must advance one coherent identity");
     Require(inFlightRaster.generation == first.generation &&
@@ -431,13 +443,15 @@ int main()
     std::atomic<bool> coherent{true};
     std::vector<std::thread> readers;
     for (unsigned int index = 0; index < 8; ++index) {
-        readers.emplace_back([&runtime, &start, &coherent]() {
+        readers.emplace_back([&runtime, &start, &coherent, &retained, &second]() {
             while (!start.load(std::memory_order_acquire)) {
                 std::this_thread::yield();
             }
             for (unsigned int read = 0; read < 1000; ++read) {
                 renderer::RendererPolicyRef observed = runtime.Load();
                 if (!observed ||
+                    (observed->alpha_blend().conv1(128) !=
+                        (observed->raster().gamma == 1.25f ? retained : second.snapshot)->alpha_blend().conv1(128)) ||
                     observed->raster().generation != observed->generation() ||
                     !observed->display_allowed(observed->raster().gamma == 1.25f ? 1 : 2) ||
                     observed->display_allowed(observed->raster().gamma == 1.25f ? 2 : 1) ||

@@ -230,7 +230,7 @@ RendererPolicyScope::RendererPolicyScope(RendererPolicyRef policy) noexcept
 
 RendererPolicyRef ProfileRuntime::Acquire(RendererPolicyRef (*parse)()) const
 {
-	// Never parse under a nested raster lock or pin the old policy during RefreshAlphaTable.
+	// A nested hook may already hold the raster lock.
 	static thread_local bool parsing = false;
 	auto policy = callPolicy ? *callPolicy : Load();
 	if (callPolicy || parsing || (policy && policy->substitutions_ready()))

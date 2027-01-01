@@ -45,6 +45,17 @@ impl From<String> for CommandError {
 
 impl std::fmt::Display for CommandError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.code != Code::Other {
+            let code = serde_json::json!(self.code);
+            write!(
+                f,
+                "control-center-{}:",
+                code.as_str().ok_or(std::fmt::Error)?
+            )?;
+            if self.code != Code::InternalOperationFailed {
+                f.write_str(" ")?;
+            }
+        }
         f.write_str(&self.detail)
     }
 }

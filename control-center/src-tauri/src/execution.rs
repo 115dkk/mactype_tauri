@@ -307,7 +307,7 @@ pub(crate) fn request_legacy_tray_exit(
 
 #[tauri::command]
 pub(crate) fn disable_legacy_tray_autostart() -> Result<ExecutionStatus, String> {
-    crate::machine_integration::disable_legacy_tray_startup()?;
+    crate::machine_integration::disable_legacy_tray_startup().map_err(|error| error.to_string())?;
     Ok(status(installation_root().as_deref()))
 }
 

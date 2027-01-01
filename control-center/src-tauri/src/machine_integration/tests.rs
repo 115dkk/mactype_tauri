@@ -1,4 +1,5 @@
 use super::*;
+use crate::command_error::CommandError;
 use crate::service_contract::{
     HealthState, InstallationState, RuntimeState, ServiceBackend, ServiceManagementPackageState,
     SystemServiceStatus,
@@ -932,7 +933,27 @@ enum StartupCoordinationEvent {
 struct RecordingStartupCoordinator {
     statuses: std::collections::VecDeque<LegacyTrayStatus>,
     events: Vec<StartupCoordinationEvent>,
-    machine_disable_error: Option<String>,
+    machine_failure: Option<StartupCoordinationEvent>,
+}
+
+impl RecordingStartupCoordinator {
+    fn machine_action(
+        &mut self,
+        event: StartupCoordinationEvent,
+        verb: &str,
+    ) -> Result<(), CommandError> {
+        use open_service::action_failure::{ActionFailure, ActionFailureKind};
+        let failed = self.machine_failure.as_ref() == Some(&event);
+        self.events.push(event);
+        if failed {
+            action_result(Err(ActionFailure {
+                kind: ActionFailureKind::Reported,
+                ..ActionFailure::internal(verb)
+            }))
+        } else {
+            Ok(())
+        }
+    }
 }
 
 impl LegacyTrayStartupCoordinator for RecordingStartupCoordinator {
@@ -949,16 +970,18 @@ impl LegacyTrayStartupCoordinator for RecordingStartupCoordinator {
         Ok(())
     }
 
-    fn disable_local_machine(&mut self) -> Result<(), String> {
-        self.events
-            .push(StartupCoordinationEvent::DisableLocalMachine);
-        self.machine_disable_error.take().map_or(Ok(()), Err)
+    fn disable_local_machine(&mut self) -> Result<(), CommandError> {
+        self.machine_action(
+            StartupCoordinationEvent::DisableLocalMachine,
+            "disable-legacy-tray-autostart",
+        )
     }
 
-    fn restore_local_machine(&mut self) -> Result<(), String> {
-        self.events
-            .push(StartupCoordinationEvent::RestoreLocalMachine);
-        Ok(())
+    fn restore_local_machine(&mut self) -> Result<(), CommandError> {
+        self.machine_action(
+            StartupCoordinationEvent::RestoreLocalMachine,
+            "restore-legacy-tray-autostart",
+        )
     }
 
     fn restore_current_user(&mut self) -> Result<(), String> {
@@ -989,7 +1012,7 @@ fn consented_startup_disable_rechecks_the_whole_state_after_both_jurisdictions()
     let mut backend = RecordingStartupCoordinator {
         statuses: [detected_startup_status(), LegacyTrayStatus::clear()].into(),
         events: Vec::new(),
-        machine_disable_error: None,
+        machine_failure: None,
     };
 
     disable_legacy_tray_startup_with(&mut backend).unwrap();
@@ -1009,10 +1032,15 @@ fn machine_startup_disable_failure_restores_the_current_user_receipt() {
     let mut backend = RecordingStartupCoordinator {
         statuses: [detected_startup_status()].into(),
         events: Vec::new(),
-        machine_disable_error: Some("simulated machine failure".to_owned()),
+        machine_failure: Some(StartupCoordinationEvent::DisableLocalMachine),
     };
 
-    assert!(disable_legacy_tray_startup_with(&mut backend).is_err());
+    assert_eq!(
+        disable_legacy_tray_startup_with(&mut backend)
+            .unwrap_err()
+            .to_string(),
+        "control-center-internal-operation-failed:disable-legacy-tray-autostart"
+    );
     assert_eq!(
         backend.events,
         [
@@ -1039,10 +1067,15 @@ fn failed_final_recheck_restores_machine_then_user_autostart() {
     let mut backend = RecordingStartupCoordinator {
         statuses: [detected_startup_status(), unknown].into(),
         events: Vec::new(),
-        machine_disable_error: None,
+        machine_failure: Some(StartupCoordinationEvent::RestoreLocalMachine),
     };
 
-    assert!(disable_legacy_tray_startup_with(&mut backend).is_err());
+    assert_eq!(
+        disable_legacy_tray_startup_with(&mut backend)
+            .unwrap_err()
+            .to_string(),
+        "MacTray conflict state was not clear after startup disable; local-machine startup restoration failed: control-center-internal-operation-failed:restore-legacy-tray-autostart"
+    );
     assert_eq!(
         backend.events,
         [
@@ -1069,7 +1102,7 @@ fn startup_disable_never_mutates_when_a_tray_process_is_running() {
         )]
         .into(),
         events: Vec::new(),
-        machine_disable_error: None,
+        machine_failure: None,
     };
 
     assert!(disable_legacy_tray_startup_with(&mut backend).is_err());

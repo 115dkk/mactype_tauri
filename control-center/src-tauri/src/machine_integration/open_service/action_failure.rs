@@ -350,10 +350,6 @@ impl ActionFailure {
             _ => None,
         }
     }
-
-    pub(in crate::machine_integration) fn user_message(&self) -> String {
-        self.detail.clone()
-    }
 }
 
 #[cfg(test)]
@@ -478,7 +474,7 @@ mod tests {
         ];
         for (blocker, expected) in blockers {
             let failure = ActionFailure::blocked(blocker);
-            assert_eq!(failure.user_message(), expected);
+            assert_eq!(failure.detail, expected);
         }
     }
 }

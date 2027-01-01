@@ -61,8 +61,8 @@ pub(crate) fn tray_login(
 
 fn action_result(
     result: Result<(), open_service::action_failure::ActionFailure>,
-) -> Result<(), String> {
-    result.map_err(|failure| failure.user_message())
+) -> Result<(), crate::command_error::CommandError> {
+    result.map_err(Into::into)
 }
 
 pub(crate) fn execute(
@@ -84,7 +84,7 @@ pub(crate) fn request_legacy_tray_exit(expected: &LegacyTrayExitRequest) -> Resu
     legacy_mactray::request_tray_exit(expected)
 }
 
-pub(crate) fn disable_legacy_tray_startup() -> Result<(), String> {
+pub(crate) fn disable_legacy_tray_startup() -> Result<(), crate::command_error::CommandError> {
     startup_coordination::disable()
 }
 

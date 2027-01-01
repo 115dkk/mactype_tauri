@@ -153,10 +153,6 @@ void CopyHookPointer(Target& target, Source source) noexcept
 	memcpy(&target, &source, sizeof(target));
 }
 
-//PFNLdrGetProcedureAddress LdrGetProcedureAddress = (PFNLdrGetProcedureAddress)GetProcAddress(LoadLibrary(_T("ntdll.dll")),"LdrGetProcedureAddress");
-//PFNCreateProcessW nCreateProcessW = (PFNCreateProcessW)MyGetProcAddress(LoadLibrary(_T("kernel32.dll")),"CreateProcessW");
-//PFNCreateProcessA nCreateProcessA = (PFNCreateProcessA)MyGetProcAddress(LoadLibrary(_T("kernel32.dll")),"CreateProcessA");
-
 #include "detours.h"
 #include "detour_transaction.h"
 
@@ -263,8 +259,6 @@ LONG						g_bHookEnabled;
 #ifdef _DEBUG
 #endif
 
-//void InstallManagerHook();
-//void RemoveManagerHook();
 
 
 //ベースアドレスを変えた方がロードが早くなる

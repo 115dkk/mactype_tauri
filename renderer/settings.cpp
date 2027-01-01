@@ -1498,7 +1498,6 @@ int CGdippSettings::_GetAlternativeProfileName(LPTSTR lpszName, LPCTSTR lpszFile
 	}
 	else
 	{
-		//StringCchCopy(lpszName, MAX_PATH + 1, pexe);
 		return false;
 	}
 }
@@ -1598,7 +1597,6 @@ bool CopyForceFont(const renderer::RendererPolicyRef& policy,
 {
 	if (!policy || !policy->substitutions_ready())
 		return false;
-	//__asm{ int 3 }
 	SetLastError(ERROR_SUCCESS);
 	const DWORD environmentLength =
 		GetEnvironmentVariableW(L"MACTYPE_FONTSUBSTITUTES_ENV", nullptr, 0);
@@ -1726,7 +1724,7 @@ void CFontLinkInfo::init()
 			}
 			if (valp) {
 				GetFontLocalName(const_cast<TCHAR*>(valp), buff);;
-				info[row][col] = _wcsdup(buff);//truefont.lfFaceName);			//复制到链接柄蛐
+				info[row][col] = _wcsdup(buff);			//复制到链接柄蛐
 				++col;
 			}
 		}
@@ -1967,8 +1965,6 @@ void
 CFontSubstitutesInfo::initini(const CFontSubstitutesIniArray& iniarray)
 {
 	CFontSubstitutesIniArray::const_iterator it=iniarray.begin();
-//	LOGFONT truefont={0}, truefont2={0};
-//	TCHAR* buff, *buff2;
 	for (; it!=iniarray.end(); ++it) {
 		LPCTSTR inistr = it->c_str();
 		renderer_raii::UniqueMallocMemory<TCHAR> buf(_tcsdup(inistr));

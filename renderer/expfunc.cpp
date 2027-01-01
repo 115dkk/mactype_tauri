@@ -15,7 +15,6 @@
 #include "crc32.h"
 
 // win2k以降
-//#pragma comment(linker, "/subsystem:windows,5.0")
 
 EXTERN_C LRESULT CALLBACK GetMsgProc(int code, WPARAM wParam, LPARAM lParam)
 {

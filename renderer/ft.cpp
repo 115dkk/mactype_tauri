@@ -494,9 +494,6 @@ COLORREF AlphaBlendColorLCD(
 	alphaR = tableR[alphaR] / ftdi.params->alpha;
 	alphaG = tableG[alphaG] / ftdi.params->alpha;
 	alphaB = tableB[alphaB] / ftdi.params->alpha;
-	//	rd = (((rd - rs) * alphaR) / 255) + rs;
-	//	gd = (((gd - gs) * alphaG) / 255) + gs;
-	//	bd = (((bd - bs) * alphaB) / 255) + bs;
 	rd = DoAlphaBlend(rd, rs, alphaR);
 	gd = DoAlphaBlend(gd, gs, alphaG);
 	bd = DoAlphaBlend(bd, bs, alphaB);
@@ -519,13 +516,6 @@ COLORREF AlphaBlendColor(
 	BYTE bd = GetBValue(newColor);
 	// アルファ値を補正
 	alpha = table[alpha] / ftdi.params->alpha;
-	//	rd = (rs * (255 - alpha) + rd * alpha) / 255;
-	//	gd = (gs * (255 - alpha) + gd * alpha) / 255;
-	//	bd = (bs * (255 - alpha) + bd * alpha) / 255;
-
-	//	rd = (((rd - rs) * alpha) / 255) + rs;
-	//	gd = (((gd - gs) * alpha) / 255) + gs;
-	//	bd = (((bd - bs) * alpha) / 255) + bs;
 	rd = DoAlphaBlend(rd, rs, alpha);
 	gd = DoAlphaBlend(gd, gs, alpha);
 	bd = DoAlphaBlend(bd, bs, alpha);
@@ -659,7 +649,6 @@ static void FreeTypeDrawBitmapPixelModeLCD(FreeTypeGlyphInfo& FTGInfo,
 	width -= width % 3;
 	top = 0;
 	height = bitmap->rows;
-	//CAlphaBlendColor ab(color, ftdi.params->alpha, true, true);
 
 	COLORREF backColor, newColor;
 	unsigned int alphaR, alphaG, alphaB;
@@ -852,7 +841,6 @@ static void FreeTypeDrawBitmapGray(FreeTypeGlyphInfo& FTGInfo, CAlphaBlendColor&
 	top = 0;
 	height = bitmap->rows;
 
-	//	CAlphaBlendColor ab(color, ftdi.params->alpha, false, true);
 
 	COLORREF backColor;
 	int alpha;
@@ -966,7 +954,6 @@ static void FreeTypeDrawBitmapPixelModeLCDV(FreeTypeGlyphInfo& FTGInfo,
 	// LCDは3サブピクセル分ある
 	const int width = bitmap->width;
 	BOOL bAlphaDraw = FTGInfo.FTInfo->params->alpha != 1;
-	//CAlphaBlendColor ab(color, ftdi.params->alpha, true);
 
 	if (bAlphaDraw)
 		for (row = 0, dy = x; bitmap->rows - row >= 3u; row += 3u, ++dy) {
@@ -1054,7 +1041,6 @@ void FreeTypeDrawBitmapGrayV(FreeTypeGlyphInfo& FTGInfo, CAlphaBlendColor& ab, i
 	width = bitmap->width;
 	height = bitmap->rows;
 
-	//	CAlphaBlendColor ab(color, ftdi.params->alpha, false);
 
 	for (j = 0, dy = x; j < height; ++j, ++dy) {
 		p = CheckedBitmapRow(
@@ -1466,7 +1452,6 @@ void VarFontByAlias(const FT_Face& face, const std::wstring& lfStyleName) {
 
 BOOL FreeTypePrepare(FreeTypeDrawInfo& FTInfo)
 {
-	//CDebugElapsedCounter cntr("FreeTypePrepare");
 #ifdef _DEBUG
 	FTInfo.Validate();
 #endif
@@ -1574,8 +1559,8 @@ BOOL FreeTypePrepare(FreeTypeDrawInfo& FTInfo)
 	case SETTING_FONTLOADER_FREETYPE:
 		// font_typeを設定
 		font_type.face_id = face_id;
-		font_type.width = scaler.width;//freetype_face->size->metrics.x_ppem;
-		font_type.height = scaler.height;//freetype_face->size->metrics.y_ppem;
+		font_type.width = scaler.width;
+		font_type.height = scaler.height;
 		//Snowie!!
 		FTInfo.height = font_type.height;
 		FTInfo.width = font_type.width;
@@ -1799,7 +1784,7 @@ BOOL ForEachGetGlyphFT(FreeTypeDrawInfo& FTInfo, LPCTSTR lpString, int cbString,
 		FTInfo.face_id_list_num--;	//如果是symbol页那就不链接到宋体
 
 	bool bUnicodePlane = false;
-	for (int i = 0; lpString < lpEnd; ++lpString, ++gi, ++GlyphArray, ++drState, ++AAList, /*ggdi32++,*/ i++) {
+	for (int i = 0; lpString < lpEnd; ++lpString, ++gi, ++GlyphArray, ++drState, ++AAList, i++) {
 		WCHAR wch = *lpString;
 		if (bUnicodePlane)
 		{
@@ -1835,19 +1820,17 @@ BOOL ForEachGetGlyphFT(FreeTypeDrawInfo& FTInfo, LPCTSTR lpString, int cbString,
 				? pftCache->FindGlyphIndex(wch)
 				: pftCache->FindChar(wch);	//looking for wch in char cache and glyph cache
 
-			if (chData/* && FTInfo.width==chData->GetWidth()*/) {	// found cache
+			if (chData) {	// found cache
 
 				gdi32x = chData->GetGDIWidth();
 				*AAList = chData->GetAAMode();
 				CCriticalSectionLock sectionLock(CCriticalSectionLock::CS_LIBRARY);
 				FT_Glyph_Ref_Copy(reinterpret_cast<FT_Referenced_Glyph>(chData->GetGlyph(render_mode)), glyph_bitmap);	// cached img-> glyph_bitmap
-				//TRACE(_T("Cache Hit: %wc, size:%d, 0x%8.8X\n"), wch, chData->GetWidth(), glyph_bitmap);
 			}
 		}
 		if (!*glyph_bitmap) {	// case: no cache found
 			renderer_raii::UniqueReferencedGlyph glyph;
 			bool f_glyph = false;
-			//GLYPHMETRICS gm;
 			const MAT2 mat2 = { { 0, 1 },{ 0, 0 },{ 0, 0 },{ 0, 1 } };
 			UINT ggoformat = ggoformatbase;
 			CTempMem<PVOID> ggobuf;
@@ -1884,7 +1867,6 @@ BOOL ForEachGetGlyphFT(FreeTypeDrawInfo& FTInfo, LPCTSTR lpString, int cbString,
 						{
 							CCriticalSectionLock sectionLock(CCriticalSectionLock::CS_MANAGER);
 							glyph_index = FTC_CMapCache_Lookup(cmap_cache, FTInfo.face_id_list[j], -1, wch);
-							//glyph_index = FT_Get_Char_Index(FTInfo.GetFace(j), wch);
 						}
 						if (glyph_index) {
 							GetCharWidth32W(FTInfo.hdc, wch, wch, &gdi32x);	//有效文字，计算宽度
@@ -1894,8 +1876,6 @@ BOOL ForEachGetGlyphFT(FreeTypeDrawInfo& FTInfo, LPCTSTR lpString, int cbString,
 							//接下来更新对应的fontsetting
 							FTInfo.font_type.flags = FT_LOAD_NO_BITMAP | FT_LOAD_IGNORE_GLOBAL_ADVANCE_WIDTH;
 							// ヒンティング
-							//extern CFontSetCache g_fsetcache;
-							//pfs = g_fsetcache.Get(FTInfo.font_type.face_id);
 							if (FTInfo.font_type.face_id == FTInfo.face_id_simsun && j > 0)
 							{
 								switch (FTInfo.font_type.height)
@@ -1951,9 +1931,9 @@ BOOL ForEachGetGlyphFT(FreeTypeDrawInfo& FTInfo, LPCTSTR lpString, int cbString,
 									}
 								}
 								if (FTInfo.rasterPolicy.hintSmallFont && FTInfo.font_type.flags & FT_LOAD_TARGET_LIGHT && FTInfo.font_type.height != -1 && FTInfo.font_type.height < 12)  //通用设置不使用hinting，但是打开了小字体hinting开关
-									FTInfo.font_type.flags = FTInfo.font_type.flags & (~FT_LOAD_NO_HINTING)/* | (pfi->FontHasHinting() ? FT_LOAD_DEFAULT : FT_LOAD_FORCE_AUTOHINT)*/;
+									FTInfo.font_type.flags = FTInfo.font_type.flags & (~FT_LOAD_NO_HINTING);
 
-								AAMode = *AAList/*pfs->GetAntiAliasMode()*/;
+								AAMode = *AAList;
 								bLcdMode = render_mode == FT_RENDER_MODE_LCD;
 								bLightLcdMode = (AAMode == 4) || (AAMode == 5);
 								//更新完成
@@ -2010,7 +1990,7 @@ BOOL ForEachGetGlyphFT(FreeTypeDrawInfo& FTInfo, LPCTSTR lpString, int cbString,
 					}
 					else {
 						FTInfo.px = FTInfo.x + cx;
-						FTInfo.x += dxWidth;//Max(clpdx.get(cx), cx);/*(int)abc.abcB+abc.abcC*///Max(clpdx.get(cx), abc.abcB? abc.abcA:0);
+						FTInfo.x += dxWidth;
 					}
 					if (!isc)
 						FTInfo.x += FTInfo.params->charExtra;
@@ -2190,7 +2170,7 @@ BOOL ForEachGetGlyphFT(FreeTypeDrawInfo& FTInfo, LPCTSTR lpString, int cbString,
 				if (render_mode == FT_RENDER_MODE_LCD && FT_BitmapGlyph((*glyph_bitmap)->ft_glyph)->bitmap.pixel_mode != FT_PIXEL_MODE_BGRA) bx /= 3;
 				bx += left;
 				FTInfo.px = FTInfo.x + Max(Max(dx, bx), cx);	//有文字的情况下,绘图宽度=ft计算的宽度，鼠标位置=win宽度
-				FTInfo.x += dx;//Max(dx, gdi32x);//Max(Max(dx, bx), cx);
+				FTInfo.x += dx;
 			}
 
 		}
@@ -2200,10 +2180,10 @@ BOOL ForEachGetGlyphFT(FreeTypeDrawInfo& FTInfo, LPCTSTR lpString, int cbString,
 		if (glyph_index) {
 
 			if (bGlyphIndex) {
-				pftCache->AddGlyphData(glyph_index, /*cx*/FTInfo.width, gdi32x, reinterpret_cast<FT_Referenced_BitmapGlyph>(*glyph_bitmap), render_mode, AAMode);
+				pftCache->AddGlyphData(glyph_index, FTInfo.width, gdi32x, reinterpret_cast<FT_Referenced_BitmapGlyph>(*glyph_bitmap), render_mode, AAMode);
 			}
 			else {
-				pftCache->AddCharData(wch, glyph_index, /*cx*/FTInfo.width, gdi32x, reinterpret_cast<FT_Referenced_BitmapGlyph>(*glyph_bitmap), render_mode, AAMode);
+				pftCache->AddCharData(wch, glyph_index, FTInfo.width, gdi32x, reinterpret_cast<FT_Referenced_BitmapGlyph>(*glyph_bitmap), render_mode, AAMode);
 			}
 		}
 		}
@@ -2413,9 +2393,7 @@ BOOL ForEachGetGlyphGGO(FreeTypeDrawInfo& FTInfo, LPCTSTR lpString, int cbString
 						nRet = false;
 						goto gdiexit;
 					}
-					//ggofont.change();
 					outlinesize = GetGlyphOutlineW(FTInfo.hdc, wch, ggoformat, &gm, ggobuf.getsize(), ggobuf, &mat2);
-					//ggofont.restore();
 				}
 				if (outlinesize > ggobuf.getsize()) {
 					nRet = false;
@@ -2430,7 +2408,6 @@ BOOL ForEachGetGlyphGGO(FreeTypeDrawInfo& FTInfo, LPCTSTR lpString, int cbString
 					nRet = false;
 					goto gdiexit;
 				}
-				//glyph = ggoog;
 			}
 			{
 				CCriticalSectionLock sectionLock(CCriticalSectionLock::CS_LIBRARY);
@@ -2672,10 +2649,10 @@ BOOL FreeTypeTextOut(
 		if (lf.lfUnderline) {
 			switch (FTInfo.rasterPolicy.fontLoader) {
 			case SETTING_FONTLOADER_FREETYPE:
-				decorationInfo_height = decorationInfo_otm.otmTextMetrics.tmHeight; //FT_PosToInt(freetype_face->size->metrics.height);
+				decorationInfo_height = decorationInfo_otm.otmTextMetrics.tmHeight;
 				decorationInfo_thickness =
 					MulDiv(freetype_face->underline_thickness,
-						FTInfo.font_type.height/*freetype_face->size->metrics.y_ppem*/,
+						FTInfo.font_type.height,
 						freetype_face->units_per_EM);
 				break;
 			case SETTING_FONTLOADER_WIN32:
@@ -2938,7 +2915,6 @@ FT_Error Old_FT_Outline_Embolden(FT_Outline* outline, FT_Pos strength)
 
 			outline->points[n].x = v_cur.x + strength + in.x;
 			//↓これをコメントアウトしただけ
-			//outline->points[n].y = v_cur.y + strength + in.y;
 
 			v_prev = v_cur;
 			v_cur = v_next;
@@ -3024,7 +3000,6 @@ FT_Error Vert_FT_Outline_Embolden(FT_Outline* outline, FT_Pos strength)
 				FT_Vector_From_Polar(&in, d, angle_in + angle_diff / 2 - rotate);
 			}
 
-			//outline->points[n].x = v_cur.x + strength + in.x;
 			//↑これをコメントアウトしただけ
 			outline->points[n].y = v_cur.y + strength + in.y;
 
@@ -3107,7 +3082,6 @@ BOOL FontLInit(void) {
 	cmap_cache = newCmapCache;
 	image_cache = newImageCache;
 
-	//s_AlphaBlendTable.init();
 	s_AlphaBlendTable.initRGB();
 
 	return TRUE;

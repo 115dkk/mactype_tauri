@@ -12,21 +12,6 @@
 #include <dwrite_2.h>
 #include <dwrite_3.h>
 
-/*
-typedef struct _STRING {
-	USHORT  Length;
-	USHORT  MaximumLength;
-	PCHAR  Buffer;
-} ANSI_STRING, *PANSI_STRING;
-
-typedef int 
-(WINAPI *PFNLdrGetProcedureAddress)(
-									IN HMODULE              ModuleHandle,
-									IN PANSI_STRING         FunctionName OPTIONAL,
-									IN WORD                 Oridinal OPTIONAL,
-									OUT PVOID               *FunctionAddress );
-*/
-
 struct CFontSubResult
 {
 public:

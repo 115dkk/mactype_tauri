@@ -397,7 +397,6 @@ void HookFactory(ID2D1Factory* pD2D1Factory) {
 		// methods declared in the header.
 		HOOK(ptr, CreateWicBitmapRenderTarget, 13);
 		HOOK(ptr, CreateHwndRenderTarget, 14);
-		//HOOK(ptr, CreateDxgiSurfaceRenderTarget, 15);
 		HOOK(ptr, CreateDCRenderTarget, 16);
 		MyDebug(L"ID2D1Factory hooked");
 
@@ -626,7 +625,6 @@ void HookRenderTarget(
 		}();
 	}
 
-	//pD2D1RenderTarget->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_DEFAULT);
 	pD2D1RenderTarget->SetTextAntialiasMode(GetD2DParams()->AntialiasMode);
 	if (GetD2DRenderingParams(nullptr)) {
 		pD2D1RenderTarget->SetTextRenderingParams(GetD2DRenderingParams(nullptr));

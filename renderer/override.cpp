@@ -51,14 +51,12 @@ CDCArray DCArray;
 CDCRelationCache DCRelation;
 CDCHwndCache DCHwndCache;
 CDCRefCache DCRef; // HDC reference count
-//CPaintBufferCache PaintBufferCache;
 std::wstring nullstring;
 BOOL g_ccbRender = true;
 BOOL g_ccbCache = true;
 HFONT g_alterGUIFont = nullptr;
 HFONT g_alterSysFont = nullptr;
 
-//BOOL FreeTypeGetTextExtentPoint(HDC hdc, LPCSTR lpString, int cbString, LPSIZE lpSize, const FREETYPE_PARAMS* params);
 
 HFONT GetCurrentFont(HDC hdc)
 {
@@ -263,9 +261,6 @@ void DeleteCachedFont(HFONT lfont)
 int WINAPI IMPL_GetTextFaceAliasW(HDC hdc, int nLen, LPWSTR lpAliasW)
 {
 	int bResult = ORIG_GetTextFaceAliasW(hdc, nLen, lpAliasW);
-	//LOGFONT lf, lf2;
-	//StringCchCopy(lf.lfFaceName, LF_FACESIZE, lpAliasW);
-	//LOGFONT * lplf = &lf;
 	LPCWSTR fontcache=GetCachedFont(GetCurrentFont(hdc));
 	if (fontcache){
 		if (lpAliasW)
@@ -284,10 +279,6 @@ DWORD WINAPI IMPL_GetGlyphOutlineW(__in HDC hdc, __in UINT uChar, __in UINT fuFo
 	DWORD ret= ORIG_GetGlyphOutlineW(hdc, uChar, fuFormat, lpgm, cjBuffer, pvBuffer, lpmat2);
 	if ((policy && policy->raster().clipBoxFix) && (!cjBuffer || !pvBuffer)) {
 		if (!(fuFormat & (GGO_BITMAP | GGO_GRAY2_BITMAP | GGO_GRAY4_BITMAP | GGO_GRAY8_BITMAP | GGO_NATIVE))) {
-			//lpgm->gmptGlyphOrigin.x -= 1;
-			//lpgm->gmptGlyphOrigin.y += 1;
-			//lpgm->gmBlackBoxX += 3;
-			//lpgm->gmBlackBoxY += 2;
 
 			static int n = static_cast<int>(floor(1.5*policy->raster().screenDpi / 96));
 			int nDeltaY = n, nDeltaBlackY = n;
@@ -310,22 +301,15 @@ DWORD WINAPI IMPL_GetGlyphOutlineW(__in HDC hdc, __in UINT uChar, __in UINT fuFo
 			}
 		}
 	}
-// 	TEXTMETRIC tm;
-// 	GetTextMetrics(hdc, &tm);
 
 	return ret;
 }
 
 DWORD WINAPI IMPL_GetGlyphOutlineA(__in HDC hdc, __in UINT uChar, __in UINT fuFormat, __out LPGLYPHMETRICS lpgm, __in DWORD cjBuffer, __out_bcount_opt(cjBuffer) LPVOID pvBuffer, __in CONST MAT2 *lpmat2)
 {
-	//fuFormat |= GGO_UNHINTED;
 	const auto policy = CGdippSettings::GetRendererPolicy();
 	const renderer::RendererPolicyScope policyScope(policy);
 	DWORD ret=  ORIG_GetGlyphOutlineA(hdc, uChar, fuFormat, lpgm, cjBuffer, pvBuffer, lpmat2);
-// 	{
-// 		lpgm->gmptGlyphOrigin.y+=1;
-// 		lpgm->gmBlackBoxY+=1;
-// 	}
 	if ((policy && policy->raster().clipBoxFix) && (!cjBuffer || !pvBuffer)) {
 		if (!(fuFormat & (GGO_BITMAP | GGO_GRAY2_BITMAP | GGO_GRAY4_BITMAP | GGO_GRAY8_BITMAP | GGO_NATIVE))) {
 			static int n = static_cast<int>(floor(1.5*policy->raster().screenDpi / 96));
@@ -379,7 +363,6 @@ int WINAPI IMPL_GetTextFaceA( __in HDC hdc, __in int c, __out_ecount_part_opt(c,
 	int nSize = ORIG_GetTextFaceA(hdc, c, lpName);
 	LPCWSTR fontcache=GetCachedFontLocale(GetCurrentFont(hdc));
 	if (fontcache){
-		//int len=Min(LF_FACESIZE, c);
 		size_t _Dsize = 2 * wcslen(fontcache) + 1;
 		std::vector<char> destination(_Dsize, 0);
 		int len =wcstombs(destination.data(), fontcache, _Dsize);
@@ -506,7 +489,6 @@ HFONT WINAPI IMPL_CreateFontIndirectExW(CONST ENUMLOGFONTEXDV *penumlfex)
 		if (!policy || policy->font_excluded(penumlfex->elfEnumLogfontEx.elfLogFont.lfFaceName)) {
 			TRACE(L"Font exception! ");
 			return ORIG_CreateFontIndirectExW(penumlfex);
-			//TRACE(L"Handle = %x\n" , (int)h);
 		}
 
 
@@ -520,14 +502,10 @@ HFONT WINAPI IMPL_CreateFontIndirectExW(CONST ENUMLOGFONTEXDV *penumlfex)
 		}
 		else
 			TRACE(L"Normal font\n");
-		//bypass = true;
 		HFONT hf = ORIG_CreateFontIndirectExW(&mfont);
-		//	AddFontToFT(lplf->lfFaceName, lplf->lfWeight, !!lplf->lfItalic);
-		//}
 		if (hf && bForced) {
 			AddToCachedFont(hf, const_cast<WCHAR*>(penumlfex->elfEnumLogfontEx.elfLogFont.lfFaceName), lfOrg.lfFaceName);
 		}
-		//bypass = false;
 		TRACE(L"Create font %s handle %x\n", lfOrg.lfFaceName, static_cast<int>(reinterpret_cast<INT_PTR>(hf)));
 		return hf;
 }
@@ -607,7 +585,6 @@ BOOL WINAPI IMPL_ExtTextOutA(HDC hdc, int nXStart, int nYStart, UINT fuOptions, 
 		return ORIG_ExtTextOutA(hdc, nXStart, nYStart, fuOptions, lprc, lpString, cbString, lpDx);
 
 	//HDBENCHチート
-//		return ORIG_ExtTextOutA(hdc, nXStart, nYStart, fuOptions, lprc, lpString, cbString, lpDx);
 
 	LPWSTR lpszUnicode;
 	int bufferLength;
@@ -849,11 +826,6 @@ BOOL WINAPI IMPL_ExtTextOutW(HDC hdc, int nXStart, int nYStart, UINT fuOptions, 
 		}
 	}
 
-
-	//	return ORIG_ExtTextOutW(hdc, nXStart, nYStart, fuOptions, lprc, lpString, cbString, lpDx);
-	//	return ORIG_ExtTextOutW(hdc, nXStart, nYStart, fuOptions, lprc, lpString, cbString, lpDx);
-
-
 	COwnedCriticalSectionLock ownedSectionLock(1, COwnedCriticalSectionLock::OCS_DC);	//获取所有权，防止冲突
 	CBitmapCache& cache	= pTLInfo->BitmapCache();
 	CETOBitmap bmp(cache);
@@ -891,7 +863,6 @@ ETO_TRY();
 
 	int nSize=GetOutlineTextMetrics(hdc, 0, nullptr);
 	if (!nSize) {
-		//nSize = sizeof(OUTLINETEXTMETRIC);
 		ETO_THROW(ETOE_INVALIDHDC);
 	}	//耗时50-100ms
 
@@ -934,7 +905,6 @@ ETO_TRY();
 	}	//0ms
 
 	align = GetTextAlign(hdc);	// Get align
-	//	align &= ~TA_UPDATECP;
 	if(align & TA_UPDATECP) {
 		GetCurrentPositionEx(hdc, &curPos);
 	}
@@ -966,7 +936,6 @@ ETO_TRY();
 
 	if (bZoomedDC)
 	{
-		//DCTrans->SetSourceOffset(curPos.x, curPos.y);
 		curPos.x = DCTrans->TransformXAB(curPos.x);
 		curPos.y = DCTrans->TransformYAB(curPos.y);
 		lf.lfHeight = DCTrans->TransformYAB(lf.lfHeight);
@@ -976,7 +945,6 @@ ETO_TRY();
 		tm.tmAscent = DCTrans->TransformYAB(tm.tmAscent);
 		tm.tmDescent = DCTrans->TransformYAB(tm.tmDescent);
 		tm.tmAveCharWidth = DCTrans->TransformXAB(tm.tmAveCharWidth);
-// 			lf.lfWidth = tm.tmAveCharWidth;
 		if (lpDx && cbString)	//firefox uses coord Y of ETO_PDY to print vertical text
 		{
 			int szDx=fuOptions&ETO_PDY ? cbString*2:cbString;
@@ -993,7 +961,6 @@ ETO_TRY();
 
 	if(hbmpSrc && ORIG_GetObjectW(hbmpSrc, sizeof(BITMAP), &bm) && bm.bmBitsPixel <= 16) {
 		ETO_THROW(ETOE_MONO);	// ignore monochrome font, since freetype has really bad support of it.
-		//params.ftOptions |= FTO_MONO;
 	}
 
 	if(!params.IsMono() && policy->raster().shadowEnabled) {
@@ -1038,7 +1005,7 @@ ETO_TRY();
 			FTInfo.Dx[i]-=FTInfo.xBase;	// modify the start position of painting
 	}
 
-	//POINT destSize;	//LP下的大小和起始位置
+	//LP下的大小和起始位置
 
 	textSize.cx = width;
 	textSize.cy = FTInfo.y + tm.tmHeight;
@@ -1074,7 +1041,6 @@ ETO_TRY();
 		case TA_BASELINE:
 			rc.top = curPos.y - tm.tmAscent;
 			rc.bottom = curPos.y + tm.tmDescent + FTInfo.y;
-			//trace(L"ascent=%d descent=%d\n", metric.tmAscent, metric.tmDescent);
 			break;
 		case TA_BOTTOM:
 			rc.top = curPos.y - textSize.cy;
@@ -1085,22 +1051,16 @@ ETO_TRY();
 			rc.bottom = curPos.y + textSize.cy;
 			break;
 		}
-		//rc.bottom++;
 		destPos.x = rc.left;
 		destPos.y = rc.top;
 		drawSize.cx = textSize.cx;
 		drawSize.cy = rc.bottom - rc.top;
 	}
 
-	//trace(L"MovedCursor=%d %d\n", curPos.x, curPos.y);
-	//trace(L"TargetRect=%d %d %d %d\n", rc.left, rc.top, rc.right, rc.bottom);
-	//trace(L"DestPos=%dx%d Size=%dx%d\n", destPos.x, destPos.y, destSize.cx, destSize.cy);
-	//trace(L"CanvasPos=%dx%d Size=%dx%d\n", canvasPos.x, canvasPos.y, canvasSize.cx, canvasSize.cy);
-
 	if(drawSize.cx < 1 || drawSize.cy < 1) {
 		ETO_THROW(ETOE_NOAREA); //throw no area
 	}
-	//drawSize.cx += tm.tmMaxCharWidth;	//加上一个最大字体宽度
+	//加上一个最大字体宽度
 
 	//bitmap
 
@@ -1134,7 +1094,6 @@ ETO_TRY();
 
 		if(fillrect || GetBkMode(hdc) == OPAQUE) {
 			COLORREF  bgcolor = GetBkColor(hdc); //両方とも同じ背景色に
-			//	bgcolor = 0;
 			if ((bgcolor>>24)%2 || (bgcolor>>28)%2)
 				bgcolor = GetPaletteColor(hdc, bgcolor);
 			SetBkMode(hCanvasDC, OPAQUE);
@@ -1149,7 +1108,6 @@ ETO_TRY();
 			cache.FillSolidRect(bgcolor, &rc);
 
 			if(fillrect) {
-				//FillRect(hdc, lprc, (HBRUSH)GetCurrentObject(hdc, OBJ_BRUSH));
 				ORIG_ExtTextOutW(hdc, 0, 0, ETO_OPAQUE, lprc, nullptr, 0, nullptr);
 			}
 		}
@@ -1180,7 +1138,6 @@ ETO_TRY();
 	//setup
 	SetTextAlign(hCanvasDC, TA_LEFT | TA_TOP);
 	//debug
-	//Dbg_TraceExtTextOutW(nXStart, nYStart, fuOptions, lpString, cbString, lpDx);
 
 	//textout
 	SetTextColor(hCanvasDC, FTInfo.params->color);
@@ -1203,8 +1160,6 @@ ETO_TRY();
 		SetWorldTransform(hCanvasDC, &stdXfm);
 	}
 
-	//}
-	//GdiFlush();
 	if(align & TA_UPDATECP) {
 		if (!bZoomedDC)
 			MoveToEx(hdc, curPos.x, curPos.y, nullptr);

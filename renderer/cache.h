@@ -114,8 +114,6 @@ public:
 	}
 
 	void SetPixelV(int X, int Y, COLORREF rgb) {
-		// 	return;
-		// }
 		DWORD* lpPixels = reinterpret_cast<DWORD*>(m_lpPixels);
 		m_CurrentPixel = &lpPixels[Y * m_dibSize.cx + X];
 		SetCurrentPixel(rgb);

@@ -155,7 +155,7 @@ LPTSTR WINAPI PathCombine(LPTSTR pszDest, LPCTSTR pszDir, LPCTSTR pszFile)
 	return pszDest;
 }
 
-LPWSTR _StrDupExAtoW(LPCSTR pszMB, int cchMB /*= -1*/, LPWSTR pszStack /*= nullptr*/, int cchStack /*= 0*/, int* pcchWC /*= nullptr*/, int nACP)
+LPWSTR _StrDupExAtoW(LPCSTR pszMB, int cchMB, LPWSTR pszStack, int cchStack, int* pcchWC, int nACP)
 {
 	int _cchWC;
 	if (!pcchWC) {

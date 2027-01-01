@@ -100,12 +100,14 @@ function Test-OpenServiceRuntimePolicy {
             $failures.Add('service-runtime Windows installer entry point is missing.')
         } else {
             $windowsInstaller = Get-Content -LiteralPath $windowsInstallerPath -Raw
-            foreach ($entryPoint in @('run_bootstrap', 'run_uninstall')) {
-                $entryRegion = Get-OpenServiceFunctionRegion -Text $windowsInstaller -FunctionName $entryPoint
-                if (-not $entryRegion -or
-                    $entryRegion -notmatch "(?s)$recoveryCall.*?run_(?:install_bootstrap|uninstall_owned)_with\(") {
-                    $failures.Add("service-runtime Windows installer '$entryPoint' does not reconcile the runtime pointer with the exact service image before continuing.")
-                }
+            $bootstrap = Get-OpenServiceFunctionRegion -Text $windowsInstaller -FunctionName 'run_bootstrap'
+            if ($bootstrap -notmatch "(?s)$recoveryCall.*?run_install_bootstrap_with\(") {
+                $failures.Add('Bootstrap must recover both the runtime and profile before inspection.')
+            }
+            $uninstall = Get-OpenServiceFunctionRegion -Text $windowsInstaller -FunctionName 'run_uninstall'
+            if ($uninstall -notmatch '(?s)RuntimeInstaller::new\(paths\.clone\(\)\)\s*\.recover_runtime\(&manager\)\?;.*?run_uninstall_owned_with\(' -or
+                $uninstall -match 'recover_before_maintenance|ProfileStore|profile_activation_journal') {
+                $failures.Add('Uninstall must recover only the runtime before inspecting service ownership.')
             }
         }
 

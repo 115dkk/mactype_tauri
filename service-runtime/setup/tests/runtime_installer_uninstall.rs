@@ -10,7 +10,7 @@ use mactype_service_setup::{ProfileStore, RuntimeInstaller};
 
 use support::{DeployFixture, payload, test_paths};
 #[test]
-fn uninstall_removes_only_a_fully_receipted_runtime_and_preserves_program_data_profiles() {
+fn uninstall_preserves_profiles_and_an_unreadable_profile_journal() {
     let (base, paths) = test_paths();
     let profile_bytes = b"[General]\r\nGammaValue=1.4\r\n";
     let generation = ProfileStore::new(paths.clone())
@@ -35,7 +35,13 @@ fn uninstall_removes_only_a_fully_receipted_runtime_and_preserves_program_data_p
     )
     .unwrap();
     let active_pointer = fs::read(paths.active_profile()).unwrap();
+    fs::create_dir(paths.profile_activation_journal()).unwrap();
+    let foreign = paths.profile_activation_journal().join("foreign");
+    fs::write(&foreign, b"not a journal").unwrap();
 
+    installer
+        .recover_runtime(&support::PreviousBinding)
+        .unwrap();
     assert!(
         installer
             .remove_receipted_installation_after(|| Ok(()))
@@ -43,6 +49,7 @@ fn uninstall_removes_only_a_fully_receipted_runtime_and_preserves_program_data_p
     );
 
     assert!(!paths.service_root().exists());
+    assert_eq!(fs::read(foreign).unwrap(), b"not a journal");
     assert_eq!(fs::read(paths.active_profile()).unwrap(), active_pointer);
     assert_eq!(
         fs::read(

@@ -60,7 +60,7 @@ Reboot, multi-session, AppInit, and migration remain `UNKNOWN` until their dispa
 - `bootstrap-install-preserve-run-state` (installer only) deploys the runtime and registers the Auto/LocalSystem service like `bootstrap-install`, but publishes no profile on a fresh install and starts only a service that was observed running. A never-started install is the supported stopped state described above.
 - `rollback` changes the active profile generation and keeps the displaced generation as the next rollback target.
 - `restore-runtime` uses the protected migration runtime pin; it is not a general version selector.
-- If an activation or repair journal exists, every mutating verb first runs durable recovery. Do not delete journals manually.
+- Mutating verbs, including bootstrap, first recover pending runtime transactions and then profile activation. The exception is `uninstall-owned`: it recovers only the runtime and leaves protected profiles and their journal untouched, even if the journal is unreadable. Do not delete journals manually.
 - A foreign SCM identity is not repairable by this program. Preserve it and report the exact mismatch; configuration drift on an owned service is repairable.
 
 ## Incident handling

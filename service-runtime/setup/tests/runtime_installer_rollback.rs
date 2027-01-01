@@ -94,7 +94,7 @@ fn failed_commit_releases_receipt_after_confirming_previous_binding_and_pointer(
 }
 
 #[test]
-fn maintenance_recovers_a_pending_profile_before_bootstrap_or_uninstall_inspection() {
+fn bootstrap_recovers_a_pending_profile_before_inspection() {
     use mactype_service_contract::SourceMetadata;
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());

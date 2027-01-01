@@ -25,7 +25,7 @@ pub fn run_uninstall() -> Result<UninstallOutcome, SetupError> {
     let paths = known_folders::machine_paths()?;
     preflight::validate_and_harden_installer_root(&paths)?;
     let manager = scm::ServiceManager::connect(paths.service_root().to_owned())?;
-    RuntimeInstaller::new(paths.clone()).recover_before_maintenance(&manager)?;
+    RuntimeInstaller::new(paths.clone()).recover_runtime(&manager)?;
     run_uninstall_owned_with(&mut WindowsInstallerBackend::new(paths, manager))
 }
 

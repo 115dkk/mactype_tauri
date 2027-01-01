@@ -129,7 +129,7 @@ impl RuntimeInstaller {
         Ok(())
     }
 
-    fn recover_runtime(
+    pub fn recover_runtime(
         &self,
         service: &impl RuntimeService,
     ) -> Result<Option<InstalledRuntime>, SetupError> {

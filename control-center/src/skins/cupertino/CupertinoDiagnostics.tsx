@@ -45,7 +45,7 @@ export function CupertinoDiagnostics({ shell }: { shell: ShellProps }) {
 
       <CupertinoSection title={t("diagnostics.components")}>
         <CupertinoGroup dataKind="components">
-          <CupertinoRow title="Control Center" value={<code>0.1.0</code>} />
+          <CupertinoRow title="Control Center" value={<code>{model.appVersion}</code>} />
           <CupertinoRow title={t("diagnostics.core")} value={<code>{shell.installation.status.coreVersion ?? t("diagnostics.unknown")}</code>} />
         </CupertinoGroup>
       </CupertinoSection>

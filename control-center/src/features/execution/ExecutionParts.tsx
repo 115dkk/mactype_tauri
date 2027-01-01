@@ -1,6 +1,7 @@
 import { useI18n } from "../../i18n/i18n";
 import { AlertTriangle, Check, FileClock, FileCode2, FolderOpen, LogOut, Play, PowerOff, RefreshCw, ShieldAlert, Trash2, Upload, UserPlus, Wrench } from "lucide-react";
 import { isLegacyMigration, type ExecutionModel } from "./useExecutionModel";
+import type { ServiceSummaryNoticeKind } from "../../app/executionViewModel";
 
 interface PartProps {
   model: ExecutionModel;
@@ -93,13 +94,29 @@ export function LegacyTrayConflict({ model }: PartProps) {
   );
 }
 
+const noticeIcons = {
+  "appinit-conflict": ShieldAlert,
+  "configuration-drift": Wrench,
+  "foreign-service": ShieldAlert,
+  "legacy-service": AlertTriangle,
+  "legacy-service-foreign": ShieldAlert,
+  "legacy-service-uncertain": AlertTriangle,
+  migration: Upload,
+  "profile-mismatch": FileClock,
+  repair: Wrench,
+  "removal-pending": Trash2,
+  "restart-pending": RefreshCw,
+  upgrade: Upload,
+} satisfies Record<ServiceSummaryNoticeKind, typeof ShieldAlert>;
+
 export function ServiceSummaryNotice({ model }: PartProps) {
   const { t } = useI18n();
   const { notice } = model.service.serviceSummary;
-  if (!notice) return null;
+  if (!notice || model.legacy.legacyTrayResolution) return null;
+  const Icon = noticeIcons[notice.kind];
   return (
     <div className="service-summary-notice" data-kind={notice.kind} data-prominent-exception>
-      {notice.kind === "repair" ? <Wrench aria-hidden="true" size={19} /> : <ShieldAlert aria-hidden="true" size={19} />}
+      <Icon aria-hidden="true" size={19} />
       <div className="service-summary-notice-copy">
         <strong>{t(notice.titleKey)}</strong>
         {notice.descriptionKey && <p>{t(notice.descriptionKey)}</p>}
@@ -109,27 +126,32 @@ export function ServiceSummaryNotice({ model }: PartProps) {
 }
 
 export function ServiceSummaryNoticeAndActions({ model }: PartProps) {
-  const { t } = useI18n();
-  const { serviceSummary } = model.service;
   return (
     <>
       <ServiceSummaryNotice model={model} />
-      <div className="service-summary-actions">
-        {serviceSummary.actions.map((action) => (
-          <button
-            className={`button ${action.tone === "primary" ? "primary" : "secondary"}${action.tone === "danger" ? " danger" : ""}`}
-            disabled={!action.enabled}
-            key={action.command}
-            onClick={() => model.service.runSummaryAction(action.command)}
-            ref={action.command === "migrate-from-legacy" ? model.migration.migrationTriggerRef : undefined}
-            type="button"
-          >
-            {model.service.serviceBusy === action.command ? t("execution.serviceWorking") : t(action.labelKey)}
-          </button>
-        ))}
-      </div>
+      <ServiceSummaryActions model={model} />
     </>
   );
+}
+
+export function ServiceSummaryActions({ model }: PartProps) {
+  return <div className="service-summary-actions"><ServiceSummaryButtons model={model} /></div>;
+}
+
+export function ServiceSummaryButtons({ model }: PartProps) {
+  const { t } = useI18n();
+  return model.service.serviceSummary.actions.map((action) => (
+    <button
+      className={`button ${action.tone === "primary" ? "primary" : "secondary"}${action.tone === "danger" ? " danger" : ""}`}
+      disabled={!action.enabled}
+      key={action.command}
+      onClick={() => model.service.runSummaryAction(action.command)}
+      ref={action.command === "migrate-from-legacy" ? model.migration.migrationTriggerRef : undefined}
+      type="button"
+    >
+      {model.service.serviceBusy === action.command ? t("execution.serviceWorking") : t(action.labelKey)}
+    </button>
+  ));
 }
 
 export function ServicePackageNotice({ model }: PartProps) {

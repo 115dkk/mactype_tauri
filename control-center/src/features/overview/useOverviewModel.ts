@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { projectExecutionView, type ExecutionViewModel } from "../../app/executionViewModel";
 import { useExecutionStatus } from "../../app/useExecutionStatus";
+import { appVersion } from "../../app/appVersion";
 import type { EventRecord, ExecutionStatus } from "../../app/model";
 import { runtime } from "../../app/runtimeAdapter";
 import { useI18n } from "../../i18n/i18n";
@@ -74,6 +75,7 @@ export function useOverviewModel({ execution: suppliedExecution, activityLimit =
     activeProfileName,
     activities,
     activityMessage,
+    appVersion,
     execution,
     expanded,
     folderMessage,

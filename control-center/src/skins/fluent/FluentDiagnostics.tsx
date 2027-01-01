@@ -47,7 +47,7 @@ export function FluentDiagnostics({ shell }: { shell: ShellProps }) {
 
       <FluentSection title={t("diagnostics.components")}>
         <FluentCards>
-          <FluentCard action={<FluentState><code>0.1.0</code></FluentState>} icon={<Package aria-hidden="true" size={20} strokeWidth={1.6} />} title="Control Center" />
+          <FluentCard action={<FluentState><code>{model.appVersion}</code></FluentState>} icon={<Package aria-hidden="true" size={20} strokeWidth={1.6} />} title="Control Center" />
           <FluentCard action={<FluentState><code>{shell.installation.status.coreVersion ?? t("diagnostics.unknown")}</code></FluentState>} icon={<Package aria-hidden="true" size={20} strokeWidth={1.6} />} title={t("diagnostics.core")} />
         </FluentCards>
       </FluentSection>

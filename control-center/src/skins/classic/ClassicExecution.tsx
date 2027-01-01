@@ -1,12 +1,12 @@
 import { useI18n } from "../../i18n/i18n";
-import { AlertTriangle, Check, ChevronDown, FileCode2, ListChecks, Power, PowerOff, RefreshCw, ServerCog, ShieldAlert, Wrench } from "lucide-react";
-import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, SystemServiceControls, SystemServiceDetails } from "../../features/execution/ExecutionParts";
+import { AlertTriangle, Check, ChevronDown, FileCode2, ListChecks, Power, PowerOff, RefreshCw, ServerCog, ShieldAlert } from "lucide-react";
+import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryNoticeAndActions, SystemServiceControls, SystemServiceDetails } from "../../features/execution/ExecutionParts";
 import { useExecutionModel } from "../../features/execution/useExecutionModel";
 
 export function ClassicExecution({ ciSmoke = false, onReady }: { ciSmoke?: boolean; onReady?: () => void }) {
   const model = useExecutionModel({ ciSmoke, onReady });
   const { t } = useI18n();
-  const { status, serviceSummary, systemInjectionAction, serviceStateText, serviceBusy } = model.service;
+  const { status, serviceSummary, systemInjectionAction, serviceStateText } = model.service;
 
   return (
     <section className="page view-enter" aria-labelledby="execution-title">
@@ -28,33 +28,7 @@ export function ClassicExecution({ ciSmoke = false, onReady }: { ciSmoke?: boole
             <dd>{serviceSummary.tone === "normal" ? <Check className="success" aria-hidden="true" size={18} /> : serviceSummary.tone === "neutral" ? <PowerOff className="neutral-status" aria-hidden="true" size={18} /> : <AlertTriangle className="warning" aria-hidden="true" size={18} />}{t(serviceSummary.statusKey)}</dd>
           </div>
         </dl>
-        {model.legacy.legacyTrayResolution ? <LegacyTrayConflict model={model} /> : (
-          <>
-            {serviceSummary.notice && (
-              <div className="service-summary-notice" data-kind={serviceSummary.notice.kind} data-prominent-exception>
-                {serviceSummary.notice.kind === "repair" ? <Wrench aria-hidden="true" size={19} /> : <ShieldAlert aria-hidden="true" size={19} />}
-                <div className="service-summary-notice-copy">
-                  <strong>{t(serviceSummary.notice.titleKey)}</strong>
-                  {serviceSummary.notice.descriptionKey && <p>{t(serviceSummary.notice.descriptionKey)}</p>}
-                </div>
-              </div>
-            )}
-            <div className="service-summary-actions">
-              {serviceSummary.actions.map((action) => (
-                <button
-                  className={`button ${action.tone === "primary" ? "primary" : "secondary"}${action.tone === "danger" ? " danger" : ""}`}
-                  disabled={!action.enabled}
-                  key={action.command}
-                  onClick={() => model.service.runSummaryAction(action.command)}
-                  ref={action.command === "migrate-from-legacy" ? model.migration.migrationTriggerRef : undefined}
-                  type="button"
-                >
-                  {serviceBusy === action.command ? t("execution.serviceWorking") : t(action.labelKey)}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
+        {model.legacy.legacyTrayResolution ? <LegacyTrayConflict model={model} /> : <ServiceSummaryNoticeAndActions model={model} />}
       </section>
 
       <div className="service-rows">

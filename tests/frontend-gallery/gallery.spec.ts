@@ -2554,15 +2554,32 @@ for (const legacyState of ["running", "stopped", "start-pending", "stop-pending"
   });
 }
 
-test("a foreign same-name service is prominent without exposing an unsafe action", async ({ page }) => {
-  await page.goto("/?view=execution&gallery=1&lang=en&system-service=foreign-service", { waitUntil: "networkidle" });
+const packageVersion = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, "../../control-center/package.json"), "utf8"),
+).version as string;
 
-  const summary = page.locator("[data-service-summary]");
-  await expect(summary).toContainText("A service with the same name has a different configuration");
-  await expect(summary.locator("[data-prominent-exception]")).toHaveAttribute("data-kind", "foreign-service");
-  await expect(summary.getByRole("button")).toHaveCount(0);
-  await expect(page.getByText("Manage service", { exact: true })).toBeHidden();
-});
+for (const skin of gallerySkins) {
+  test(`${skin} shows a prominent foreign-service notice without unsafe actions`, async ({ page }, testInfo) => {
+    await page.goto(`/?view=execution&gallery=1&lang=en&skin=${skin}&system-service=foreign-service`, { waitUntil: "networkidle" });
+    const summary = page.locator("[data-service-summary]");
+    const notice = summary.locator("[data-prominent-exception]");
+    await expect(notice).toHaveAttribute("data-kind", "foreign-service");
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("A service with the same name has a different configuration");
+    await expect(summary.getByRole("button")).toHaveCount(0);
+    if (skin === "classic") await expect(page.getByText("Manage service", { exact: true })).toBeHidden();
+    await page.screenshot({ path: path.join(galleryRoot, `${testInfo.project.name}-${skin}-foreign-service.png`), fullPage: true });
+  });
+
+  test(`${skin} displays the Control Center package version`, async ({ page }) => {
+    await page.goto(`/?view=diagnostics&gallery=1&lang=en&skin=${skin}`, { waitUntil: "networkidle" });
+    await expect(page.getByText(packageVersion, { exact: true }).and(page.locator("code"))).toBeVisible();
+    if (skin === "console") {
+      await page.goto("/?view=overview&gallery=1&lang=en&skin=console", { waitUntil: "networkidle" });
+      await expect(page.getByTestId("app-statusbar")).toContainText(`Control Center ${packageVersion}`);
+    }
+  });
+}
 
 test.describe("shared a foreign legacy service and pending removal cannot hide in Details", () => {
   test.describe.configure({ mode: "parallel" });

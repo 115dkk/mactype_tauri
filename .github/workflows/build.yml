@@ -58,6 +58,15 @@ jobs:
       - name: Build and verify x64 marker targets
         shell: pwsh
         run: tools/service-probe/tests/Test-ProbeContract.ps1 -Architecture x64 -BuildRoot build/service-probe
+      - name: Verify the legacy service characterization harness
+        shell: pwsh
+        run: |
+          $tests = 'tools/service-characterization/tests'
+          $probes = (Resolve-Path build/service-probe/x64/Release).Path
+          & "$tests/Test-BaselineContract.ps1"
+          & "$tests/Test-MatrixPlanContract.ps1"
+          & "$tests/Test-MatrixExecuteContract.ps1" -ProbeDirectory $probes
+          & "$tests/Test-CompareContract.ps1" -ProbeDirectory $probes
       - name: Prove that one named core renders beside another on x86 and x64
         shell: pwsh
         run: |

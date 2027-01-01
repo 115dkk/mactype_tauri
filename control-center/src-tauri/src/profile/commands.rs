@@ -294,6 +294,26 @@ fn reveal_file(_path: &Path) -> Result<(), String> {
 }
 
 #[cfg(feature = "ci-smoke")]
+fn ci_replacement(
+    deletion: Result<Option<ProfileSnapshot>, CommandError>,
+) -> Result<ProfileSnapshot, String> {
+    deletion
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "deleting the open duplicate did not select a replacement".to_owned())
+}
+
+#[cfg(all(test, feature = "ci-smoke"))]
+#[test]
+fn smoke_deletion_reports_the_run_profile_code() {
+    let failure = CommandError::new(Code::RunProfileUnknown, "cannot read reference");
+    let message = ci_replacement(Err(failure)).err().unwrap();
+    assert_eq!(
+        message,
+        "control-center-run-profile-unknown: cannot read reference"
+    );
+}
+
+#[cfg(feature = "ci-smoke")]
 pub(super) fn ci_verify_profile_workflow(state: &ProfileState) -> Result<(), String> {
     use crate::bounded_io::read_bounded_file;
 
@@ -332,7 +352,7 @@ pub(super) fn ci_verify_profile_workflow(state: &ProfileState) -> Result<(), Str
         return Err("saved Phase 3 profile did not reopen with the expected values".to_owned());
     }
     let installation =
-        installation_root().ok_or_else(|| CommandError::installation_not_found().detail)?;
+        installation_root().ok_or_else(|| CommandError::installation_not_found().to_string())?;
     let (source_path, encoded) = state.active_payload()?;
     let applied = execution::apply_profile(&installation, &source_path, &encoded)?;
     let applied_root = PathBuf::from(&applied.runtime_root);
@@ -371,9 +391,7 @@ pub(super) fn ci_verify_profile_workflow(state: &ProfileState) -> Result<(), Str
     let (original_source, original_encoded) = state.active_payload()?;
     execution::apply_profile(&installation, &original_source, &original_encoded)?;
     open_profile(path.to_string_lossy().into_owned(), state)?;
-    let deleted = delete_profile(path.to_string_lossy().into_owned(), state)
-        .map_err(|error| error.detail)?
-        .ok_or_else(|| "deleting the open duplicate did not select a replacement".to_owned())?;
+    let deleted = ci_replacement(delete_profile(path.to_string_lossy().into_owned(), state))?;
     let expected = fs::canonicalize(&original_path).map_err(|error| error.to_string())?;
     let returned = fs::canonicalize(&deleted.path).map_err(|error| error.to_string())?;
     let current = current_profile(state)?

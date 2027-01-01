@@ -503,14 +503,13 @@ pub(crate) fn observe_machine_on_tray_login()
     ))
 }
 
-pub(crate) fn apply_system_injection_from_tray_menu() -> Result<(), String> {
+pub(crate) fn apply_system_injection_from_tray_menu() -> Result<(), CommandError> {
     if system_injection_paused() {
-        return Err("system injection is paused".to_owned());
+        return Err("system injection is paused".to_owned().into());
     }
-    ensure_active_runtime().map_err(|error| error.detail)?;
+    ensure_active_runtime()?;
     let profile = active_system_profile_payload()?;
-    let effect = crate::machine_integration::designate_run_profile(&profile)
-        .map_err(|error| error.detail)?;
+    let effect = crate::machine_integration::designate_run_profile(&profile)?;
     record_system_injection_choice(true)?;
     if effect == DesignationEffect::Live {
         let current = status(installation_root().as_deref());

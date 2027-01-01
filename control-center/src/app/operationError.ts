@@ -25,7 +25,7 @@ function knownCode(code: unknown): code is keyof typeof messages {
 
 export function commandDetail(caught: unknown): never {
   if (caught && typeof caught === "object" && "detail" in caught && typeof caught.detail === "string") {
-    throw new Error(caught.detail);
+    throw Object.assign(new Error(caught.detail), caught);
   }
   throw caught;
 }

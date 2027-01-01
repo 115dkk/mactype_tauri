@@ -179,6 +179,7 @@ fn run_background(app: AppHandle<Wry>, action: TrayBackgroundAction) {
         TrayBackgroundAction::Login => execution::observe_machine_on_tray_login()
             .and_then(|_| execution::launch_registered_targets().map(|_| ())),
         TrayBackgroundAction::Apply => execution::apply_system_injection_from_tray_menu()
+            .map_err(|error| error.to_string())
             .and_then(|()| execution::launch_registered_targets().map(|_| ())),
     };
     if let Err(error) = result {

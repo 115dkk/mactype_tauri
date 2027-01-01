@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { operationErrorMessage } from "../src/app/operationError.ts";
+import { commandDetail, operationErrorMessage } from "../src/app/operationError.ts";
 
 test("command codes select messages without interpreting the detail", () => {
   const t = key => key;
@@ -20,4 +20,7 @@ test("command codes select messages without interpreting the detail", () => {
     assert.equal(operationErrorMessage({ code, detail }, t, "fallback"), expected);
   }
   assert.equal(operationErrorMessage(new Error(detail), t), detail);
+  assert.throws(() => commandDetail({ code: "installation-not-found", detail }), {
+    code: "installation-not-found", detail, message: detail,
+  });
 });

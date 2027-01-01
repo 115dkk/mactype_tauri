@@ -48,6 +48,7 @@ pub(super) fn render_setting_value(
 
 pub(super) fn render_advanced_profile(
     profile: AdvancedProfile,
+    shadow_changed: bool,
 ) -> Result<RenderedAdvancedProfile, String> {
     let AdvancedProfile {
         shadow,
@@ -56,7 +57,10 @@ pub(super) fn render_advanced_profile(
         font_substitutes,
         font_substitute_bold_pairs,
     } = profile;
-    let shadow = shadow.map(render_shadow).transpose()?;
+    let shadow = shadow
+        .filter(|_| shadow_changed)
+        .map(render_shadow)
+        .transpose()?;
     let lcd_filter_weight = lcd_filter_weight
         .as_deref()
         .map(|values| render_vector(values, 5, 0, 255, "LCD filter weight", ","))
@@ -165,6 +169,9 @@ fn render_vector(
 }
 
 fn render_shadow(value: ShadowSetting) -> Result<String, String> {
+    if !(-128..=128).contains(&value.offset_x) || !(-128..=128).contains(&value.offset_y) {
+        return Err("shadow offset is outside its supported range".to_owned());
+    }
     if !(0..=255).contains(&value.dark_alpha)
         || !(0..=255).contains(&value.light_alpha)
         || value.dark_color > 0xFFFFFF

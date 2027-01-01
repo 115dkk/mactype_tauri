@@ -1,12 +1,17 @@
 import type * as Model from "../src/app/model";
 import type { CommandError } from "../src/app/operationError";
 
+type Variants<T extends { state: string }> = {
+  [V in T as V["state"]]: V;
+};
+
 interface Payloads {
   error: CommandError;
   launch: Model.LaunchContext;
   installation: Model.InstallationStatus;
   republish: Model.RepublishOutcome;
-  processError: Model.LegacyTrayProcessState;
+  processStates: Omit<Variants<Model.LegacyTrayProcessState>, "trusted-current-session">;
+  startupStates: Omit<Variants<Model.LegacyTrayStartupState>, "detected">;
   expectedIdentity: Model.ExpectedLegacyTrayIdentity;
   actions: Model.SystemServiceAction[];
   candidate: Model.ManualLaunchCandidate;
@@ -55,7 +60,17 @@ export const payloads = {
       "sessionTargets": [{ "target": "app.exe", "arguments": ["file"] }]
     }
   },
-  "processError": { "state": "unknown", "error": { "code": "unknown", "message": "Denied", "win32_error": 5 } },
+  "processStates": {
+    "absent": { "state": "absent" },
+    "trusted-other-session": { "state": "trusted-other-session", "sessionId": 2, "path": "MacTray.exe" },
+    "untrusted-same-name": { "state": "untrusted-same-name", "sessionId": 3, "path": "Other/MacTray.exe" },
+    "unknown": { "state": "unknown", "error": { "code": "unknown", "message": "Denied", "win32_error": 5 } }
+  },
+  "startupStates": {
+    "absent": { "state": "absent" },
+    "untrusted": { "state": "untrusted", "entries": [{ "sourceKind": "local-machine-run32", "displayName": "Tray", "targetPath": "Other/MacTray.exe" }] },
+    "unknown": { "state": "unknown", "error": { "code": "unknown", "message": "Denied", "win32_error": 5 } }
+  },
   "expectedIdentity": { "pid": 1, "creationTime": "133700000000000001", "path": "MacTray.exe" },
   "actions": ["install","upgrade","repair","remove","start","stop","publish-profile","migrate-from-legacy","migrate-from-legacy-on-restart","remove-legacy"],
   "candidate": { "pid": 2, "name": "app", "path": "app.exe", "windowTitle": "File" },

@@ -30,7 +30,12 @@ fn invoke_payloads_match_typescript() {
     round_trip::<app::LaunchContext>(&wire["launch"]);
     round_trip::<preview::InstallationStatus>(&wire["installation"]);
     round_trip::<execution::RepublishOutcome>(&wire["republish"]);
-    round_trip::<machine_integration::LegacyTrayProcessState>(&wire["processError"]);
+    for process in wire["processStates"].as_object().unwrap().values() {
+        round_trip::<machine_integration::LegacyTrayProcessState>(process);
+    }
+    for startup in wire["startupStates"].as_object().unwrap().values() {
+        round_trip::<machine_integration::LegacyTrayStartupState>(startup);
+    }
     round_trip::<machine_integration::LegacyTrayExitRequest>(&wire["expectedIdentity"]);
     round_trip::<Vec<machine_integration::PublicMachineAction>>(&wire["actions"]);
     round_trip::<execution::ManualLaunchCandidate>(&wire["candidate"]);

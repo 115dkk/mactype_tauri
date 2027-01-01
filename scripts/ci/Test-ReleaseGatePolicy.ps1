@@ -93,13 +93,13 @@ function Test-ReleaseGatePolicy {
         $failures.Add('Main snapshot publication is not restricted to successful main pushes.')
     }
 
-    $galleryDownload = @(
-        Get-WorkflowStep -Job $releaseJob -Uses 'actions/download-artifact@v8' |
-            Where-Object { $_.With.name -eq 'release-frontend-window-gallery' }
-    ) | Select-Object -First 1
-    if (-not $galleryDownload) {
+    $artifactDownload = @(Get-WorkflowStep -Job $releaseJob `
+        -NameLike 'Download validated release artifacts') | Select-Object -First 1
+    if (-not $artifactDownload -or
+        -not $artifactDownload.Run.Contains('gh run download') -or
+        -not $artifactDownload.Run.Contains('--name release-frontend-window-gallery')) {
         $failures.Add('Main snapshot publication does not download the validated frontend gallery artifact.')
-    } elseif ($galleryDownload.With.path -ne 'gallery-artifact') {
+    } elseif (-not $artifactDownload.Run.Contains('--dir gallery-artifact')) {
         $failures.Add('Validated frontend gallery is not downloaded to the bounded selection input.')
     }
 
@@ -129,10 +129,17 @@ function Test-ReleaseGatePolicy {
         $publishedAssets = @()
     } else {
         $publishedAssets = @(
-            ([string] $publicationStep.With.files).Split("`n") |
-                Where-Object { $_ -like 'release/gallery/*.png' } |
-                ForEach-Object { [IO.Path]::GetFileName($_) }
+            [regex]::Matches(
+                $publicationStep.Run,
+                'release/gallery/(?<asset>[A-Za-z0-9.-]+\.png)'
+            ) |
+                ForEach-Object { $_.Groups['asset'].Value } |
+                Select-Object -Unique
         )
+        if ($publicationStep.Uses -or
+            -not $publicationStep.Run.Contains('gh release create')) {
+            $failures.Add('Automatic pre-release publication must use the runner GitHub CLI without a remote action.')
+        }
     }
 
     foreach ($assetSet in @(

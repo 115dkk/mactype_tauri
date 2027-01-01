@@ -25,7 +25,6 @@ $supportedMajor = @{
     'actions/download-artifact'    = 8
     'microsoft/setup-msbuild'      = 3
     'pnpm/action-setup'            = 6
-    'softprops/action-gh-release'  = 3
     'github/codeql-action/init'    = 4
     'github/codeql-action/analyze' = 4
 }

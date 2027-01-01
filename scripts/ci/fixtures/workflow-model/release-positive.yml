@@ -46,10 +46,11 @@ jobs:
     if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-frontend-window-gallery
-          path: gallery-artifact
+      - name: Download validated release artifacts
+        run: |-
+          gh run download "$GITHUB_RUN_ID" \
+            --name release-frontend-window-gallery \
+            --dir gallery-artifact
       - name: Select the bounded release gallery
         run: |-
           $assets = @(
@@ -60,11 +61,10 @@ jobs:
             'mobile-390-overview-ar.png'
           )
       - name: Publish automatic pre-release
-        uses: softprops/action-gh-release@v3
-        with:
-          files: |-
-            release/gallery/desktop-1280-overview-en.png
-            release/gallery/desktop-1280-execution-ready-en.png
-            release/gallery/desktop-1280-execution-migration-available-en.png
-            release/gallery/desktop-1280-profiles-zh-CN.png
+        run: |-
+          gh release create control-center-ci-1 \
+            release/gallery/desktop-1280-overview-en.png \
+            release/gallery/desktop-1280-execution-ready-en.png \
+            release/gallery/desktop-1280-execution-migration-available-en.png \
+            release/gallery/desktop-1280-profiles-zh-CN.png \
             release/gallery/mobile-390-overview-ar.png

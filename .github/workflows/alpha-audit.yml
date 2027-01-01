@@ -28,15 +28,17 @@
 #      variables and the Console federation rule for this file date from the
 #      API period and are no longer read.
 #   2. Actions workflow permissions set to "Read and write permissions".
-#   3. Nothing vendored for the skills. Each run installs the 115dkk-skills
-#      plugin from the default branch of its marketplace, 115dkk/agent-skills
-#      (public, so no token), and the prompt calls
+#   3. Nothing vendored for the skills. CLAUDE_CODE_TARBALL_SHA256 is a
+#      repository variable containing the reviewed SHA-256 digest for the
+#      exact Claude Code version below, and AUDIT_SKILLS_COMMIT is a repository
+#      variable containing the reviewed 40-character commit from the public
+#      115dkk/agent-skills marketplace. The prompt calls
 #      /115dkk-skills:improve-codebase-architecture and
-#      /115dkk-skills:tech-debt-audit. It is deliberately unpinned (the
-#      plugin manifest pins no version either) so the audit runs what the
-#      maintainer uses; the issue body records the commit it ran. Both skills
-#      are self-contained and model-invocable, so nothing has to be unlocked
-#      before the session can run them. .github/audit-skills on
+#      /115dkk-skills:tech-debt-audit. Both values fail closed before any
+#      downloaded code executes, and rotation therefore requires an explicit
+#      review instead of following a publisher-controlled moving ref. Both
+#      skills are self-contained and model-invocable, so nothing has to be
+#      unlocked before the session can run them. .github/audit-skills on
 #      codex/alpha-plus-dll is no longer read.
 #   4. A push path to codex/alpha-plus-dll for the commit-baseline job.
 #      TECH_DEBT_AUDIT.md is committed to that branch after every audit and
@@ -91,13 +93,14 @@ on:
         default: false
 
 permissions:
-  contents: write
-  issues: write
+  contents: read
 
 env:
   AUDIT_REF: codex/alpha-plus-dll
-  # Claude Code knows this model from 2.1.321 on; the CLI installs below are
-  # unpinned, so every run gets a release that has it.
+  # Claude Code knows this model from 2.1.321 on. The tarball digest is kept in
+  # a repository variable so rotating this immutable version is an explicit
+  # reviewed configuration change rather than a publisher-controlled update.
+  CLAUDE_CODE_VERSION: '2.1.321'
   AUDIT_MODEL: claude-mythos-5-2
   # The audit starts only with more than this share of the weekly Fable
   # allowance left (check-quota job).
@@ -177,7 +180,22 @@ jobs:
           node-version: 24
 
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code
+        env:
+          CLAUDE_CODE_TARBALL_SHA256: ${{ vars.CLAUDE_CODE_TARBALL_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CLAUDE_CODE_TARBALL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::CLAUDE_CODE_TARBALL_SHA256 must contain the reviewed lowercase SHA-256 digest for @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}."
+            exit 1
+          fi
+          package=$(npm pack "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" --ignore-scripts --json | jq -er '.[0].filename')
+          actual=$(sha256sum "$package" | awk '{print $1}')
+          if [ "$actual" != "$CLAUDE_CODE_TARBALL_SHA256" ]; then
+            echo "::error::Claude Code tarball digest mismatch: expected ${CLAUDE_CODE_TARBALL_SHA256}, got ${actual}."
+            exit 1
+          fi
+          npm install --global "./$package"
+          rm -f "$package"
 
       # The subscription token goes to this step and the audit step only.
       - name: Check the weekly Fable allowance
@@ -265,6 +283,9 @@ jobs:
     # toolchain the session finds is the toolchain CI builds with.
     runs-on: windows-2022
     timeout-minutes: 240
+    outputs:
+      audited_sha: ${{ steps.head.outputs.sha }}
+      plugin_ref: ${{ steps.skills.outputs.plugin_ref }}
     defaults:
       run:
         # Git Bash, which is also what Claude Code's own shell tool reaches
@@ -275,6 +296,7 @@ jobs:
         with:
           ref: codex/alpha-plus-dll
           fetch-depth: 0
+          persist-credentials: false
 
       # The checkpoint tag goes on this commit, not on whatever HEAD is after
       # the session: a session that commits must not move the tag onto code
@@ -294,7 +316,22 @@ jobs:
           cache-dependency-path: control-center/pnpm-lock.yaml
 
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code
+        env:
+          CLAUDE_CODE_TARBALL_SHA256: ${{ vars.CLAUDE_CODE_TARBALL_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CLAUDE_CODE_TARBALL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::CLAUDE_CODE_TARBALL_SHA256 must contain the reviewed lowercase SHA-256 digest for @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}."
+            exit 1
+          fi
+          package=$(npm pack "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" --ignore-scripts --json | jq -er '.[0].filename')
+          actual=$(sha256sum "$package" | awk '{print $1}')
+          if [ "$actual" != "$CLAUDE_CODE_TARBALL_SHA256" ]; then
+            echo "::error::Claude Code tarball digest mismatch: expected ${CLAUDE_CODE_TARBALL_SHA256}, got ${actual}."
+            exit 1
+          fi
+          npm install --global "./$package"
+          rm -f "$package"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -317,16 +354,40 @@ jobs:
 
       - name: Install audit skills
         id: skills
+        env:
+          AUDIT_SKILLS_COMMIT: ${{ vars.AUDIT_SKILLS_COMMIT }}
         run: |
           set -euo pipefail
 
-          # Both audit skills come from the 115dkk-skills plugin, fetched
-          # fresh on every run (requirement 3 in the header).
-          claude plugin marketplace add 115dkk/agent-skills
+          if [[ ! "$AUDIT_SKILLS_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::AUDIT_SKILLS_COMMIT must contain the reviewed 40-character commit for 115dkk/agent-skills."
+            exit 1
+          fi
+
+          # Fetch only the reviewed immutable marketplace commit before the
+          # OAuth-bearing audit step can run (requirement 3 in the header).
+          PLUGIN_SOURCE="$RUNNER_TEMP/agent-skills"
+          git init "$PLUGIN_SOURCE"
+          git -C "$PLUGIN_SOURCE" remote add origin https://github.com/115dkk/agent-skills.git
+          git -C "$PLUGIN_SOURCE" fetch --depth 1 origin "$AUDIT_SKILLS_COMMIT"
+          git -C "$PLUGIN_SOURCE" -c advice.detachedHead=false checkout --detach FETCH_HEAD
+          PLUGIN_SHA=$(git -C "$PLUGIN_SOURCE" rev-parse HEAD)
+          if [ "$PLUGIN_SHA" != "$AUDIT_SKILLS_COMMIT" ]; then
+            echo "::error::Audit skills resolved to ${PLUGIN_SHA}, expected ${AUDIT_SKILLS_COMMIT}."
+            exit 1
+          fi
+
+          claude plugin marketplace add "$PLUGIN_SOURCE"
           claude plugin install 115dkk-skills@115dkk
           PLUGIN_PATH=$(claude plugin list --json | jq -er '.[] | select(.id == "115dkk-skills@115dkk" and .enabled) | .installPath')
           # The CLI reports a Windows path; Git Bash wants its own form.
           PLUGIN_PATH=$(cygpath -u "$PLUGIN_PATH")
+          INSTALLED_PLUGIN_SHA=$(jq -er '.plugins["115dkk-skills@115dkk"][0].gitCommitSha' \
+            "$HOME/.claude/plugins/installed_plugins.json")
+          if [ "$INSTALLED_PLUGIN_SHA" != "$AUDIT_SKILLS_COMMIT" ]; then
+            echo "::error::Installed audit skills resolved to ${INSTALLED_PLUGIN_SHA}, expected ${AUDIT_SKILLS_COMMIT}."
+            exit 1
+          fi
 
           # The prompt tells the model to run both skills, and it can only do
           # that through the Skill tool. A disable-model-invocation line
@@ -341,11 +402,9 @@ jobs:
             fi
           done
 
-          PLUGIN_SHA=$(jq -r '.plugins["115dkk-skills@115dkk"][0].gitCommitSha // "unknown"' \
-            "$HOME/.claude/plugins/installed_plugins.json" 2>/dev/null || echo unknown)
-          echo "plugin_ref=115dkk/agent-skills@${PLUGIN_SHA:0:12}" >> "$GITHUB_OUTPUT"
+          echo "plugin_ref=115dkk/agent-skills@${INSTALLED_PLUGIN_SHA:0:12}" >> "$GITHUB_OUTPUT"
 
-          echo "Installed audit skills from 115dkk/agent-skills@${PLUGIN_SHA}:"
+          echo "Installed audit skills from 115dkk/agent-skills@${INSTALLED_PLUGIN_SHA}:"
           find "$PLUGIN_PATH/skills" -maxdepth 2 -name SKILL.md -print
 
       - name: Generate change summary
@@ -596,9 +655,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
-      - name: Create GitHub Issue or summary
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare GitHub issue body
         run: |
           DATE=$(date +%Y-%m-%d)
           COUNT="${{ needs.check-changes.outputs.changed_files_count }}"
@@ -621,6 +678,44 @@ jobs:
             echo "- \`TECH_DEBT_AUDIT.md\` - comments (Part 2)"
             echo "- \`combined-audit-report.md\` - comments (session log)"
           } > issue-body.md
+
+      - name: Upload report artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: "alpha-audit-report-${{ github.run_id }}"
+          path: |
+            combined-audit-report.md
+            change-summary.txt
+            ARCHITECTURE_AUDIT.md
+            TECH_DEBT_AUDIT.md
+            issue-body.md
+          retention-days: 90
+
+  publish-audit:
+    # Downloaded audit code never enters this narrowly permissioned job. Only
+    # the report artifact produced by the read-only audit job crosses the job
+    # boundary before issue and tag publication.
+    needs: [check-changes, audit]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download verified audit reports
+        run: |
+          gh run download "$GITHUB_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "alpha-audit-report-${GITHUB_RUN_ID}" \
+            --dir "$RUNNER_TEMP/audit-report"
+
+      - name: Create GitHub issue or summary
+        working-directory: ${{ runner.temp }}/audit-report
+        run: |
+          set -euo pipefail
+          DATE=$(date +%Y-%m-%d)
 
           post_file_comments() {
             local issue_number="$1"
@@ -724,25 +819,15 @@ jobs:
             } >> "${GITHUB_STEP_SUMMARY}"
           fi
 
-      - name: Upload report artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: "alpha-audit-report-${{ github.run_id }}"
-          path: |
-            combined-audit-report.md
-            change-summary.txt
-            ARCHITECTURE_AUDIT.md
-            TECH_DEBT_AUDIT.md
-            issue-body.md
-          retention-days: 90
-
       - name: Tag audit checkpoint
         env:
-          AUDITED_SHA: ${{ steps.head.outputs.sha }}
+          AUDITED_SHA: ${{ needs.audit.outputs.audited_sha }}
         run: |
+          set -euo pipefail
           AUDIT_TAG="audit/alpha-$(date +%Y%m%d-%H%M%S)"
-          git tag "$AUDIT_TAG" "$AUDITED_SHA"
-          git push origin "refs/tags/$AUDIT_TAG"
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${AUDIT_TAG}" \
+            -f sha="$AUDITED_SHA"
           echo "Tagged $AUDITED_SHA as $AUDIT_TAG."
 
   commit-baseline:
@@ -750,7 +835,7 @@ jobs:
     # next audit's baseline (requirement 4 in the header). It runs only after
     # the audit job finished, deliverables checked, issue filed and
     # checkpoint tagged.
-    needs: audit
+    needs: [audit, publish-audit]
     runs-on: ubuntu-latest
     # Write access for the token fallback; with RELEASE_DEPLOY_KEY set the
     # push goes over SSH with that key instead.

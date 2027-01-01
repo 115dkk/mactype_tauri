@@ -158,6 +158,7 @@ function Assert-PolicyRejectsDirectCodeqlCoreBuild {
 try {
     New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
     Assert-PolicyRejects -Uses 'example/old-node-action@v1' -ExpectedMessage 'closed allowlist'
+    Assert-PolicyRejects -Uses 'softprops/action-gh-release@v3' -ExpectedMessage 'closed allowlist'
     Assert-PolicyRejects -Uses 'actions/checkout@v6' -ExpectedMessage 'audited Node.js 24 release'
     Set-WorkflowFixture -Uses 'dtolnay/rust-toolchain@stable'
     Assert-PolicyRejectsHardcodedCodeqlToolchain

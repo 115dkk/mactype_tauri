@@ -133,7 +133,7 @@ function Test-IntegrationDeveloperBundlePolicy {
         } else {
             $publicationStep = @(Get-WorkflowStep -Job $releaseJob `
                 -NameLike 'Publish automatic pre-release') | Select-Object -First 1
-            $body = if ($publicationStep) { [string] $publicationStep.With.body } else { '' }
+            $body = if ($publicationStep) { [string] $publicationStep.Run } else { '' }
             if (-not $publicationStep -or
                 $body.Contains('is not a portable installation') -or
                 -not $body.Contains('is directly usable when its installation tree remains intact')) {

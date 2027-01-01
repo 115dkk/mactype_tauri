@@ -5,6 +5,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Publish automatic pre-release
-        uses: softprops/action-gh-release@v3
-        with:
-          body: The bundle is directly usable when its installation tree remains intact.
+        run: |-
+          gh release create control-center-ci-1 --notes \
+            'The bundle is directly usable when its installation tree remains intact.'

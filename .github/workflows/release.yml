@@ -5,7 +5,7 @@ on:
     tags: ["control-center-v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-release:
@@ -14,22 +14,35 @@ jobs:
   publish:
     needs: build-release
     runs-on: windows-2022
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: mactype-control-center-installer-windows
-          path: release/installer
-      - uses: actions/download-artifact@v8
-        with:
-          name: mactype-control-center-integration-developer-bundle-windows
-          path: release/integration
-      - uses: softprops/action-gh-release@v3
-        with:
-          files: |
-            release/installer/MacType-Control-Center-Installer.exe
-            release/installer/SHA256SUMS.txt
-            release/integration/MacType-Control-Center-Integration-Developer-Bundle.zip
+      - name: Download validated release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name mactype-control-center-installer-windows \
+            --dir release/installer
+          gh run download "$GITHUB_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name mactype-control-center-integration-developer-bundle-windows \
+            --dir release/integration
+
+      - name: Create GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --generate-notes \
+            --prerelease \
+            release/installer/MacType-Control-Center-Installer.exe \
+            release/installer/SHA256SUMS.txt \
+            release/integration/MacType-Control-Center-Integration-Developer-Bundle.zip \
             release/integration/INTEGRATION_SHA256SUMS.txt
-          fail_on_unmatched_files: true
-          generate_release_notes: true
-          prerelease: true

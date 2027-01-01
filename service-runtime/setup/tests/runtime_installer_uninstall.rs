@@ -8,7 +8,7 @@ use std::fs;
 use mactype_service_contract::{HealthReport, SourceMetadata};
 use mactype_service_setup::{ProfileStore, RuntimeInstaller};
 
-use support::{payload, test_paths};
+use support::{DeployFixture, payload, test_paths};
 #[test]
 fn uninstall_removes_only_a_fully_receipted_runtime_and_preserves_program_data_profiles() {
     let (base, paths) = test_paths();
@@ -23,7 +23,7 @@ fn uninstall_removes_only_a_fully_receipted_runtime_and_preserves_program_data_p
         .unwrap();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     fs::write(
         paths.service_root().join("health.json"),
@@ -36,7 +36,11 @@ fn uninstall_removes_only_a_fully_receipted_runtime_and_preserves_program_data_p
     .unwrap();
     let active_pointer = fs::read(paths.active_profile()).unwrap();
 
-    assert!(installer.remove_receipted_installation().unwrap());
+    assert!(
+        installer
+            .remove_receipted_installation_after(|| Ok(()))
+            .unwrap()
+    );
 
     assert!(!paths.service_root().exists());
     assert_eq!(fs::read(paths.active_profile()).unwrap(), active_pointer);
@@ -57,12 +61,14 @@ fn uninstall_refuses_an_unsigned_service_root_entry_without_deleting_owned_files
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     let foreign = paths.service_root().join("operator-note.txt");
     fs::write(&foreign, b"preserve me").unwrap();
 
-    let error = installer.remove_receipted_installation().unwrap_err();
+    let error = installer
+        .remove_receipted_installation_after(|| Ok(()))
+        .unwrap_err();
 
     assert!(
         error
@@ -85,7 +91,7 @@ fn uninstall_refuses_a_tampered_receipted_generation_without_partial_cleanup() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     let service = paths
         .runtime_versions()
@@ -93,7 +99,9 @@ fn uninstall_refuses_a_tampered_receipted_generation_without_partial_cleanup() {
         .join("mactype-service.exe");
     fs::write(&service, b"tampered").unwrap();
 
-    let error = installer.remove_receipted_installation().unwrap_err();
+    let error = installer
+        .remove_receipted_installation_after(|| Ok(()))
+        .unwrap_err();
 
     assert!(error.to_string().contains("differs from its receipt"));
     assert_eq!(fs::read(service).unwrap(), b"tampered");

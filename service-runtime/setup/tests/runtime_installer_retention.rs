@@ -13,7 +13,7 @@ use mactype_service_setup::RuntimeInstaller;
 
 use active_support::active_version;
 use pin_support::pin_runtime_generation;
-use support::{payload, test_paths};
+use support::{DeployFixture, payload, test_paths};
 #[test]
 fn successful_activation_retains_only_current_and_previous_verified_generations() {
     let (base, paths) = test_paths();
@@ -24,7 +24,7 @@ fn successful_activation_retains_only_current_and_previous_verified_generations(
         ("0.3.0", b"service-v3".as_slice()),
     ] {
         installer
-            .deploy_with_health_check(&payload(base.path(), version, bytes), |_| Ok(()))
+            .deploy_fixture(&payload(base.path(), version, bytes), |_| Ok(()))
             .unwrap();
     }
 
@@ -43,15 +43,15 @@ fn migration_pin_survives_upgrade_retention_and_restores_the_old_runtime() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.1.0", b"service-v1"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.1.0", b"service-v1"), |_| Ok(()))
         .unwrap();
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     pin_runtime_generation(&paths, "00112233445566778899aabbccddeeff", "0.1.0");
 
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.3.0", b"service-v3"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.3.0", b"service-v3"), |_| Ok(()))
         .unwrap();
 
     assert!(paths.runtime_versions().join("0.1.0").is_dir());
@@ -81,10 +81,10 @@ fn tampered_migration_pin_generation_defers_cleanup_and_cannot_be_restored() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.1.0", b"service-v1"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.1.0", b"service-v1"), |_| Ok(()))
         .unwrap();
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     pin_runtime_generation(&paths, "ffeeddccbbaa99887766554433221100", "0.1.0");
     fs::write(
@@ -97,7 +97,7 @@ fn tampered_migration_pin_generation_defers_cleanup_and_cannot_be_restored() {
     .unwrap();
 
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.3.0", b"service-v3"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.3.0", b"service-v3"), |_| Ok(()))
         .unwrap();
 
     assert!(paths.runtime_versions().join("0.1.0").is_dir());
@@ -118,10 +118,10 @@ fn retention_preserves_an_old_generation_with_an_unexpected_entry() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.1.0", b"service-v1"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.1.0", b"service-v1"), |_| Ok(()))
         .unwrap();
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     fs::write(
         paths.runtime_versions().join("0.1.0").join("operator.bin"),
@@ -130,7 +130,7 @@ fn retention_preserves_an_old_generation_with_an_unexpected_entry() {
     .unwrap();
 
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.3.0", b"service-v3"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.3.0", b"service-v3"), |_| Ok(()))
         .unwrap();
 
     assert!(
@@ -147,15 +147,15 @@ fn retention_never_removes_the_active_or_a_pinned_generation() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.1.0", b"service-v1"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.1.0", b"service-v1"), |_| Ok(()))
         .unwrap();
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     pin_runtime_generation(&paths, "0123456789abcdeffedcba9876543210", "0.1.0");
 
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.3.0", b"service-v3"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.3.0", b"service-v3"), |_| Ok(()))
         .unwrap();
 
     assert!(paths.runtime_versions().join("0.1.0").is_dir());

@@ -39,7 +39,6 @@ impl<'a> RuntimeActivationTransaction<'a> {
         service_binary: &Path,
         prepare: P,
         health_check: H,
-        defer_external_rollback: bool,
     ) -> Result<ActivatedRuntime<T>, SetupError>
     where
         P: FnOnce(&Path) -> Result<T, SetupError>,
@@ -109,51 +108,7 @@ impl<'a> RuntimeActivationTransaction<'a> {
                         "runtime activation failed ({error}); rollback was not attempted because its fail-closed receipt could not be persisted ({rollback_receipt_error})"
                     )));
                 }
-                if defer_external_rollback {
-                    return Err(error);
-                }
-                let mut rollback_failures = Vec::new();
-                let pointer_restored = match self
-                    .restore_runtime_pointer(old_pointer.as_ref(), Some(&activated_pointer))
-                {
-                    Ok(()) => true,
-                    Err(rollback_error) => {
-                        rollback_failures
-                            .push(format!("pointer restoration failed: {rollback_error}"));
-                        false
-                    }
-                };
-                if pointer_restored {
-                    if let Err(rollback_error) =
-                        ProfileRuntimeBridge::new(self.paths.clone()).materialize_active()
-                    {
-                        rollback_failures.push(format!(
-                            "profile rematerialization failed: {rollback_error}"
-                        ));
-                    }
-                } else {
-                    rollback_failures.push(
-                        "profile rematerialization was skipped because pointer ownership was unknown"
-                            .to_owned(),
-                    );
-                }
-                if rollback_failures.is_empty()
-                    && let Err(rollback_error) = self.remove_activation_journal()
-                {
-                    rollback_failures.push(format!(
-                        "activation journal cleanup failed: {rollback_error}"
-                    ));
-                }
-                if rollback_failures.is_empty() {
-                    return Err(error);
-                }
-                return Err(SetupError::RollbackFailed {
-                    operation: format!("runtime activation failed ({error})"),
-                    restoration: format!(
-                        "rollback remained incomplete: {}. The activation journal was retained",
-                        rollback_failures.join("; ")
-                    ),
-                });
+                return Err(error);
             }
         };
 
@@ -246,7 +201,6 @@ mod tests {
                 Ok(())
             },
             |_, _| Ok(()),
-            false,
         ) {
             Ok(_) => panic!("pointer mismatch must fail the commit"),
             Err(error) => error,
@@ -261,6 +215,6 @@ mod tests {
             fs::read(paths.runtime_pointer()).unwrap(),
             previous.to_bytes().unwrap()
         );
-        assert!(!paths.runtime_activation_journal().exists());
+        assert!(paths.runtime_activation_journal().exists());
     }
 }

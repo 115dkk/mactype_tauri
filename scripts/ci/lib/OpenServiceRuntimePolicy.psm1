@@ -66,29 +66,31 @@ function Test-OpenServiceRuntimePolicy {
             }
         }
 
+        $runtimeInstaller = Get-Content -LiteralPath (Join-Path $serviceRoot 'setup\src\runtime_installer.rs') -Raw
+        $before = Get-OpenServiceFunctionRegion -Text $runtimeInstaller -FunctionName 'recover_before_maintenance'
+        $binding = Get-OpenServiceFunctionRegion -Text $runtimeInstaller -FunctionName 'recover_runtime'
+        $maintain = Get-OpenServiceFunctionRegion -Text $runtimeInstaller -FunctionName 'maintain'
+        if ($before -notmatch '(?s)self\.recover_runtime\(service\).*?\?;.*?ProfileStore::new\(self\.paths\.clone\(\)\)\s*\.recover_interrupted_activation\(\).*?\?;') {
+            $failures.Add('RuntimeInstaller must recover the protected runtime and then the profile before maintenance.')
+        }
+        if ($binding -notmatch '(?s)recover_interrupted_activation_with_service_binding\(.*?service\.inspect\(candidate, previous\).*?service\.restore\(candidate, previous\)') {
+            $failures.Add('RuntimeInstaller recovery must inspect and restore the exact service binding.')
+        }
+        if ($maintain -notmatch '(?s)operation\(\)\.map_err\(.*?self\.recover_runtime\(service\)\.and_then\(restore\).*?RuntimeFailure::Restored.*?RuntimeFailure::RollbackFailed') {
+            $failures.Add('RuntimeInstaller must recover every failed activation before the verb-specific restoration and classify both failures.')
+        }
+
+        $recoveryCall = 'RuntimeInstaller::new\(paths\.clone\(\)\)\s*\.recover_before_maintenance\(&manager\)\?;'
         $windowsBrokerPath = Join-Path $serviceRoot 'setup\src\windows\broker.rs'
         if (-not (Test-Path -LiteralPath $windowsBrokerPath -PathType Leaf)) {
             $failures.Add('service-runtime Windows setup broker is missing.')
         } else {
             $windowsBroker = Get-Content -LiteralPath $windowsBrokerPath -Raw
             $dispatch = Get-OpenServiceFunctionRegion -Text $windowsBroker -FunctionName 'run'
-            $matchIndex = if ($dispatch) { $dispatch.IndexOf('match command') } else { -1 }
-            $recoveryCalls = [ordered]@{
-                'runtime_recovery::recover(&paths, &manager)' = 'runtime_recovery::recover\s*\(\s*&paths\s*,\s*&manager\s*\)(?s:.*?)\?;'
-                'ProfileStore::new(paths.clone()).recover_interrupted_activation()' = 'ProfileStore::new\s*\(\s*paths\.clone\(\)\s*\)\s*\.recover_interrupted_activation\s*\(\s*\)(?s:.*?)\?;'
+            if ($dispatch -notmatch "(?s)$recoveryCall.*?match command") {
+                $failures.Add('service-runtime setup broker does not recover before dispatching every mutating verb.')
             }
-            foreach ($entry in $recoveryCalls.GetEnumerator()) {
-                $recoveryMatch = if ($dispatch) {
-                    [regex]::Match($dispatch, $entry.Value)
-                } else {
-                    [System.Text.RegularExpressions.Match]::Empty
-                }
-                $recoveryIndex = if ($recoveryMatch.Success) { $recoveryMatch.Index } else { -1 }
-                if ($recoveryIndex -lt 0 -or $matchIndex -lt 0 -or $recoveryIndex -gt $matchIndex) {
-                    $failures.Add("service-runtime setup broker does not run '$($entry.Key)' before dispatching every mutating verb.")
-                }
-            }
-            if ($dispatch -match '(?s)if\s+!?matches!\s*\(\s*command.*?(?:recover_interrupted_activation|runtime_recovery::recover)') {
+            if ($dispatch -match "(?s)if\s+!?matches!\s*\(\s*command.*?$recoveryCall") {
                 $failures.Add('service-runtime setup broker conditionally skips durable activation recovery for one or more mutating verbs.')
             }
         }
@@ -101,7 +103,7 @@ function Test-OpenServiceRuntimePolicy {
             foreach ($entryPoint in @('run_bootstrap', 'run_uninstall')) {
                 $entryRegion = Get-OpenServiceFunctionRegion -Text $windowsInstaller -FunctionName $entryPoint
                 if (-not $entryRegion -or
-                    $entryRegion -notmatch 'runtime_recovery::recover\s*\(\s*&paths\s*,\s*&manager\s*\)\s*\?;') {
+                    $entryRegion -notmatch "(?s)$recoveryCall.*?run_(?:install_bootstrap|uninstall_owned)_with\(") {
                     $failures.Add("service-runtime Windows installer '$entryPoint' does not reconcile the runtime pointer with the exact service image before continuing.")
                 }
             }
@@ -111,21 +113,25 @@ function Test-OpenServiceRuntimePolicy {
             @{
                 Path = Join-Path $serviceRoot 'setup\src\windows\broker\service.rs'
                 Function = 'install'
-                Recovery = 'runtime_recovery::recover'
+                Verb = 'Install'
+                Recovery = 'settle_child_relay'
             },
             @{
                 Path = Join-Path $serviceRoot 'setup\src\windows\broker\service.rs'
                 Function = 'upgrade'
+                Verb = 'Upgrade'
                 Recovery = 'restore_upgrade_state'
             },
             @{
                 Path = Join-Path $serviceRoot 'setup\src\windows\broker\service.rs'
                 Function = 'repair'
-                Recovery = 'runtime_recovery::recover'
+                Verb = 'Repair'
+                Recovery = 'synchronize_and_start'
             },
             @{
                 Path = Join-Path $serviceRoot 'setup\src\windows\installer\transaction.rs'
                 Function = 'apply_transaction'
+                Verb = 'Bootstrap'
                 Recovery = 'restore_after_failure'
             }
         )
@@ -136,21 +142,8 @@ function Test-OpenServiceRuntimePolicy {
             }
             $source = Get-Content -LiteralPath $site.Path -Raw
             $region = Get-OpenServiceFunctionRegion -Text $source -FunctionName $site.Function
-            if (-not $region -or
-                $region -notmatch '(?:deploy|repair_current)_with_prepare_and_health_check' -or
-                -not $region.Contains($site.Recovery)) {
-                $failures.Add("service-runtime two-phase activation '$($site.Function)' does not route every error through '$($site.Recovery)'.")
-            }
-        }
-
-        foreach ($helper in @(
-            @{ Path = Join-Path $serviceRoot 'setup\src\windows\broker\service.rs'; Function = 'restore_upgrade_state' },
-            @{ Path = Join-Path $serviceRoot 'setup\src\windows\installer\transaction.rs'; Function = 'restore_after_failure' }
-        )) {
-            $source = Get-Content -LiteralPath $helper.Path -Raw
-            $region = Get-OpenServiceFunctionRegion -Text $source -FunctionName $helper.Function
-            if (-not $region -or -not $region.Contains('runtime_recovery::recover')) {
-                $failures.Add("service-runtime rollback helper '$($helper.Function)' does not perform exact runtime/service recovery.")
+            if ($region -notmatch "(?s)installer\.maintain\(\s*&(context|self)\.manager,\s*crate::RuntimeVerb::$($site.Verb),.*?(?:deploy|repair_current)_with_prepare_and_health_check.*?\|(?:_|recovered)\|.*?$($site.Recovery)") {
+                $failures.Add("service-runtime two-phase activation '$($site.Function)' does not use RuntimeInstaller::maintain with '$($site.Recovery)'.")
             }
         }
     }

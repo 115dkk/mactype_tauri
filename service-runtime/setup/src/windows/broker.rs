@@ -3,7 +3,7 @@ mod service;
 
 use mactype_service_contract::{BrokerCommand, MachinePaths};
 
-use super::{known_folders, machine_lock, runtime_recovery, scm};
+use super::{known_folders, machine_lock, scm};
 use crate::{OpenServiceObservation, ProfileStore, RuntimeInstaller, SetupError};
 
 struct BrokerContext {
@@ -41,14 +41,7 @@ pub(super) fn run(
         scm::ServiceManager::connect(paths.service_root().to_owned()).map_err(|error| {
             error.at_machine_path("connect to Service Control Manager", paths.service_root())
         })?;
-    runtime_recovery::recover(&paths, &manager).map_err(|error| {
-        error.at_machine_path("recover protected runtime state", paths.service_root())
-    })?;
-    ProfileStore::new(paths.clone())
-        .recover_interrupted_activation()
-        .map_err(|error| {
-            error.at_machine_path("recover protected profile state", paths.active_profile())
-        })?;
+    RuntimeInstaller::new(paths.clone()).recover_before_maintenance(&manager)?;
     let context = BrokerContext { paths, manager };
     match context.manager.observe_fixed_service() {
         OpenServiceObservation::OwnedRunning => {

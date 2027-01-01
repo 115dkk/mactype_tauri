@@ -12,7 +12,7 @@ use mactype_service_host::ProtectedRendererRuntime;
 use mactype_service_setup::{ProfileStore, RuntimeInstaller, SetupError};
 
 use active_support::active_version;
-use support::{payload, test_paths};
+use support::{DeployFixture, payload, test_paths};
 #[test]
 fn bootstrap_preflight_refuses_a_pending_runtime_transaction_without_recovering_it() {
     let (_base, paths) = test_paths();
@@ -35,7 +35,7 @@ fn bootstrap_preflight_rejects_a_runtime_that_differs_from_its_protected_receipt
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service"), |_| Ok(()))
         .unwrap();
     fs::write(
         paths
@@ -66,7 +66,7 @@ fn profile_published_before_runtime_is_materialized_before_health_check() {
 
     let payload = payload(base.path(), "0.2.0", b"service-v2");
     RuntimeInstaller::new(paths)
-        .deploy_with_health_check(&payload, |service_binary| {
+        .deploy_fixture(&payload, |service_binary| {
             assert_eq!(
                 fs::read(service_binary.parent().unwrap().join("MacType.ini")).unwrap(),
                 bytes
@@ -91,7 +91,7 @@ fn production_profile_initializer_validates_the_candidate_during_activation_heal
 
     let payload = payload(base.path(), "0.2.0", b"service-v2");
     RuntimeInstaller::new(paths.clone())
-        .deploy_with_health_check(&payload, |_| {
+        .deploy_fixture(&payload, |_| {
             let runtime = ProtectedRendererRuntime::load(paths.clone()).map_err(|error| {
                 SetupError::Runtime(format!(
                     "production profile initialization failed at {}: {}",
@@ -130,7 +130,7 @@ fn ready_activation_defers_only_exact_committed_receipt_cleanup() {
     let held_receipt = RefCell::new(None);
 
     let installed = installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| {
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| {
             let file = OpenOptions::new()
                 .read(true)
                 .share_mode(FILE_SHARE_READ)
@@ -165,12 +165,10 @@ fn verified_runtime_accepts_only_the_five_manifest_files_plus_generated_mactype_
         .unwrap();
     let payload = payload(base.path(), "0.2.0", b"service-v2");
     let installer = RuntimeInstaller::new(paths.clone());
-    installer
-        .deploy_with_health_check(&payload, |_| Ok(()))
-        .unwrap();
+    installer.deploy_fixture(&payload, |_| Ok(())).unwrap();
 
     installer
-        .deploy_with_health_check(&payload, |service_binary| {
+        .deploy_fixture(&payload, |service_binary| {
             assert_eq!(
                 fs::read(service_binary.parent().unwrap().join("MacType.ini")).unwrap(),
                 bytes
@@ -187,11 +185,7 @@ fn verified_runtime_accepts_only_the_five_manifest_files_plus_generated_mactype_
         b"unsigned",
     )
     .unwrap();
-    assert!(
-        installer
-            .deploy_with_health_check(&payload, |_| Ok(()))
-            .is_err()
-    );
+    assert!(installer.deploy_fixture(&payload, |_| Ok(())).is_err());
 }
 
 #[test]
@@ -201,7 +195,7 @@ fn verified_runtime_is_staged_then_activated_under_the_fixed_machine_root() {
     let installer = RuntimeInstaller::new(paths.clone());
 
     let installed = installer
-        .deploy_with_health_check(&payload, |_service_binary| Ok(()))
+        .deploy_fixture(&payload, |_service_binary| Ok(()))
         .unwrap();
     assert_eq!(installed.version(), "0.2.0");
     assert_eq!(active_version(paths.runtime_pointer()), "0.2.0");
@@ -230,7 +224,7 @@ fn deployment_recovers_an_exact_stale_runtime_staging_directory_after_pid_reuse(
     fs::create_dir(&unrelated).unwrap();
 
     RuntimeInstaller::new(paths)
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
 
     assert!(!stale.exists());
@@ -249,7 +243,7 @@ fn runtime_staging_cleanup_never_deletes_an_unexpected_entry() {
 
     assert!(
         RuntimeInstaller::new(paths)
-            .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+            .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
             .is_err()
     );
 
@@ -266,7 +260,7 @@ fn staging_failure_does_not_register_a_partial_generation() {
     fs::write(collision.join("unexpected.bin"), b"not installer-owned").unwrap();
 
     let result = RuntimeInstaller::new(paths.clone())
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()));
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()));
 
     assert!(result.is_err());
     assert!(!paths.runtime_versions().join("0.2.0").exists());

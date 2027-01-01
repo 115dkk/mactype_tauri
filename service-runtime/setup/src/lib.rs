@@ -19,7 +19,8 @@ pub use install_bootstrap::{
 };
 pub use profile_store::ProfileStore;
 pub use runtime_installer::{
-    FixedPayload, InstalledRuntime, RuntimeInstaller, RuntimeServiceBinding,
+    FixedPayload, InstalledRuntime, RuntimeFailure, RuntimeInstaller, RuntimeService,
+    RuntimeServiceBinding, RuntimeVerb,
 };
 pub use storage::SetupError;
 

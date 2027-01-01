@@ -16,18 +16,122 @@ use mactype_service_contract::{
 use mactype_service_setup::{RuntimeInstaller, RuntimeServiceBinding, SetupError};
 
 use active_support::active_version;
-use support::{payload, test_paths};
+use support::{DeployFixture, payload, test_paths};
+
+#[test]
+fn failed_activation_recovers_before_restoring_the_service_and_reports_both_errors() {
+    let (base, paths) = test_paths();
+    let installer = RuntimeInstaller::new(paths.clone());
+    let first = payload(base.path(), "0.2.0", b"service-v2");
+    let (previous, ()) = installer
+        .deploy_with_prepare_and_health_check(&first, |_| Ok(()), |_, _| Ok(()))
+        .unwrap();
+    let second = payload(base.path(), "0.3.0", b"service-v3");
+    let result = installer.maintain(
+        &support::PreviousBinding,
+        mactype_service_setup::RuntimeVerb::Upgrade,
+        || {
+            installer.deploy_with_prepare_and_health_check(
+                &second,
+                |_| Ok(()),
+                |_, _| Err(SetupError::Runtime("candidate failed".into())),
+            )
+        },
+        |recovered| {
+            assert_eq!(recovered, Some(previous));
+            assert_eq!(active_version(paths.runtime_pointer()), "0.2.0");
+            assert!(!paths.runtime_activation_journal().exists());
+            Err(SetupError::Runtime("restart failed".into()))
+        },
+    );
+    let failure = result.unwrap_err();
+    assert!(matches!(
+        failure,
+        mactype_service_setup::RuntimeFailure::RollbackFailed { .. }
+    ));
+    let error = SetupError::from(failure);
+    assert!(matches!(error, SetupError::RollbackFailed { .. }));
+    assert!(error.to_string().contains("candidate failed"));
+    assert!(error.to_string().contains("restart failed"));
+}
+
+#[test]
+fn failed_commit_releases_receipt_after_confirming_previous_binding_and_pointer() {
+    let (base, paths) = test_paths();
+    let installer = RuntimeInstaller::new(paths.clone());
+    let first = payload(base.path(), "0.2.0", b"service-v2");
+    installer.deploy_fixture(&first, |_| Ok(())).unwrap();
+    let previous = fs::read(paths.runtime_pointer()).unwrap();
+    let second = payload(base.path(), "0.3.0", b"service-v3");
+    let failure = installer
+        .maintain(
+            &support::PreviousBinding,
+            mactype_service_setup::RuntimeVerb::Upgrade,
+            || {
+                installer.deploy_with_prepare_and_health_check(
+                    &second,
+                    |_| {
+                        fs::write(paths.runtime_pointer(), &previous)?;
+                        Ok(())
+                    },
+                    |_, _| panic!("uncommitted runtime must not run"),
+                )
+            },
+            |_| Ok(()),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        failure,
+        mactype_service_setup::RuntimeFailure::Restored(_)
+    ));
+    assert!(
+        SetupError::from(failure)
+            .to_string()
+            .contains("commit runtime activation receipt")
+    );
+    assert_eq!(fs::read(paths.runtime_pointer()).unwrap(), previous);
+    assert!(!paths.runtime_activation_journal().exists());
+}
+
+#[test]
+fn maintenance_recovers_a_pending_profile_before_bootstrap_or_uninstall_inspection() {
+    use mactype_service_contract::SourceMetadata;
+    let (base, paths) = test_paths();
+    let installer = RuntimeInstaller::new(paths.clone());
+    let first = payload(base.path(), "0.2.0", b"service-v2");
+    installer
+        .deploy_with_prepare_and_health_check(&first, |_| Ok(()), |_, _| Ok(()))
+        .unwrap();
+    let store = mactype_service_setup::ProfileStore::new(paths.clone());
+    let id = store
+        .publish_and_activate(
+            b"[General]\r\nGammaValue=1.0\r\n",
+            SourceMetadata {
+                display_name: "test".into(),
+            },
+        )
+        .unwrap();
+    let interrupted = catch_unwind(AssertUnwindSafe(|| {
+        let _ = store.rollback_with_post_clear_hook_for_ci(|| panic!("power loss"));
+    }));
+    assert!(interrupted.is_err());
+    assert!(paths.profile_activation_journal().exists());
+    installer
+        .recover_before_maintenance(&support::PreviousBinding)
+        .unwrap();
+    assert_eq!(store.inspect_active_generation_stable().unwrap(), Some(id));
+    assert!(!paths.profile_activation_journal().exists());
+}
+
 #[test]
 fn failed_health_check_restores_the_previous_runtime_pointer() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     let first = payload(base.path(), "0.2.0", b"service-v2");
-    installer
-        .deploy_with_health_check(&first, |_| Ok(()))
-        .unwrap();
+    installer.deploy_fixture(&first, |_| Ok(())).unwrap();
 
     let second = payload(base.path(), "0.3.0", b"service-v3");
-    let result = installer.deploy_with_health_check(&second, |_| {
+    let result = installer.deploy_fixture(&second, |_| {
         Err(SetupError::Runtime("health never became ready".to_owned()))
     });
     let message = result.unwrap_err().to_string();
@@ -42,10 +146,9 @@ fn interrupted_after_durable_commit_finalizes_the_exact_owned_candidate() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     let interrupted = catch_unwind(AssertUnwindSafe(|| {
-        let _ = installer
-            .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| {
-                panic!("simulated interruption after first runtime pointer activation")
-            });
+        let _ = installer.deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| {
+            panic!("simulated interruption after first runtime pointer activation")
+        });
     }));
     assert!(interrupted.is_err());
     assert!(paths.runtime_pointer().is_file());
@@ -66,7 +169,7 @@ fn interrupted_uncommitted_candidate_rolls_back_to_the_previous_runtime() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     let previous = RuntimeGenerationPointer::new("0.2.0").unwrap();
     let candidate = RuntimeGenerationPointer::new("0.3.0").unwrap();
@@ -94,10 +197,9 @@ fn interrupted_first_activation_preserves_a_later_foreign_pointer_and_journal() 
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     let interrupted = catch_unwind(AssertUnwindSafe(|| {
-        let _ = installer
-            .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| {
-                panic!("simulated interruption after first runtime pointer activation")
-            });
+        let _ = installer.deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| {
+            panic!("simulated interruption after first runtime pointer activation")
+        });
     }));
     assert!(interrupted.is_err());
     let foreign = br#"{"schema":1,"version":"9.9.9"}"#;
@@ -115,10 +217,9 @@ fn interrupted_first_activation_preserves_a_later_non_regular_pointer_and_journa
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     let interrupted = catch_unwind(AssertUnwindSafe(|| {
-        let _ = installer
-            .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| {
-                panic!("simulated interruption after first runtime pointer activation")
-            });
+        let _ = installer.deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| {
+            panic!("simulated interruption after first runtime pointer activation")
+        });
     }));
     assert!(interrupted.is_err());
     fs::remove_file(paths.runtime_pointer()).unwrap();
@@ -136,13 +237,12 @@ fn committed_recovery_verifies_a_previous_pointer_before_finishing_rollback() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     let interrupted = catch_unwind(AssertUnwindSafe(|| {
-        let _ = installer
-            .deploy_with_health_check(&payload(base.path(), "0.3.0", b"service-v3"), |_| {
-                panic!("simulated interruption after upgrade commit")
-            });
+        let _ = installer.deploy_fixture(&payload(base.path(), "0.3.0", b"service-v3"), |_| {
+            panic!("simulated interruption after upgrade commit")
+        });
     }));
     assert!(interrupted.is_err());
     fs::write(
@@ -174,16 +274,16 @@ fn activation_failure_reports_operation_and_pointer_rollback_failure_and_keeps_j
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     let foreign = br#"{"schema":1,"version":"9.9.9"}"#.to_vec();
-    let result =
-        installer.deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| {
-            fs::write(paths.runtime_pointer(), &foreign).unwrap();
-            Err(SetupError::Runtime("primary health failure".to_owned()))
-        });
+    let result = installer.deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| {
+        fs::write(paths.runtime_pointer(), &foreign).unwrap();
+        Err(SetupError::Runtime("primary health failure".to_owned()))
+    });
 
-    let message = result.unwrap_err().to_string();
-
+    let failure = result.unwrap_err();
+    assert!(matches!(failure, SetupError::RollbackFailed { .. }));
+    let message = failure.to_string();
     assert!(message.contains("primary health failure"));
-    assert!(message.contains("rollback"));
+    assert!(message.contains("no longer matches the activation transaction receipt"));
     assert_eq!(fs::read(paths.runtime_pointer()).unwrap(), foreign);
     assert!(paths.runtime_activation_journal().is_file());
     let receipt =
@@ -209,13 +309,12 @@ fn committed_recovery_rejects_previous_and_absent_service_bindings() {
         let (base, paths) = test_paths();
         let installer = RuntimeInstaller::new(paths.clone());
         installer
-            .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+            .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
             .unwrap();
         let interrupted = catch_unwind(AssertUnwindSafe(|| {
-            let _ = installer
-                .deploy_with_health_check(&payload(base.path(), "0.3.0", b"service-v3"), |_| {
-                    panic!("interrupted after durable commit")
-                });
+            let _ = installer.deploy_fixture(&payload(base.path(), "0.3.0", b"service-v3"), |_| {
+                panic!("interrupted after durable commit")
+            });
         }));
         assert!(interrupted.is_err());
 
@@ -238,7 +337,7 @@ fn candidate_recovery_rejects_unknown_and_foreign_service_bindings() {
         let (base, paths) = test_paths();
         let installer = RuntimeInstaller::new(paths.clone());
         installer
-            .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+            .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
             .unwrap();
         let interrupted = catch_unwind(AssertUnwindSafe(|| {
             let _ = installer.deploy_with_prepare_and_health_check(
@@ -267,7 +366,7 @@ fn rollback_required_callback_failure_preserves_pointer_and_journal() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     let previous = RuntimeGenerationPointer::new("0.2.0").unwrap();
     let candidate = RuntimeGenerationPointer::new("0.3.0").unwrap();
@@ -345,7 +444,7 @@ fn schema_one_recovery_derives_the_exact_candidate_from_the_active_pointer() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     let interrupted = catch_unwind(AssertUnwindSafe(|| {
         let _ = installer.deploy_with_prepare_and_health_check(
@@ -395,7 +494,7 @@ fn schema_one_before_pointer_switch_accepts_only_the_exact_previous_binding() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());
     installer
-        .deploy_with_health_check(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
         .unwrap();
     fs::write(
         paths.runtime_activation_journal(),

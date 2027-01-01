@@ -35,11 +35,7 @@ impl RuntimeInstaller {
     /// Removes only a complete runtime tree whose fixed files and generations can
     /// all be proven to belong to this installer. Protected profiles live below
     /// ProgramData and are deliberately outside this operation.
-    pub fn remove_receipted_installation(&self) -> Result<bool, SetupError> {
-        self.generation_store().remove_owned(|| Ok(()))
-    }
-
-    pub(crate) fn remove_receipted_installation_after<F>(
+    pub fn remove_receipted_installation_after<F>(
         &self,
         before_cleanup: F,
     ) -> Result<bool, SetupError>

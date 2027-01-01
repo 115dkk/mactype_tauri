@@ -9,9 +9,8 @@ mod startup_lifecycle;
 
 #[cfg(test)]
 use broker::{
-    current_executable_path_gate_for_test, elevated_package_preflight_for_layout,
-    resolve_installed_package_for_trusted_layout, resolve_service_package_for_layouts,
-    service_package_preflight_for_layouts,
+    elevated_package_preflight_for_layout, resolve_installed_package_for_trusted_layout,
+    resolve_service_package_for_layouts, service_package_preflight_for_layouts,
 };
 
 use action_failure::{

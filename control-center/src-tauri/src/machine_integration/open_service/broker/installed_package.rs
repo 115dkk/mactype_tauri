@@ -27,12 +27,6 @@ const UNINSTALL_REGISTRY_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion
 const INSTALL_LOCATION_VALUE: &str = "InstallLocation";
 const MAX_INSTALL_LOCATION_BYTES: u32 = 64 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ServicePackageSource {
-    Installed,
-    CurrentBundle,
-}
-
 #[derive(Clone, Debug)]
 pub(in crate::machine_integration::open_service) struct ServicePackage {
     pub(in crate::machine_integration::open_service) control_center: PathBuf,
@@ -94,8 +88,8 @@ fn required(diagnostics: InstallationPreflightDiagnostics) -> InstallationPrefli
     failure(
         InstallationPreflightKind::Required,
         INSTALLATION_REQUIRED_PREFIX,
-        "No complete Control Center service package is available. Keep the complete \
-         Integration/Developer bundle together or run the installer.",
+        "A complete registered Control Center installation is required for service management. \
+         Run the installer before managing the service.",
         diagnostics,
     )
 }
@@ -104,8 +98,8 @@ fn incomplete(diagnostics: InstallationPreflightDiagnostics) -> InstallationPref
     failure(
         InstallationPreflightKind::Incomplete,
         INSTALLATION_INCOMPLETE_PREFIX,
-        "The Control Center service package is incomplete or damaged. Restore the complete \
-         Integration/Developer bundle, or run the installer, before managing the service.",
+        "The registered Control Center service package is incomplete or damaged. Repair or \
+         reinstall Control Center before managing the service.",
         diagnostics,
     )
 }
@@ -135,75 +129,37 @@ fn inspect_regular_file(path: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
-fn after_reparse_check<T>(
-    path: &Path,
-    reject: impl FnOnce(&Path) -> Result<(), String>,
-    inspect: impl FnOnce(&Path) -> T,
-) -> Result<T, String> {
-    reject(path)?;
-    Ok(inspect(path))
-}
-
-#[cfg(test)]
-pub(in crate::machine_integration::open_service) fn current_executable_path_gate_for_test(
-    path: &Path,
-    reject: impl FnOnce(&Path) -> Result<(), String>,
-    canonicalize: impl FnOnce(&Path) -> PathBuf,
-) -> Result<PathBuf, String> {
-    after_reparse_check(path, reject, canonicalize)
-}
-
-fn set_package_state(
-    observation: &mut InstallationPreflightDiagnostics,
-    source: ServicePackageSource,
-    state: &str,
-) {
-    match source {
-        ServicePackageSource::Installed => {
-            observation.installed_control_center = state.to_owned();
-        }
-        ServicePackageSource::CurrentBundle => {
-            observation.current_bundle = state.to_owned();
-        }
-    }
-}
-
 fn package_incomplete(
-    source: ServicePackageSource,
     mut observation: InstallationPreflightDiagnostics,
 ) -> InstallationPreflightFailure {
-    set_package_state(&mut observation, source, "incomplete");
+    observation.installed_control_center = "incomplete".to_owned();
     incomplete(observation)
 }
 
 fn package_untrusted(
-    source: ServicePackageSource,
     detail: impl std::fmt::Display,
     mut observation: InstallationPreflightDiagnostics,
 ) -> InstallationPreflightFailure {
-    set_package_state(&mut observation, source, "untrusted");
+    observation.installed_control_center = "untrusted".to_owned();
     untrusted(detail, observation)
 }
 
 fn validate_complete_package(
     root: &Path,
     control_center: PathBuf,
-    source: ServicePackageSource,
     mut observation: InstallationPreflightDiagnostics,
 ) -> Result<ServicePackage, InstallationPreflightFailure> {
-    set_package_state(&mut observation, source, "checking");
+    observation.installed_control_center = "checking".to_owned();
     let setup_broker = root.join(SETUP_BROKER_RELATIVE_PATH);
     let runtime_manifest = root.join(RUNTIME_MANIFEST_RELATIVE_PATH);
     let control_center_present = match inspect_regular_file(&control_center) {
         Ok(present) => {
-            if source == ServicePackageSource::Installed {
-                observation.installed_control_center =
-                    if present { "present" } else { "missing" }.to_owned();
-            }
+            observation.installed_control_center =
+                if present { "present" } else { "missing" }.to_owned();
             present
         }
         Err(error) => {
-            return Err(package_untrusted(source, error, observation));
+            return Err(package_untrusted(error, observation));
         }
     };
     let setup_present = match inspect_regular_file(&setup_broker) {
@@ -213,7 +169,7 @@ fn validate_complete_package(
         }
         Err(error) => {
             observation.setup_broker = "untrusted".to_owned();
-            return Err(package_untrusted(source, error, observation));
+            return Err(package_untrusted(error, observation));
         }
     };
     let manifest_present = match inspect_regular_file(&runtime_manifest) {
@@ -223,11 +179,11 @@ fn validate_complete_package(
         }
         Err(error) => {
             observation.runtime_manifest = "untrusted".to_owned();
-            return Err(package_untrusted(source, error, observation));
+            return Err(package_untrusted(error, observation));
         }
     };
     if !control_center_present || !setup_present || !manifest_present {
-        return Err(package_incomplete(source, observation));
+        return Err(package_incomplete(observation));
     }
     let manifest = match read_bounded_regular_file(
         &runtime_manifest,
@@ -237,12 +193,12 @@ fn validate_complete_package(
         Ok(bytes) => bytes,
         Err(error) => {
             observation.runtime_manifest = "untrusted".to_owned();
-            return Err(package_untrusted(source, error, observation));
+            return Err(package_untrusted(error, observation));
         }
     };
     if parse_bundled_runtime_manifest(&manifest).is_err() {
         observation.runtime_manifest = "invalid".to_owned();
-        return Err(package_incomplete(source, observation));
+        return Err(package_incomplete(observation));
     }
     let payload_root = root.join("service-runtime").join("payload").join("files");
     for name in mactype_service_contract::IMMUTABLE_RUNTIME_FILES {
@@ -250,11 +206,11 @@ fn validate_complete_package(
             Ok(true) => {}
             Ok(false) => {
                 observation.runtime_payload = "missing".to_owned();
-                return Err(package_incomplete(source, observation));
+                return Err(package_incomplete(observation));
             }
             Err(error) => {
                 observation.runtime_payload = "untrusted".to_owned();
-                return Err(package_untrusted(source, error, observation));
+                return Err(package_untrusted(error, observation));
             }
         }
     }
@@ -262,7 +218,7 @@ fn validate_complete_package(
         Ok(entries) => entries,
         Err(error) => {
             observation.runtime_payload = "untrusted".to_owned();
-            return Err(package_untrusted(source, error, observation));
+            return Err(package_untrusted(error, observation));
         }
     };
     let mut payload_names = Vec::new();
@@ -271,7 +227,7 @@ fn validate_complete_package(
             Ok(entry) => entry,
             Err(error) => {
                 observation.runtime_payload = "untrusted".to_owned();
-                return Err(package_untrusted(source, error, observation));
+                return Err(package_untrusted(error, observation));
             }
         };
         let name = match entry.file_name().into_string() {
@@ -279,7 +235,6 @@ fn validate_complete_package(
             Err(_) => {
                 observation.runtime_payload = "untrusted".to_owned();
                 return Err(package_untrusted(
-                    source,
                     "The runtime payload contains a non-Unicode filename.",
                     observation,
                 ));
@@ -294,7 +249,6 @@ fn validate_complete_package(
     {
         observation.runtime_payload = "invalid".to_owned();
         return Err(package_untrusted(
-            source,
             "The runtime payload does not contain the exact manifest-declared file set.",
             observation,
         ));
@@ -309,7 +263,7 @@ fn validate_complete_package(
             Ok(bytes) => bytes,
             Err(error) => {
                 observation.runtime_payload = "untrusted".to_owned();
-                return Err(package_untrusted(source, error, observation));
+                return Err(package_untrusted(error, observation));
             }
         };
         payload_files.insert(name.to_owned(), bytes);
@@ -317,15 +271,11 @@ fn validate_complete_package(
     if let Err(error) = mactype_service_contract::verify_runtime_manifest(&manifest, &payload_files)
     {
         observation.runtime_payload = "invalid".to_owned();
-        return Err(package_untrusted(source, error, observation));
+        return Err(package_untrusted(error, observation));
     }
     observation.runtime_payload = "present".to_owned();
-    set_package_state(&mut observation, source, "ready");
-    observation.selected_service_package = match source {
-        ServicePackageSource::Installed => "installed",
-        ServicePackageSource::CurrentBundle => "current-bundle",
-    }
-    .to_owned();
+    observation.installed_control_center = "ready".to_owned();
+    observation.selected_service_package = "installed".to_owned();
     Ok(ServicePackage {
         control_center,
         setup_broker,
@@ -386,70 +336,8 @@ fn resolve_installed_package(
     validate_complete_package(
         &canonical_install_location,
         canonical_install_location.join(CONTROL_CENTER_FILE),
-        ServicePackageSource::Installed,
         observation,
     )
-}
-
-fn resolve_current_package_with_diagnostics(
-    current_executable: &Path,
-    mut observation: InstallationPreflightDiagnostics,
-) -> Result<ServicePackage, InstallationPreflightFailure> {
-    observation.current_executable = Some(current_executable.to_string_lossy().into_owned());
-    let canonicalization =
-        match after_reparse_check(current_executable, reject_reparse_ancestors, |path| {
-            fs::canonicalize(path)
-        }) {
-            Ok(canonicalization) => canonicalization,
-            Err(error) => {
-                return Err(package_untrusted(
-                    ServicePackageSource::CurrentBundle,
-                    error,
-                    observation,
-                ));
-            }
-        };
-    let canonical_executable = match canonicalization {
-        Ok(executable) => executable,
-        Err(_) => {
-            observation.current_bundle = "incomplete".to_owned();
-            return Err(incomplete(observation));
-        }
-    };
-    if let Err(error) = inspect_regular_file(&canonical_executable) {
-        return Err(package_untrusted(
-            ServicePackageSource::CurrentBundle,
-            error,
-            observation,
-        ));
-    }
-    let root = canonical_executable
-        .parent()
-        .map(Path::to_owned)
-        .ok_or_else(|| {
-            untrusted(
-                "The current Control Center executable has no application root.",
-                observation.clone(),
-            )
-        })?;
-    validate_complete_package(
-        &root,
-        canonical_executable,
-        ServicePackageSource::CurrentBundle,
-        observation,
-    )
-}
-
-fn fallback_to_current_package(
-    installed: Result<ServicePackage, InstallationPreflightFailure>,
-    current_executable: &Path,
-) -> Result<ServicePackage, InstallationPreflightFailure> {
-    match installed {
-        Ok(package) => Ok(package),
-        Err(failure) => {
-            resolve_current_package_with_diagnostics(current_executable, *failure.diagnostics)
-        }
-    }
 }
 
 #[cfg(test)]
@@ -468,13 +356,10 @@ pub(in crate::machine_integration::open_service) fn resolve_service_package_for_
     install_location: Option<&Path>,
     current_executable: &Path,
 ) -> Result<ServicePackage, String> {
-    fallback_to_current_package(
-        resolve_installed_package(
-            program_files,
-            install_location,
-            Some(current_executable.to_owned()),
-        ),
-        current_executable,
+    resolve_installed_package(
+        program_files,
+        install_location,
+        Some(current_executable.to_owned()),
     )
     .map_err(|failure| failure.error)
 }
@@ -485,13 +370,29 @@ pub(in crate::machine_integration::open_service) fn service_package_preflight_fo
     install_location: Option<&Path>,
     current_executable: &Path,
 ) -> Result<ServicePackage, InstallationPreflightFailure> {
-    fallback_to_current_package(
-        resolve_installed_package(
-            program_files,
-            install_location,
-            Some(current_executable.to_owned()),
-        ),
-        current_executable,
+    resolve_installed_package(
+        program_files,
+        install_location,
+        Some(current_executable.to_owned()),
+    )
+}
+
+fn registered_service_package(
+    current_executable: &Path,
+) -> Result<ServicePackage, InstallationPreflightFailure> {
+    // Privileged actions must not fall back to the current executable's bundle: a portable
+    // bundle can be writable by a lower-privilege process while its UAC request is pending.
+    let mut initial = diagnostics(Some(current_executable.to_owned()));
+    let program_files = known_folder_path(KnownFolder::ProgramFiles)
+        .map_err(|error| untrusted(error, initial.clone()))?;
+    let install_location = registered_install_location().map_err(|error| {
+        initial.installed_control_center = "unknown".to_owned();
+        untrusted(error, initial)
+    })?;
+    resolve_installed_package(
+        &program_files,
+        install_location.as_deref(),
+        Some(current_executable.to_owned()),
     )
 }
 
@@ -499,37 +400,20 @@ pub(in crate::machine_integration::open_service) fn service_package()
 -> Result<ServicePackage, InstallationPreflightFailure> {
     let current_executable =
         std::env::current_exe().map_err(|error| untrusted(error, diagnostics(None)))?;
-    let installed = (|| {
-        let mut initial = diagnostics(Some(current_executable.clone()));
-        let program_files = known_folder_path(KnownFolder::ProgramFiles)
-            .map_err(|error| untrusted(error, initial.clone()))?;
-        let install_location = registered_install_location().map_err(|error| {
-            initial.installed_control_center = "unknown".to_owned();
-            untrusted(error, initial)
-        })?;
-        resolve_installed_package(
-            &program_files,
-            install_location.as_deref(),
-            Some(current_executable.clone()),
-        )
-    })();
-    fallback_to_current_package(installed, &current_executable)
+    registered_service_package(&current_executable)
 }
 
 pub(in crate::machine_integration::open_service) fn current_service_package()
 -> Result<ServicePackage, InstallationPreflightFailure> {
     let current_executable =
         std::env::current_exe().map_err(|error| untrusted(error, diagnostics(None)))?;
-    resolve_elevated_current_package(&current_executable)
+    resolve_elevated_registered_package(&current_executable)
 }
 
-fn resolve_elevated_current_package(
+fn resolve_elevated_registered_package(
     current_executable: &Path,
 ) -> Result<ServicePackage, InstallationPreflightFailure> {
-    let mut observation = diagnostics(Some(current_executable.to_owned()));
-    observation.elevation_attempted = true;
-    observation.elevated_revalidation = "checking".to_owned();
-    match resolve_current_package_with_diagnostics(current_executable, observation) {
+    match registered_service_package(current_executable) {
         Ok(package) => Ok(package),
         Err(mut failure) => {
             failure.diagnostics.elevation_attempted = true;
@@ -543,9 +427,24 @@ fn resolve_elevated_current_package(
 
 #[cfg(test)]
 pub(in crate::machine_integration::open_service) fn elevated_package_preflight_for_layout(
+    program_files: &Path,
+    install_location: Option<&Path>,
     current_executable: &Path,
 ) -> Result<ServicePackage, InstallationPreflightFailure> {
-    resolve_elevated_current_package(current_executable)
+    match resolve_installed_package(
+        program_files,
+        install_location,
+        Some(current_executable.to_owned()),
+    ) {
+        Ok(package) => Ok(package),
+        Err(mut failure) => {
+            failure.diagnostics.elevation_attempted = true;
+            failure.diagnostics.elevated_revalidation = "failed".to_owned();
+            failure.diagnostics.machine_state_changed = false;
+            failure.diagnostics.rollback_required = false;
+            Err(failure)
+        }
+    }
 }
 
 fn registered_install_location() -> Result<Option<PathBuf>, String> {

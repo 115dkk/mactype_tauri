@@ -12,9 +12,9 @@ This bundle is for MacType maintainers, installer integrators, and Control Cente
 - every file named by the runtime manifest
 - profiles, language catalogs, and license notices
 
-When this tree stays complete, `MacType Control Center.exe` can install and maintain the service directly from any directory. Every machine change still requires explicit UAC consent. The Control Center accepts only fixed service actions and does not accept arbitrary executable, DLL, service, or payload paths.
+When this tree stays complete, `MacType Control Center.exe` remains directly usable for Control Center development and unprivileged application workflows. Privileged service management requires an integrating installer to place the tree under a protected Program Files root and register that root. Every machine change still requires explicit UAC consent. The Control Center accepts only fixed service actions and does not accept arbitrary executable, DLL, service, or payload paths.
 
-The Control Center first delegates to a complete registered installation when one is available. Otherwise it uses the current bundle after checking the executable, setup broker, runtime manifest, exact payload file set, manifest hashes, bounded file sizes, canonical paths, and reparse-point policy. The elevated process repeats the current-bundle validation before receiving profile data or changing machine state. A detached EXE or damaged bundle leaves service operations read-only without requesting UAC or attempting rollback.
+The Control Center delegates privileged service actions only to a complete registered installation. It canonicalizes the registered root, requires it to remain below Program Files, and checks the executable, setup broker, runtime manifest, exact payload file set, manifest hashes, bounded file sizes, and reparse-point policy. The elevated process resolves and validates the registered package again before receiving profile data or changing machine state. A portable, detached, or damaged bundle leaves service operations read-only without requesting UAC or attempting rollback.
 
 An integrating installer must:
 
@@ -24,4 +24,4 @@ An integrating installer must:
 4. Prevent unprivileged users from replacing the installed root or any required file.
 5. Remove or update the receipt transactionally with the installed tree.
 
-The final-user installer still has a separate fixed-layout contract. It canonicalizes the registered root, rejects reparse points, confirms that it remains below Program Files, and writes the protected installation receipt. Direct development-bundle execution does not weaken or change that installer policy.
+The final-user installer still has a separate fixed-layout contract. It canonicalizes the registered root, rejects reparse points, confirms that it remains below Program Files, and writes the protected installation receipt. Direct development-bundle execution cannot act as the privileged service package or weaken that installer policy.

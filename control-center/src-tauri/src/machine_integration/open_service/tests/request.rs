@@ -121,22 +121,26 @@ fn complete_registered_package_delegates_to_its_program_files_control_center() {
 }
 
 #[test]
-fn complete_current_bundle_remains_service_capable_without_an_installed_control_center() {
+fn replaced_broker_in_current_bundle_is_rejected_without_a_registered_installation() {
     let fixture =
         std::env::temp_dir().join(format!("mactype-current-package-{}", std::process::id()));
     let program_files = fixture.join("Program Files");
     let bundle_root = fixture.join("developer-bundle");
     std::fs::create_dir_all(&program_files).unwrap();
     write_complete_service_package(&bundle_root);
-    std::fs::write(bundle_root.join("MacType.dll"), b"mactype-core").unwrap();
+    std::fs::write(
+        bundle_root.join("service-runtime/mactype-service-setup.exe"),
+        b"attacker-controlled-broker",
+    )
+    .unwrap();
     let current_executable = bundle_root.join("MacType Control Center.exe");
 
-    let selected =
-        resolve_service_package_for_layouts(&program_files, None, &current_executable).unwrap();
+    let error = resolve_service_package_for_layouts(&program_files, None, &current_executable)
+        .unwrap_err();
 
-    assert_eq!(
-        selected.control_center,
-        std::fs::canonicalize(current_executable).unwrap()
+    assert!(
+        error.starts_with("control-center-installation-required:"),
+        "{error}"
     );
     std::fs::remove_dir_all(fixture).unwrap();
 }
@@ -168,7 +172,7 @@ fn complete_registered_package_is_preferred_over_a_complete_current_bundle() {
 }
 
 #[test]
-fn incomplete_registered_package_falls_back_to_a_complete_current_bundle() {
+fn incomplete_registered_package_does_not_fall_back_to_a_complete_current_bundle() {
     let fixture =
         std::env::temp_dir().join(format!("mactype-package-fallback-{}", std::process::id()));
     let program_files = fixture.join("Program Files");
@@ -183,22 +187,22 @@ fn incomplete_registered_package_falls_back_to_a_complete_current_bundle() {
     write_complete_service_package(&bundle_root);
     let current_executable = bundle_root.join("MacType Control Center.exe");
 
-    let selected = resolve_service_package_for_layouts(
+    let error = resolve_service_package_for_layouts(
         &program_files,
         Some(&install_root),
         &current_executable,
     )
-    .unwrap();
+    .unwrap_err();
 
-    assert_eq!(
-        selected.control_center,
-        std::fs::canonicalize(current_executable).unwrap()
+    assert!(
+        error.starts_with("control-center-installation-incomplete:"),
+        "{error}"
     );
     std::fs::remove_dir_all(fixture).unwrap();
 }
 
 #[test]
-fn incomplete_current_bundle_diagnostics_keep_installed_and_current_states_distinct() {
+fn missing_installation_diagnostics_do_not_inspect_the_current_bundle() {
     let fixture = std::env::temp_dir().join(format!(
         "mactype-package-diagnostics-{}",
         std::process::id()
@@ -213,21 +217,12 @@ fn incomplete_current_bundle_diagnostics_keep_installed_and_current_states_disti
     let failure = service_package_preflight_for_layouts(&program_files, None, &current_executable)
         .unwrap_err();
 
-    assert!(
-        failure
-            .error
-            .contains("complete Integration/Developer bundle")
-    );
-    assert!(
-        !failure
-            .error
-            .contains("registered MacType Control Center installation")
-    );
+    assert!(failure.error.contains("registered Control Center installation"));
     assert_eq!(failure.diagnostics.installed_control_center, "missing");
-    assert_eq!(failure.diagnostics.current_bundle, "incomplete");
+    assert_eq!(failure.diagnostics.current_bundle, "not-checked");
     assert_eq!(failure.diagnostics.selected_service_package, "none");
-    assert_eq!(failure.diagnostics.setup_broker, "missing");
-    assert_eq!(failure.diagnostics.runtime_manifest, "missing");
+    assert_eq!(failure.diagnostics.setup_broker, "not-checked");
+    assert_eq!(failure.diagnostics.runtime_manifest, "not-checked");
     assert!(!failure.diagnostics.elevation_attempted);
     assert_eq!(failure.diagnostics.elevated_revalidation, "not-attempted");
     assert!(!failure.diagnostics.machine_state_changed);
@@ -273,7 +268,7 @@ fn diagnostics_derive_the_expected_executable_from_the_registered_install_root()
     );
     assert_eq!(failure.diagnostics.expected_executable_exists, Some(false));
     assert_eq!(failure.diagnostics.installed_control_center, "missing");
-    assert_eq!(failure.diagnostics.current_bundle, "incomplete");
+    assert_eq!(failure.diagnostics.current_bundle, "not-checked");
     assert_eq!(failure.diagnostics.selected_service_package, "none");
     assert!(!failure.diagnostics.elevation_attempted);
     assert!(!failure.diagnostics.machine_state_changed);
@@ -282,97 +277,68 @@ fn diagnostics_derive_the_expected_executable_from_the_registered_install_root()
 }
 
 #[test]
-fn elevated_current_bundle_revalidation_failure_precedes_machine_changes_and_rollback() {
+fn elevated_revalidation_rejects_a_complete_current_bundle_without_an_installation() {
     let fixture = std::env::temp_dir().join(format!(
         "mactype-elevated-revalidation-{}",
         std::process::id()
     ));
+    let program_files = fixture.join("Program Files");
     let bundle_root = fixture.join("developer-bundle");
-    std::fs::create_dir_all(&bundle_root).unwrap();
+    std::fs::create_dir_all(&program_files).unwrap();
+    write_complete_service_package(&bundle_root);
     let current_executable = bundle_root.join("MacType Control Center.exe");
-    std::fs::write(&current_executable, b"control-center").unwrap();
 
-    let failure = elevated_package_preflight_for_layout(&current_executable).unwrap_err();
+    let failure = elevated_package_preflight_for_layout(
+        &program_files,
+        None,
+        &current_executable,
+    )
+    .unwrap_err();
 
     assert!(failure.diagnostics.elevation_attempted);
     assert_eq!(failure.diagnostics.elevated_revalidation, "failed");
-    assert_eq!(failure.diagnostics.current_bundle, "incomplete");
+    assert_eq!(failure.diagnostics.installed_control_center, "missing");
+    assert_eq!(failure.diagnostics.current_bundle, "not-checked");
     assert!(!failure.diagnostics.machine_state_changed);
     assert!(!failure.diagnostics.rollback_required);
     std::fs::remove_dir_all(fixture).unwrap();
 }
 
 #[test]
-fn current_bundle_with_a_payload_hash_mismatch_is_rejected_before_elevation() {
-    let fixture =
-        std::env::temp_dir().join(format!("mactype-tampered-package-{}", std::process::id()));
+fn elevated_revalidation_uses_the_registered_program_files_broker() {
+    let fixture = std::env::temp_dir().join(format!(
+        "mactype-elevated-installed-package-{}",
+        std::process::id()
+    ));
     let program_files = fixture.join("Program Files");
+    let install_root = program_files.join("MacType Control Center");
     let bundle_root = fixture.join("developer-bundle");
-    std::fs::create_dir_all(&program_files).unwrap();
+    write_complete_service_package(&install_root);
     write_complete_service_package(&bundle_root);
     std::fs::write(
-        bundle_root.join("service-runtime/payload/files/MacType.dll"),
-        b"tampered-core",
+        bundle_root.join("service-runtime/mactype-service-setup.exe"),
+        b"attacker-controlled-broker",
     )
     .unwrap();
+    let current_executable = bundle_root.join("MacType Control Center.exe");
 
-    let error = resolve_service_package_for_layouts(
+    let package = elevated_package_preflight_for_layout(
         &program_files,
-        None,
-        &bundle_root.join("MacType Control Center.exe"),
-    )
-    .unwrap_err();
-
-    assert!(
-        error.starts_with("control-center-installation-untrusted:"),
-        "{error}"
-    );
-    std::fs::remove_dir_all(fixture).unwrap();
-}
-
-#[test]
-fn current_bundle_with_an_unlisted_payload_file_is_rejected_before_elevation() {
-    let fixture =
-        std::env::temp_dir().join(format!("mactype-unlisted-package-{}", std::process::id()));
-    let program_files = fixture.join("Program Files");
-    let bundle_root = fixture.join("developer-bundle");
-    std::fs::create_dir_all(&program_files).unwrap();
-    write_complete_service_package(&bundle_root);
-    std::fs::write(
-        bundle_root.join("service-runtime/payload/files/unlisted-helper.exe"),
-        b"unlisted-helper",
+        Some(&install_root),
+        &current_executable,
     )
     .unwrap();
+    let canonical_install_root = std::fs::canonicalize(install_root).unwrap();
 
-    let error = resolve_service_package_for_layouts(
-        &program_files,
-        None,
-        &bundle_root.join("MacType Control Center.exe"),
-    )
-    .unwrap_err();
-
-    assert!(
-        error.starts_with("control-center-installation-untrusted:"),
-        "{error}"
+    assert_eq!(
+        package.control_center,
+        canonical_install_root.join("MacType Control Center.exe")
+    );
+    assert_eq!(
+        package.setup_broker,
+        canonical_install_root.join("service-runtime/mactype-service-setup.exe")
     );
     std::fs::remove_dir_all(fixture).unwrap();
-}
-
-#[test]
-fn current_bundle_rejects_a_reparse_executable_before_canonicalization() {
-    let canonicalization_attempted = std::cell::Cell::new(false);
-    let error = current_executable_path_gate_for_test(
-        std::path::Path::new(r"D:\developer-bundle\MacType Control Center.exe"),
-        |_| Err("the executable path contains a reparse point".to_owned()),
-        |path| {
-            canonicalization_attempted.set(true);
-            path.to_owned()
-        },
-    )
-    .unwrap_err();
-
-    assert_eq!(error, "the executable path contains a reparse point");
-    assert!(!canonicalization_attempted.get());
 }
 
 #[test]

@@ -118,7 +118,8 @@ function Test-IntegrationDeveloperBundlePolicy {
         }
         $readme = Get-Content -LiteralPath (Join-Path $output 'README.md') -Raw
         foreach ($token in @(
-            'can install and maintain the service directly',
+            'Privileged service management requires an integrating installer',
+            'delegates privileged service actions only to a complete registered installation',
             'explicit UAC consent',
             'does not accept arbitrary executable, DLL, service, or payload paths'
         )) {
@@ -135,8 +136,8 @@ function Test-IntegrationDeveloperBundlePolicy {
                 -NameLike 'Publish automatic pre-release') | Select-Object -First 1
             $body = if ($publicationStep) { [string] $publicationStep.With.body } else { '' }
             if (-not $publicationStep -or
-                $body.Contains('is not a portable installation') -or
-                -not $body.Contains('is directly usable when its installation tree remains intact')) {
+                -not $body.Contains('directly usable for unprivileged application workflows') -or
+                -not $body.Contains('requires installation under a protected Program Files root')) {
                 $failures.Add('Release copy misrepresents the directly usable Integration/Developer bundle.')
             }
         }

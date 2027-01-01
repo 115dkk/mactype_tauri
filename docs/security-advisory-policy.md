@@ -16,6 +16,13 @@ crate becomes reachable from either `x86_64-pc-windows-msvc` or
 `security/rust-advisory-exceptions.json` and expires on 2027-01-31. Remove the
 exception and update the GTK dependency family as soon as Tauri supports it.
 
+The `advisories` job in `.github/workflows/lint.yml` looks for new ones: it runs
+`cargo audit` over both Rust lock files for Windows and fails on a vulnerability
+or an unsoundness that is not in the exception list, and it runs
+`pnpm audit --prod`. Unmaintained and yanked crates are printed without failing.
+To clear a finding, update the crate; record an exception only with a proof that
+the affected code does not reach a supported target.
+
 References:
 
 - [GitHub advisory GHSA-wrw7-89jp-8q8g](https://github.com/advisories/GHSA-wrw7-89jp-8q8g)

@@ -111,7 +111,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build preview helper, frontend, and Tauri program
         shell: pwsh
-        run: .github/scripts/Build-ControlCenter.ps1 -Configuration Release -SkipInstall
+        run: .github/scripts/Build-ControlCenter.ps1 -Configuration Release -SkipInstall -BuildSmoke
       - name: Build distinct immutable service payloads and a test-only failing upgrade
         shell: pwsh
         run: |
@@ -134,10 +134,10 @@ jobs:
         run: scripts/ci/Test-SingleInstanceWindows.ps1 -Executable control-center/src-tauri/target/release/mactype-control-center.exe -TimeoutSeconds 90
       - name: Smoke-test every Tauri window state
         shell: pwsh
-        run: scripts/ci/Test-TauriWindows.ps1 -Executable control-center/src-tauri/target/release/mactype-control-center.exe -PreviewHelper build/preview-helper/Release/mactype-preview32.exe -InstallationRoot artifacts/open-core
+        run: scripts/ci/Test-TauriWindows.ps1 -Executable artifacts/ci-smoke/mactype-control-center.exe -PreviewHelper build/preview-helper/Release/mactype-preview32.exe -InstallationRoot artifacts/open-core
       - name: Smoke-test hidden tray startup
         shell: pwsh
-        run: scripts/ci/Test-TrayWindows.ps1 -Executable control-center/src-tauri/target/release/mactype-control-center.exe
+        run: scripts/ci/Test-TrayWindows.ps1 -Executable artifacts/ci-smoke/mactype-control-center.exe
       - name: Verify required Inno failure propagation and rollback
         shell: pwsh
         run: scripts/ci/Test-InnoInstallerFailureContract.ps1
@@ -261,6 +261,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test --all-targets
+      - run: cargo test --all-targets --features ci-smoke
 
   release-cpp-quality:
     name: Release gate / preview helper C++

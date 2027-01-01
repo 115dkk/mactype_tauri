@@ -84,7 +84,10 @@ pub(super) fn install(context: &BrokerContext) -> Result<String, SetupError> {
             let restoration = runtime_recovery::recover(&context.paths, &context.manager)
                 .and_then(|_| settle_child_relay(context));
             if let Err(restoration) = restoration {
-                return Err(combine_operation_and_restore_error(operation, restoration));
+                return Err(SetupError::combine_operation_and_restore_error(
+                    operation,
+                    restoration,
+                ));
             }
             crate::event_log::rollback_completed("install");
             return Err(operation);
@@ -127,7 +130,10 @@ pub(super) fn upgrade(context: &BrokerContext) -> Result<String, SetupError> {
         Ok(installed) => installed,
         Err(operation) => {
             if let Err(restoration) = restore_upgrade_state(context, &previous, &recovery_plan) {
-                return Err(combine_operation_and_restore_error(operation, restoration));
+                return Err(SetupError::combine_operation_and_restore_error(
+                    operation,
+                    restoration,
+                ));
             }
             crate::event_log::rollback_completed("upgrade");
             return Err(operation);
@@ -181,14 +187,23 @@ pub(super) fn repair(context: &BrokerContext) -> Result<String, SetupError> {
     })();
     if let Err(operation) = repair {
         if let Err(restoration) = runtime_recovery::recover(&context.paths, &context.manager) {
-            return Err(combine_operation_and_restore_error(operation, restoration));
+            return Err(SetupError::combine_operation_and_restore_error(
+                operation,
+                restoration,
+            ));
         }
         if plan.0.contains(&RepairStep::StartReady) {
             if let Err(restoration) = synchronize_and_start(context) {
-                return Err(combine_operation_and_restore_error(operation, restoration));
+                return Err(SetupError::combine_operation_and_restore_error(
+                    operation,
+                    restoration,
+                ));
             }
         } else if let Err(restoration) = settle_child_relay(context) {
-            return Err(combine_operation_and_restore_error(operation, restoration));
+            return Err(SetupError::combine_operation_and_restore_error(
+                operation,
+                restoration,
+            ));
         }
         crate::event_log::rollback_completed("repair");
         return Err(operation);
@@ -292,15 +307,6 @@ fn suspend_child_relay(context: &BrokerContext) -> Result<(), SetupError> {
         })
 }
 
-fn combine_operation_and_restore_error(
-    operation: SetupError,
-    restoration: SetupError,
-) -> SetupError {
-    SetupError::Runtime(format!(
-        "{operation}; additionally failed to restore the caller's service state: {restoration}"
-    ))
-}
-
 fn version_result(verb: &str, version: &str) -> String {
     format!("{{\"ok\":true,\"verb\":\"{verb}\",\"version\":\"{version}\"}}")
 }
@@ -363,7 +369,7 @@ mod tests {
 
     #[test]
     fn upgrade_and_restoration_failures_are_both_reported() {
-        let error = combine_operation_and_restore_error(
+        let error = SetupError::combine_operation_and_restore_error(
             SetupError::Runtime("upgrade failed".to_owned()),
             SetupError::Runtime("restart failed".to_owned()),
         );
@@ -375,7 +381,7 @@ mod tests {
 
     #[test]
     fn repair_and_restoration_failures_are_both_reported() {
-        let error = combine_operation_and_restore_error(
+        let error = SetupError::combine_operation_and_restore_error(
             SetupError::Runtime("repair failed".to_owned()),
             SetupError::Runtime("state restart failed".to_owned()),
         );

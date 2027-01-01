@@ -210,9 +210,11 @@ void Params::CreateParams(IDWriteFactory *dw_factory)
 {
 	CComPtr<IDWriteFactory> pDWriteFactory;
 	if (nullptr == dw_factory) {
-		ORIG_DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+		if (ORIG_DWriteCreateFactory == nullptr ||
+			FAILED(ORIG_DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
 			__uuidof(IDWriteFactory),
-			reinterpret_cast<IUnknown**>(&pDWriteFactory));
+			reinterpret_cast<IUnknown**>(&pDWriteFactory))) || !pDWriteFactory)
+			return;
 		dw_factory = pDWriteFactory;
 	}
 
@@ -387,7 +389,7 @@ IDWriteRenderingParams* GetDWRenderingParams(IDWriteRenderingParams* fallback) {
 // that supports the latest available one. Older versions are just upcasts,
 // they share the same vftable.
 void HookFactory(ID2D1Factory* pD2D1Factory) {
-	static bool loaded = [&] {
+	renderer::DiscoverHooksOnce([&] {
 		HRESULT hr;
 		CComPtr<ID2D1Factory> ptr = pD2D1Factory;
 		// index is the index in the vftable. Their order is the same as
@@ -445,12 +447,11 @@ void HookFactory(ID2D1Factory* pD2D1Factory) {
 			HOOK(ptr7, CreateDevice7, 32);
 			MyDebug(L"ID2D1Factory7 hooked");
 		}
-		return true;
-	}();
+	});
 }
 
 void HookDevice(ID2D1Device* d2dDevice){
-	static bool loaded = [&] {
+	renderer::DiscoverHooksOnce([&] {
 		CComPtr<ID2D1Device> ptr = d2dDevice;
 		HOOK(ptr, CreateDeviceContext, 4);
 		MyDebug(L"ID2D1Device hooked");
@@ -491,8 +492,7 @@ void HookDevice(ID2D1Device* d2dDevice){
 			HOOK(ptr7, CreateDeviceContext7, 20);
 			MyDebug(L"ID2D1Device6 hooked");
 		}
-		return true;
-	}();
+	});
 }
 
 // Hook the method if it has not been hooked. It's not thread safe.
@@ -512,12 +512,12 @@ void HookRenderTarget(
 	D2D1RenderTargetCategory hookCategory
 	){
 	MyDebug(L"HookRenderTarget %d", hookCategory);
-	static bool loaded = [&] {
+	renderer::DiscoverHooksOnce([&] {
 		CComPtr<ID2D1RenderTarget> ptr = pD2D1RenderTarget;
 		HOOK(ptr, CreateCompatibleRenderTarget, 12);
 		HOOK(ptr, D2D1RenderTarget_DrawTextLayout, 28);
 
-		ID2D1Factory* pD2D1Factory;
+		CComPtr<ID2D1Factory> pD2D1Factory;
 		pD2D1RenderTarget->GetFactory(&pD2D1Factory);
 		if (pD2D1Factory)
 			HookFactory(pD2D1Factory);
@@ -527,13 +527,12 @@ void HookRenderTarget(
 		CComPtr<ID2D1DeviceContext> ptr1;
 		HRESULT hr = pD2D1RenderTarget->QueryInterface(&ptr1);
 		if (SUCCEEDED(hr)) {
-			ID2D1Device* pD2D1Device;
+			CComPtr<ID2D1Device> pD2D1Device;
 			ptr1->GetDevice(&pD2D1Device);
 			if (pD2D1Device)
 				HookDevice(pD2D1Device);
 		}
-		return true;
-	}();
+	});
 
 	// Some methods are duplicated across interfaces. Hook them whenever they're
 	// available from an instance. Make sure don't hook the same function
@@ -581,7 +580,7 @@ void HookRenderTarget(
 	};
 
 	if (hookCategory == D2D1_RENDER_TARGET_CATEGORY) {
-		static bool loaded1 = [&] {
+		renderer::DiscoverHooksOnce([&] {
 			CCriticalSectionLock sectionLock(CCriticalSectionLock::CS_DWRITE);
 			HookRenderTargetMethod(pD2D1RenderTarget, hookCategory, hookDrawText);
 			HookRenderTargetMethod(pD2D1RenderTarget, hookCategory, hookDrawGlyphRun);
@@ -593,10 +592,9 @@ void HookRenderTarget(
 			if (SUCCEEDED(hr)) {
 				HookRenderTargetMethod(ptr, hookCategory, hookDrawGlyphRun1);
 			}
-			return true;
-		}();
+		});
 	} else if (hookCategory == D2D1_RENDER_TARGET1_CATEGORY) {
-		static bool loaded2 = [&] {
+		renderer::DiscoverHooksOnce([&] {
 			CCriticalSectionLock sectionLock(CCriticalSectionLock::CS_DWRITE);
 			HookRenderTargetMethod(pD2D1RenderTarget, hookCategory, hookDrawText);
 			HookRenderTargetMethod(pD2D1RenderTarget, hookCategory, hookDrawGlyphRun);
@@ -608,18 +606,16 @@ void HookRenderTarget(
 			if (SUCCEEDED(hr)) {
 				HookRenderTargetMethod(ptr, hookCategory, hookDrawGlyphRun1);
 			}
-			return true;
-		}();
+		});
 	} else if (hookCategory == D2D1_DEVICE_CONTEXT_CATEGORY) {
-		static bool loaded3 = [&] {
+		renderer::DiscoverHooksOnce([&] {
 			CCriticalSectionLock sectionLock(CCriticalSectionLock::CS_DWRITE);
 			HookRenderTargetMethod(pD2D1RenderTarget, hookCategory, hookDrawText);
 			HookRenderTargetMethod(pD2D1RenderTarget, hookCategory, hookDrawGlyphRun);
 			HookRenderTargetMethod(pD2D1RenderTarget, hookCategory, hookSetTextAntialiasMode);
 			HookRenderTargetMethod(pD2D1RenderTarget, hookCategory, hookSetTextRenderingParams);
 			HookRenderTargetMethod(pD2D1RenderTarget, hookCategory, hookDrawGlyphRun1);
-			return true;
-		}();
+		});
 	}
 
 	pD2D1RenderTarget->SetTextAntialiasMode(GetD2DParams()->AntialiasMode);
@@ -718,11 +714,10 @@ HRESULT WINAPI IMPL_CreateGlyphRunAnalysis(
 	}
 	if (SUCCEEDED(hr)) {
 		MyDebug(L"CreateGlyphRunAnalysis hooked");
-		static bool loaded = [&] {
+		renderer::DiscoverHooksOnce([&] {
 			CComPtr<IDWriteGlyphRunAnalysis> ptr = *glyphRunAnalysis;
 			HOOK(ptr, GetAlphaBlendParams, 5);
-			return true;
-		}();
+		});
 	}
 	return hr;
 }
@@ -734,13 +729,12 @@ HRESULT WINAPI IMPL_GetGdiInterop(
 {
 	HRESULT hr = ORIG_GetGdiInterop(This, gdiInterop);
 	if (SUCCEEDED(hr) && gdiInterop != nullptr && *gdiInterop != nullptr) {
-		static bool loaded = [&] {
+		renderer::DiscoverHooksOnce([&] {
 			CComPtr<IDWriteGdiInterop> gdip = *gdiInterop;
 			HOOK(gdip, ConvertFontToLOGFONT, 4);
 			HOOK(gdip, ConvertFontFaceToLOGFONT, 5);
 			HOOK(gdip, CreateBitmapRenderTarget, 7);
-			return true;
-		}();
+		});
 	}
 	MyDebug(L"IMPL_GetGdiInterop hooked");
 	return hr;
@@ -824,11 +818,10 @@ HRESULT WINAPI IMPL_CreateBitmapRenderTarget(
 		renderTarget
 		);
 	if (SUCCEEDED(hr)) {
-		static bool loaded = [&] {
+		renderer::DiscoverHooksOnce([&] {
 			CComPtr<IDWriteBitmapRenderTarget> ptr = *renderTarget;
 			HOOK(ptr, BitmapRenderTarget_DrawGlyphRun, 3);
-			return true;
-		}();
+		});
 	}
 	MyDebug(L"CreateBitmapRenderTarget hooked");
 	return hr;
@@ -955,11 +948,10 @@ HRESULT WINAPI IMPL_CreateGlyphRunAnalysis2(
 	}
 	if (SUCCEEDED(hr)) {
 		MyDebug(L"CreateGlyphRunAnalysis2 hooked");
-		static bool loaded = [&] {
+		renderer::DiscoverHooksOnce([&] {
 			CComPtr<IDWriteGlyphRunAnalysis> ptr = *glyphRunAnalysis;
 			HOOK(ptr, GetAlphaBlendParams, 5);
-			return true;
-		}();
+		});
 	}
 	return hr;
 }
@@ -1039,11 +1031,10 @@ HRESULT WINAPI IMPL_CreateGlyphRunAnalysis3(
 	}
 	if (SUCCEEDED(hr)) {
 		MyDebug(L"CreateGlyphRunAnalysis3 hooked");
-		static bool loaded = [&] {
+		renderer::DiscoverHooksOnce([&] {
 			CComPtr<IDWriteGlyphRunAnalysis> ptr = *glyphRunAnalysis;
 			HOOK(ptr, GetAlphaBlendParams, 5);
-			return true;
-		}();
+		});
 	}
 	return hr;
 }
@@ -2445,14 +2436,15 @@ static bool HookDWriteFactoryEntry(FARPROC factoryProcedure)
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
 	{
 		std::scoped_lock lock(lifecycle.dwriteHookMutex);
+		// Direct2D can request rendering parameters even if factory hooking fails.
+		if (!lifecycle.dwrite)
+			lifecycle.dwrite.swap(moduleReference);
+		if (lifecycle.dwrite && !ORIG_DWriteCreateFactory)
+			SetPointerValue(ORIG_DWriteCreateFactory, factoryProcedure);
 		if (lifecycle.stopping.load(std::memory_order_acquire))
 			return false;
 		if (ISHOOKED(DWriteCreateFactory))
-		{
-			if (!lifecycle.dwrite)
-				lifecycle.dwrite.swap(moduleReference);
 			return true;
-		}
 
 		if (InstallDemandHook(
 				renderer::HookCapability::directWrite,
@@ -2460,9 +2452,6 @@ static bool HookDWriteFactoryEntry(FARPROC factoryProcedure)
 				hook_demand_DWriteCreateFactory) != NOERROR ||
 			!ISHOOKED(DWriteCreateFactory))
 			return false;
-
-		if (!lifecycle.dwrite)
-			lifecycle.dwrite.swap(moduleReference);
 	}
 	SignalDirectWriteDiagnostic(L"dwrite-entry-hooked");
 	return true;

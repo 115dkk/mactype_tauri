@@ -434,6 +434,42 @@ bool TestDetourTransactionFaultCleanup()
         "failed DetourTransactionBegin was treated as active");
 }
 
+bool TestDemandOriginalAndStopRollback()
+{
+    using Transaction = renderer_raii::BasicDetourTransaction<FakeDetoursApi>;
+    auto& coordinator = renderer::ProcessHookCoordinator();
+    PVOID const original = FakePointer<PVOID>(42);
+    PVOID const hook = FakePointer<PVOID>(41);
+    PVOID target = nullptr;
+    ResetDetours();
+    detour_begin_result = ERROR_BUSY;
+    {
+        Transaction failed;
+        failed.Attach(&target, hook, original);
+        if (!Expect(failed.Commit() == ERROR_BUSY && target == original && detour_attach_calls == 0,
+                    "a failed begin left the sibling hook without its original"))
+            return false;
+    }
+    ResetDetours();
+    target = nullptr;
+    auto discover = [&] {
+        Transaction transaction;
+        transaction.Attach(&target, hook, original);
+        transaction.Commit();
+    };
+    if (!Expect(coordinator.BeginStop(), "cannot prepare the refused discovery"))
+        return false;
+    renderer::DiscoverHooksOnce(discover);
+    if (!Expect(target == original && detour_attach_calls == 0,
+                "a refused discovery must retain the original without attaching"))
+        return false;
+    if (!Expect(coordinator.AbortStop(), "failed stop did not roll back"))
+        return false;
+    renderer::DiscoverHooksOnce(discover);
+    renderer::DiscoverHooksOnce(discover);
+    return Expect(detour_attach_calls == 1, "the next discovery must install after rollback");
+}
+
 bool TestLateInstallationAfterDetach()
 {
     using Transaction = renderer_raii::BasicDetourTransaction<FakeDetoursApi>;
@@ -524,6 +560,7 @@ int main()
         !TestExplicitCriticalSectionOwnerIsIdempotent() ||
         !renderer::ProcessHookCoordinator().BeginStart() ||
         !TestDetourTransactionFaultCleanup() ||
+        !TestDemandOriginalAndStopRollback() ||
         !TestLateInstallationAfterDetach() ||
         !TestDetourTransactionsAreProcessSerialized()) {
         return 1;

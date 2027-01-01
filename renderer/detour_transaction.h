@@ -60,6 +60,8 @@ public:
 
 	LONG Attach(PVOID* target, PVOID hook, PVOID original = nullptr) noexcept
 	{
+		if (original != nullptr && *target == nullptr)
+			*target = original;
 		if (status_ == NOERROR) {
 			if (!installation_) {
 				installation_ = renderer::ProcessHookCoordinator().TryAdmitInstallation();

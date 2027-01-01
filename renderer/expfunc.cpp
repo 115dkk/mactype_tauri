@@ -158,7 +158,7 @@ EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 			if (last)
 				InterlockedExchange(&g_bHookEnabled, last);
 			if (coordinatorStopStarted)
-				hookCoordinator.AbortStop();
+				renderer::AbortRendererStop();
 			unloadGate.EndForRetry();
 			return ERROR_BUSY;
 		}
@@ -169,7 +169,7 @@ EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 			providerDrain.Abort();
 			InterlockedExchange(&g_bHookEnabled, last);
 			if (coordinatorStopStarted)
-				hookCoordinator.AbortStop();
+				renderer::AbortRendererStop();
 			unloadGate.EndForRetry();
 			return status == ERROR_BUSY ? ERROR_BUSY : ERROR_ACCESS_DENIED;
 		}

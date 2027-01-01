@@ -176,6 +176,9 @@ LONG InstallTrackedDemandHook(
 #pragma optimize("s", on)
 static void hook_initinternal()
 {
+	// GetFontData and the W hook can call ExW without a successful ExW detour.
+	ORIG_CreateFontIndirectExW = ::CreateFontIndirectExW;
+	ORIG_CreateFontIndirectW = ::CreateFontIndirectW;
 #include "hooklist.h"
 }
 #pragma optimize("", on)

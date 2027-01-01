@@ -56,6 +56,7 @@ private:
 };
 
 RendererProviderDrainTransaction MakeProcessRendererProviderDrainTransaction() noexcept;
+void AbortRendererStop() noexcept;
 LONG DetachProcessHooks();
 
 class RelayTrampolineLease final

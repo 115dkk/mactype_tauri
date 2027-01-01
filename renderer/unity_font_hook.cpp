@@ -34,6 +34,7 @@ enum class UnityLifecyclePhase : unsigned char
 {
 	dormant,
 	starting,
+	interrupted,
 	active,
 	failed,
 	stopping,
@@ -912,7 +913,8 @@ bool AttachUnityRenderer(
 	UnityLifecycleState& lifecycle,
 	renderer_raii::UniqueModuleReference module,
 	const renderer::unity::ResolvedAdapter& adapter,
-	std::shared_ptr<const renderer::unity::FontFileRedirectTable> redirects) noexcept
+	std::shared_ptr<const renderer::unity::FontFileRedirectTable> redirects,
+	bool& interrupted) noexcept
 {
 	std::uintptr_t const base = reinterpret_cast<std::uintptr_t>(module.get());
 	if (adapter.targetRva > (std::numeric_limits<std::uintptr_t>::max)() - base)
@@ -1053,6 +1055,7 @@ bool AttachUnityRenderer(
 	}
 
 	renderer_raii::DetourTransaction transaction;
+	auto const before = renderer::HookCoordinator::ThreadStopRefusals();
 	LONG status = transaction.status();
 	if (status == NOERROR)
 	{
@@ -1144,6 +1147,11 @@ bool AttachUnityRenderer(
 		lifecycle.ClearHookTargets();
 		lifecycle.osFaceResolverRequired = false;
 		lifecycle.fontCatalogLoadRequired = false;
+		if (before != renderer::HookCoordinator::ThreadStopRefusals())
+		{
+			interrupted = true;
+			return false;
+		}
 		PublishUnityCapability(
 			false, renderer::CapabilityReason::transactionFailed, status,
 			reinterpret_cast<std::uintptr_t>(target), true);
@@ -1178,7 +1186,7 @@ bool AttachUnityRenderer(
 	return true;
 }
 
-bool InitializeUnityFontHook()
+bool InitializeUnityFontHook(bool& interrupted)
 {
 	CGdippSettings::GetInstance();
 	renderer::RendererPolicyRef const policy = renderer::CurrentRendererPolicy();
@@ -1235,7 +1243,10 @@ bool InitializeUnityFontHook()
 		return false;
 	}
 	if (ProcessUnityLifecycle().stopping.load(std::memory_order_acquire))
+	{
+		interrupted = true;
 		return false;
+	}
 	std::shared_ptr<const renderer::unity::FontFileRedirectTable> redirects;
 	if (policy->hooks().fontSubstitution && policy->substitutions_ready() &&
 		policy->font_substitutions() &&
@@ -1257,10 +1268,13 @@ bool InitializeUnityFontHook()
 	}
 	InitializeUnityEvidenceIfRequested(ProcessUnityLifecycle());
 	if (ProcessUnityLifecycle().stopping.load(std::memory_order_acquire))
+	{
+		interrupted = true;
 		return false;
+	}
 	return AttachUnityRenderer(
 		ProcessUnityLifecycle(), std::move(module), *adapter,
-		std::move(redirects));
+		std::move(redirects), interrupted);
 }
 
 
@@ -1269,9 +1283,10 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 	renderer_raii::UniqueModuleReference selfReference(
 		static_cast<HMODULE>(moduleReference));
 	bool succeeded = false;
+	bool interrupted = false;
 	try
 	{
-		succeeded = InitializeUnityFontHook();
+		succeeded = InitializeUnityFontHook(interrupted);
 	}
 	catch (...)
 	{
@@ -1283,7 +1298,13 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 	{
 		std::scoped_lock lock(lifecycle.mutex);
 		lifecycle.startupSucceeded = succeeded;
-		if (lifecycle.phase == UnityLifecyclePhase::starting)
+		if (interrupted)
+		{
+			auto& phase = lifecycle.phase == UnityLifecyclePhase::stopping
+				? lifecycle.phaseBeforeStop : lifecycle.phase;
+			phase = UnityLifecyclePhase::interrupted;
+		}
+		else if (lifecycle.phase == UnityLifecyclePhase::starting)
 		{
 			lifecycle.phase = succeeded
 				? UnityLifecyclePhase::active
@@ -1294,6 +1315,9 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 				std::memory_order_release);
 		}
 	}
+	// A timed-out stop may have rolled back before this worker recorded its result.
+	if (interrupted)
+		StartUnityFontHookLifecycle(true);
 	HMODULE const rawSelfReference = selfReference.release();
 	FreeLibraryAndExitThread(
 		rawSelfReference, succeeded ? ERROR_SUCCESS : ERROR_DLL_INIT_FAILED);
@@ -1302,10 +1326,17 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 
 } // namespace
 
-void StartUnityFontHookLifecycle()
+void StartUnityFontHookLifecycle(bool resumeInterrupted)
 {
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	std::scoped_lock lock(lifecycle.mutex);
+	if (resumeInterrupted)
+	{
+		auto const runtime = renderer::ProcessHookCoordinator().phase();
+		if (lifecycle.phase != UnityLifecyclePhase::interrupted ||
+			(runtime != renderer::RuntimePhase::active && runtime != renderer::RuntimePhase::starting))
+			return;
+	}
 	if (lifecycle.phase == UnityLifecyclePhase::starting ||
 		lifecycle.phase == UnityLifecyclePhase::active ||
 		lifecycle.phase == UnityLifecyclePhase::stopping ||

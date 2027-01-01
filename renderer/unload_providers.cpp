@@ -1,6 +1,7 @@
 #include "unload_lifecycle.h"
 
 #include "directwrite.h"
+#include "hook_lifecycle.h"
 #include "unity_font_hook.h"
 
 namespace renderer {
@@ -65,6 +66,12 @@ void FinishUnity(void*) noexcept
 }
 
 } // namespace
+
+void AbortRendererStop() noexcept
+{
+	if (ProcessHookCoordinator().AbortStop())
+		StartUnityFontHookLifecycle(true);
+}
 
 RendererProviderDrainTransaction
 MakeProcessRendererProviderDrainTransaction() noexcept

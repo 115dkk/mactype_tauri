@@ -1688,6 +1688,9 @@ struct DirectWriteLifecycleState : renderer::ProviderStopPhase
 	// Set once the pre-existing-factory worker has hooked the known
 	// factories; the worker itself stays alive for the DWriteCore watch.
 	std::atomic<bool> existingFactoryHooksSettled{false};
+	// Under stateMutex: the worker gave way to a stop, so a rollback starts
+	// another one even while this thread is still on its way out.
+	bool existingFactoryWorkerLeft = false;
 };
 
 static DirectWriteLifecycleState& GetDirectWriteLifecycleState()
@@ -1852,20 +1855,18 @@ static bool HookLoadedDWriteCoreModule()
 		ORIG_DWriteCoreCreateFactory, L"dwritecore-hook-ready");
 }
 
-template<typename Install>
-static bool HookUnlessStopped(Install install)
+static bool StopRequestedWithin(DWORD milliseconds)
 {
-	return renderer::InstallUnlessStopped(install, [] {
-		DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
-		return !lifecycle.stopping.load(std::memory_order_acquire) &&
-			WaitForSingleObject(lifecycle.cancelEvent.get(), 50) == WAIT_TIMEOUT;
-	});
+	return WaitForSingleObject(
+		GetDirectWriteLifecycleState().cancelEvent.get(), milliseconds) != WAIT_TIMEOUT;
 }
 
 static bool HookLoadedDWriteCoreUnlessStopped()
 {
 	bool hooked = false;
-	HookUnlessStopped([&hooked] { hooked = HookLoadedDWriteCoreModule(); });
+	renderer::InstallUnlessStopped(
+		[&hooked] { hooked = HookLoadedDWriteCoreModule(); },
+		[] { return !StopRequestedWithin(50); });
 	return hooked;
 }
 
@@ -1896,6 +1897,14 @@ static void ScheduleLoadedDWriteCoreHook()
 		lifecycle.dwriteCoreWorkerScheduled.store(false, std::memory_order_release);
 }
 
+static bool LeaveExistingFactoryWorkToRollback()
+{
+	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
+	std::scoped_lock lock(lifecycle.stateMutex);
+	return lifecycle.existingFactoryWorkerLeft =
+		lifecycle.stopping.load(std::memory_order_acquire);
+}
+
 static DWORD WINAPI HookExistingDirectWriteFactory(LPVOID moduleReference)
 {
 	renderer_raii::UniqueModuleReference selfReference(
@@ -1903,29 +1912,19 @@ static DWORD WINAPI HookExistingDirectWriteFactory(LPVOID moduleReference)
 	// The launch gate may release the image-entry thread only after the
 	// shared factory's collection boundary is installed.
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
-	if (HookUnlessStopped([] {
-			HookKnownDirectWriteFactories(ORIG_DWriteCreateFactory, L"hook-ready");
-		}))
+	bool left = !renderer::InstallUnlessStopped(
+		[] { HookKnownDirectWriteFactories(ORIG_DWriteCreateFactory, L"hook-ready"); },
+		[] { return !StopRequestedWithin(50) || !LeaveExistingFactoryWorkToRollback(); });
+	if (!left)
 		lifecycle.existingFactoryHooksSettled.store(true, std::memory_order_release);
 
 	// DWriteCore can be an app-local Windows App SDK dependency loaded just
 	// before user entry. Keep a short startup watch in addition to the
 	// LoadLibraryExW hook so import-driven loads are covered too.
-	bool dwriteCoreHooked = false;
 	for (unsigned int attempt = 0;
-		 attempt != 100 && !HookLoadedDWriteCoreUnlessStopped(); ++attempt)
-	{
-		if (lifecycle.stopping.load(std::memory_order_acquire))
-			break;
-		if (lifecycle.cancelEvent &&
-			WaitForSingleObject(lifecycle.cancelEvent.get(), 50) == WAIT_OBJECT_0)
-			break;
-		if (!lifecycle.cancelEvent)
-			Sleep(50);
-	}
-	dwriteCoreHooked = ISHOOKED(DWriteCoreCreateFactory);
-	if (!dwriteCoreHooked &&
-		!lifecycle.stopping.load(std::memory_order_acquire))
+		 attempt != 100 && !left && !HookLoadedDWriteCoreUnlessStopped(); ++attempt)
+		left = StopRequestedWithin(50) && LeaveExistingFactoryWorkToRollback();
+	if (!left && !ISHOOKED(DWriteCoreCreateFactory))
 	{
 		renderer::ProcessHookCoordinator().Publish(
 			renderer::HookCapability::directWriteCore, 0, false,
@@ -1947,6 +1946,7 @@ static void ScheduleExistingDirectWriteFactoryHook()
 		return;
 	lifecycle.existingFactoryWorker.reset();
 	lifecycle.existingFactoryHooksSettled.store(false, std::memory_order_release);
+	lifecycle.existingFactoryWorkerLeft = false;
 	lifecycle.existingFactoryLaunching = true;
 	lifecycle.LaunchWorker(lock, lifecycle.existingFactoryWorker, HookExistingDirectWriteFactory);
 	lifecycle.existingFactoryLaunching = false;
@@ -2146,10 +2146,8 @@ void AbortDirectWriteLifecycleStop()
 		std::scoped_lock lock(lifecycle.stateMutex);
 		if (!lifecycle.AbortStop())
 			return;
-		bool const factoriesRefused = lifecycle.existingFactoryWorker &&
-			!lifecycle.existingFactoryHooksSettled.load(std::memory_order_acquire);
-		if (lifecycle.existingFactoryWorker &&
-			WaitForSingleObject(lifecycle.existingFactoryWorker.get(), 0) == WAIT_OBJECT_0)
+		if (lifecycle.existingFactoryWorker && (lifecycle.existingFactoryWorkerLeft ||
+			WaitForSingleObject(lifecycle.existingFactoryWorker.get(), 0) == WAIT_OBJECT_0))
 			lifecycle.existingFactoryWorker.reset();
 		if (lifecycle.dwriteCoreWorker &&
 			WaitForSingleObject(lifecycle.dwriteCoreWorker.get(), 0) == WAIT_OBJECT_0)
@@ -2159,7 +2157,7 @@ void AbortDirectWriteLifecycleStop()
 		shouldResumeStartupWatch =
 			lifecycle.Active() &&
 			!lifecycle.existingFactoryWorker &&
-			(factoriesRefused || !ISHOOKED(DWriteCoreCreateFactory));
+			(lifecycle.existingFactoryWorkerLeft || !ISHOOKED(DWriteCoreCreateFactory));
 	}
 	if (shouldResumeStartupWatch)
 		ScheduleExistingDirectWriteFactoryHook();

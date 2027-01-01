@@ -109,13 +109,15 @@ static void ScheduleActivationRepaint()
 
 } // namespace
 
-void renderer::WaitForActivationRepaint() noexcept
+bool renderer::WaitForActivationRepaint() noexcept
 {
 	if (activationRepaintWorker == nullptr)
-		return;
-	WaitForSingleObject(activationRepaintWorker, 3000);
+		return true;
+	if (WaitForSingleObject(activationRepaintWorker, 3000) != WAIT_OBJECT_0)
+		return false;
 	CloseHandle(activationRepaintWorker);
 	activationRepaintWorker = nullptr;
+	return true;
 }
 
 #include "detours.h"

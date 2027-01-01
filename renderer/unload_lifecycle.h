@@ -92,7 +92,7 @@ RendererProviderDrainTransaction MakeProcessRendererProviderDrainTransaction() n
 void AbortRendererStop() noexcept;
 LONG DetachProcessHooks();
 // The worker owns a reference that would keep a stopped renderer mapped.
-void WaitForActivationRepaint() noexcept;
+[[nodiscard]] bool WaitForActivationRepaint() noexcept;
 
 class RelayTrampolineLease final
 {

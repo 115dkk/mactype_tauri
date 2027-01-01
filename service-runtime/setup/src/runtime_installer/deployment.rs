@@ -6,12 +6,11 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use mactype_service_contract::{
-    MAX_PROFILE_BYTES, MAX_RUNTIME_FILE_BYTES, VerifiedRuntimeManifest, verify_runtime_manifest,
+    GenerationCheck, MAX_RUNTIME_FILE_BYTES, VerifiedRuntimeManifest, verify_runtime_manifest,
 };
 
 use super::FixedPayload;
-use super::generation_store::RuntimeGenerationStore;
-use crate::profile_bridge::GENERATED_PROFILE_NAME;
+use super::generation_store::{RuntimeGenerationStore, check_generation};
 use crate::storage::{
     SetupError, create_protected_directory, read_bounded_directory, read_bounded_regular_file,
     reject_reparse_ancestors, temporary_nonce,
@@ -211,57 +210,7 @@ pub(super) fn verify_existing_payload(
     directory: &Path,
     expected: &BTreeMap<String, Vec<u8>>,
 ) -> Result<(), SetupError> {
-    reject_reparse_ancestors(directory)?;
-    let entries = read_bounded_directory(
-        directory,
-        expected.len() + 1,
-        "installed runtime entry count",
-    )?;
-    if entries.len() < expected.len() {
-        return Err(SetupError::Runtime(
-            "installed runtime contains an unexpected file set".to_owned(),
-        ));
-    }
-    let mut verified_manifest_files = 0usize;
-    for entry in entries {
-        let name = entry
-            .file_name()
-            .into_string()
-            .map_err(|_| SetupError::Runtime("runtime filename is not Unicode".to_owned()))?;
-        let path = entry.path();
-        reject_reparse_ancestors(&path)?;
-        if name == GENERATED_PROFILE_NAME {
-            let metadata = entry.metadata()?;
-            if !metadata.is_file()
-                || metadata.len() == 0
-                || metadata.len() > MAX_PROFILE_BYTES as u64
-            {
-                return Err(SetupError::Runtime(
-                    "generated runtime profile is not a bounded regular file".to_owned(),
-                ));
-            }
-            continue;
-        }
-        let bytes = expected
-            .get(&name)
-            .ok_or_else(|| SetupError::Runtime("runtime contains an unsigned file".to_owned()))?;
-        if read_bounded_regular_file(
-            &path,
-            MAX_RUNTIME_FILE_BYTES as u64,
-            "installed runtime file",
-        )? != *bytes
-        {
-            return Err(SetupError::Runtime(
-                "installed runtime hash verification failed".to_owned(),
-            ));
-        }
-        verified_manifest_files += 1;
-    }
-    if verified_manifest_files != expected.len() {
-        return Err(SetupError::Runtime(
-            "installed runtime is missing a manifest file".to_owned(),
-        ));
-    }
+    check_generation(directory, GenerationCheck::Payload(expected))?;
     Ok(())
 }
 

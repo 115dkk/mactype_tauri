@@ -162,7 +162,7 @@ impl RuntimeActivationTransaction<'_> {
                     "runtime activation {role} generation could not be verified for SCM recovery: {error}"
                 ))
             })?;
-        Ok(directory.join("mactype-service.exe"))
+        Ok(directory.join(mactype_service_contract::MachinePaths::SERVICE))
     }
 
     fn derive_legacy_candidate(

@@ -1,6 +1,18 @@
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceEntry {
+    Versions,
+    Current,
+    Previous,
+    Activation,
+    Repair,
+    Receipts,
+    MigrationPins,
+    Health,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MachinePaths {
     service_root: PathBuf,
@@ -28,6 +40,60 @@ impl fmt::Display for MachinePathError {
 impl std::error::Error for MachinePathError {}
 
 impl MachinePaths {
+    pub const SERVICE: &str = "mactype-service.exe";
+    pub const INJECTOR32: &str = "mactype-injector32.exe";
+    pub const INJECTOR64: &str = "mactype-injector64.exe";
+    pub const RENDERER32: &str = "MacType.dll";
+    pub const RENDERER64: &str = "MacType64.dll";
+    pub const GENERATED_PROFILE: &str = "MacType.ini";
+    pub const PROFILE: &str = "profile.ini";
+    pub const PROFILE_METADATA: &str = "metadata.json";
+    pub const BIN: &str = "bin";
+    const CURRENT: &str = "current.json";
+    const PREVIOUS: &str = "previous-runtime.json";
+    const ACTIVATION: &str = "runtime-activation.json";
+    const REPAIR: &str = "runtime-repair.json";
+    const RECEIPTS: &str = "runtime-receipts";
+    const MIGRATION_PINS: &str = "migration-runtime-pins";
+    pub const HEALTH: &str = "health.json";
+
+    pub const SERVICE_ENTRIES: [(&str, ServiceEntry); 8] = [
+        (Self::BIN, ServiceEntry::Versions),
+        (Self::CURRENT, ServiceEntry::Current),
+        (Self::PREVIOUS, ServiceEntry::Previous),
+        (Self::ACTIVATION, ServiceEntry::Activation),
+        (Self::REPAIR, ServiceEntry::Repair),
+        (Self::RECEIPTS, ServiceEntry::Receipts),
+        (Self::MIGRATION_PINS, ServiceEntry::MigrationPins),
+        (Self::HEALTH, ServiceEntry::Health),
+    ];
+
+    pub fn service_entry(name: &str) -> Option<ServiceEntry> {
+        Self::SERVICE_ENTRIES
+            .into_iter()
+            .find_map(|(key, entry)| (name == key).then_some(entry))
+    }
+
+    pub fn health(&self) -> PathBuf {
+        self.service_root.join(Self::HEALTH)
+    }
+
+    pub fn runtime_repair_journal(&self) -> PathBuf {
+        self.service_root.join(Self::REPAIR)
+    }
+
+    pub fn runtime_receipts_root(&self) -> PathBuf {
+        self.service_root.join(Self::RECEIPTS)
+    }
+
+    pub fn migration_runtime_pins_root(&self) -> PathBuf {
+        self.service_root.join(Self::MIGRATION_PINS)
+    }
+
+    pub fn previous_runtime_pointer_path(&self) -> PathBuf {
+        self.service_root.join(Self::PREVIOUS)
+    }
+
     pub fn from_trusted_os_roots(
         program_files: &Path,
         program_data: &Path,
@@ -40,9 +106,9 @@ impl MachinePaths {
         let event_log_dir = data_root.join("logs");
 
         Ok(Self {
-            runtime_versions: service_root.join("bin"),
-            runtime_pointer: service_root.join("current.json"),
-            runtime_activation_journal: service_root.join("runtime-activation.json"),
+            runtime_versions: service_root.join(Self::BIN),
+            runtime_pointer: service_root.join(Self::CURRENT),
+            runtime_activation_journal: service_root.join(Self::ACTIVATION),
             profile_generations: data_root.join("generations"),
             active_profile: data_root.join("active.json"),
             previous_profile: data_root.join("previous.json"),

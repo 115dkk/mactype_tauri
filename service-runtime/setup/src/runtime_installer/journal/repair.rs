@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mactype_service_contract::{sha256_digest, valid_runtime_version_component};
 use serde::{Deserialize, Serialize};
@@ -57,7 +57,7 @@ impl RuntimeInstaller {
         payload: &LoadedPayload,
     ) -> Result<(), SetupError> {
         let versions_root = self.paths.runtime_versions();
-        let repair_journal_path = self.repair_journal_path();
+        let repair_journal_path = self.paths.runtime_repair_journal();
         let nonce = temporary_nonce();
         let staging = versions_root.join(format!(
             ".repair-new-{}-{nonce}",
@@ -141,7 +141,10 @@ impl RuntimeInstaller {
     }
 
     fn write_repair_journal(&self, journal: &RuntimeRepairJournal) -> Result<(), SetupError> {
-        atomic_write(&self.repair_journal_path(), &serde_json::to_vec(journal)?)
+        atomic_write(
+            &self.paths.runtime_repair_journal(),
+            &serde_json::to_vec(journal)?,
+        )
     }
 
     fn fail_repair_and_recover(&self, operation: SetupError) -> Result<(), SetupError> {
@@ -153,14 +156,10 @@ impl RuntimeInstaller {
         }
     }
 
-    fn repair_journal_path(&self) -> PathBuf {
-        self.paths.service_root().join("runtime-repair.json")
-    }
-
     pub(in crate::runtime_installer) fn recover_interrupted_repair(
         &self,
     ) -> Result<(), SetupError> {
-        let journal_path = self.repair_journal_path();
+        let journal_path = self.paths.runtime_repair_journal();
         if !journal_path.exists() {
             return Ok(());
         }

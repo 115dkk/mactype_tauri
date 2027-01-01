@@ -283,7 +283,9 @@ impl ServiceManager {
         // An already running service is not an error; the readiness wait
         // below decides whether it is healthy.
         service.start()?;
-        let health_path = self.protected_root.join("health.json");
+        let health_path = self
+            .protected_root
+            .join(mactype_service_contract::MachinePaths::HEALTH);
         let status = wait_for_state(
             &service,
             ServiceState::Running,

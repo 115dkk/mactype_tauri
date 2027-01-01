@@ -23,7 +23,7 @@ impl WindowsOpenServiceInitializer {
 impl RuntimeInitializer for WindowsOpenServiceInitializer {
     fn initialize(&self) -> Result<InitializedRuntime, crate::StartupError> {
         let runtime = ProtectedRendererRuntime::load_for_start(self.paths.clone())?;
-        WindowsStartupSafety::verify(&runtime.assets().root().join("mactype-service.exe"))?;
+        WindowsStartupSafety::verify(&runtime.assets().root().join(MachinePaths::SERVICE))?;
         let source = self.live_process_event_source()?;
         let service_pid = std::process::id();
         let inspector = WindowsProcessInspector::new();

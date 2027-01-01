@@ -30,7 +30,7 @@ impl ProtectedProfileSnapshot {
         let profile_path = paths
             .profile_generations()
             .join(pointer.generation().directory_name())
-            .join("profile.ini");
+            .join(MachinePaths::PROFILE);
         let bytes = read_bounded_protected_file(
             &profile_path,
             MAX_PROFILE_BYTES as u64,
@@ -82,7 +82,7 @@ impl ProtectedProfileSnapshot {
         &self,
         runtime_root: &Path,
     ) -> Result<(), StructuredServiceError> {
-        let runtime_profile = runtime_root.join("MacType.ini");
+        let runtime_profile = runtime_root.join(MachinePaths::GENERATED_PROFILE);
         let runtime_bytes = read_bounded_protected_file(
             &runtime_profile,
             MAX_PROFILE_BYTES as u64,

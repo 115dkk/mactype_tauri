@@ -115,10 +115,11 @@ fn service_binary_matches_protected_layout(protected_root: &Path, binary: &Path)
         return false;
     }
     let tail = &binary[root.len()..];
-    component_text(tail[0]).is_some_and(|value| value.eq_ignore_ascii_case("bin"))
+    component_text(tail[0])
+        .is_some_and(|value| value.eq_ignore_ascii_case(crate::MachinePaths::BIN))
         && component_text(tail[1]).is_some_and(valid_runtime_version_component)
         && component_text(tail[2])
-            .is_some_and(|value| value.eq_ignore_ascii_case("mactype-service.exe"))
+            .is_some_and(|value| value.eq_ignore_ascii_case(crate::MachinePaths::SERVICE))
 }
 
 fn components_equal(left: &Component<'_>, right: &Component<'_>) -> bool {

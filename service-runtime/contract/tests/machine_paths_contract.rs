@@ -12,6 +12,27 @@ fn machine_paths_are_derived_only_below_protected_windows_roots() {
 
     assert_eq!(SERVICE_NAME, "MacTypeControlCenter");
     assert_eq!(
+        MachinePaths::SERVICE_ENTRIES.map(|(name, _)| name),
+        [
+            "bin",
+            "current.json",
+            "previous-runtime.json",
+            "runtime-activation.json",
+            "runtime-repair.json",
+            "runtime-receipts",
+            "migration-runtime-pins",
+            "health.json",
+        ]
+    );
+    assert_eq!(paths.health(), paths.service_root().join("health.json"));
+    assert_eq!(
+        paths.runtime_repair_journal(),
+        paths.service_root().join("runtime-repair.json")
+    );
+    assert_eq!(MachinePaths::PROFILE, "profile.ini");
+    assert_eq!(MachinePaths::PROFILE_METADATA, "metadata.json");
+    assert_eq!(MachinePaths::GENERATED_PROFILE, "MacType.ini");
+    assert_eq!(
         paths.service_root(),
         Path::new(r"C:\Program Files\MacType Control Center\Service")
     );

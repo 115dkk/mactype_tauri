@@ -31,7 +31,7 @@ impl GenerationId {
 
     pub fn parse(value: impl Into<String>) -> Result<Self, ProfileError> {
         let value = value.into();
-        if canonical_digest(&value) {
+        if crate::canonical_sha256(&value) {
             Ok(Self(value))
         } else {
             Err(ProfileError::InvalidGenerationId)
@@ -359,12 +359,4 @@ pub(crate) fn trim_ascii(mut bytes: &[u8]) -> &[u8] {
         bytes = &bytes[..bytes.len() - 1];
     }
     bytes
-}
-
-fn canonical_digest(value: &str) -> bool {
-    value.len() == 71
-        && value.starts_with("sha256:")
-        && value[7..]
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

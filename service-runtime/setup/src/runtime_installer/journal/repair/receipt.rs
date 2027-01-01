@@ -1,58 +1,26 @@
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use mactype_service_contract::{
-    IMMUTABLE_RUNTIME_FILES, MAX_PROFILE_BYTES, MAX_RUNTIME_FILE_BYTES, sha256_digest,
-};
+use mactype_service_contract::{GenerationCheck, IMMUTABLE_RUNTIME_FILES, canonical_sha256};
 
 use super::RuntimeDirectoryReceipt;
 use crate::profile_bridge::GENERATED_PROFILE_NAME;
-use crate::storage::{
-    SetupError, read_bounded_directory, read_bounded_regular_file, reject_reparse_ancestors,
-};
+use crate::runtime_installer::generation_store::check_generation;
+use crate::storage::SetupError;
 
 pub(super) fn valid_runtime_directory_receipt(receipt: &RuntimeDirectoryReceipt) -> bool {
     !receipt.files.is_empty()
         && receipt.files.len() <= IMMUTABLE_RUNTIME_FILES.len() + 1
         && receipt.files.iter().all(|(name, hash)| {
             (IMMUTABLE_RUNTIME_FILES.contains(&name.as_str()) || name == GENERATED_PROFILE_NAME)
-                && hash.len() == 71
-                && hash.starts_with("sha256:")
-                && hash[7..]
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                && canonical_sha256(hash)
         })
 }
 
 pub(super) fn read_runtime_directory_receipt(
     directory: &Path,
 ) -> Result<RuntimeDirectoryReceipt, SetupError> {
-    reject_reparse_ancestors(directory)?;
-    let mut files = BTreeMap::new();
-    for entry in read_bounded_directory(
-        directory,
-        IMMUTABLE_RUNTIME_FILES.len() + 1,
-        "runtime repair receipt entry count",
-    )? {
-        let name = entry.file_name().into_string().map_err(|_| {
-            SetupError::Runtime("runtime receipt filename is not Unicode".to_owned())
-        })?;
-        if !IMMUTABLE_RUNTIME_FILES.contains(&name.as_str()) && name != GENERATED_PROFILE_NAME {
-            return Err(SetupError::CleanupUnknown(
-                "runtime receipt found an unexpected entry".to_owned(),
-            ));
-        }
-        let path = entry.path();
-        reject_reparse_ancestors(&path)?;
-        let maximum = if name == GENERATED_PROFILE_NAME {
-            MAX_PROFILE_BYTES as u64
-        } else {
-            MAX_RUNTIME_FILE_BYTES as u64
-        };
-        let bytes = read_bounded_regular_file(&path, maximum, "runtime receipt entry")?;
-        files.insert(name, sha256_digest(&bytes));
-    }
+    let files = check_generation(directory, GenerationCheck::RepairReceipt)?.hashes;
     let receipt = RuntimeDirectoryReceipt { files };
     if !valid_runtime_directory_receipt(&receipt) {
         return Err(SetupError::CleanupUnknown(
@@ -98,39 +66,7 @@ pub(super) fn remove_verified_backup_directory(
     directory: &Path,
     expected: &RuntimeDirectoryReceipt,
 ) -> Result<(), SetupError> {
-    reject_reparse_ancestors(directory)?;
-    let mut paths = Vec::new();
-    for entry in read_bounded_directory(
-        directory,
-        IMMUTABLE_RUNTIME_FILES.len() + 1,
-        "verified runtime repair backup entry count",
-    )? {
-        let name = entry.file_name().into_string().map_err(|_| {
-            SetupError::CleanupUnknown(
-                "verified runtime repair backup filename is not Unicode".to_owned(),
-            )
-        })?;
-        let expected_hash = expected.files.get(&name).ok_or_else(|| {
-            SetupError::CleanupUnknown(
-                "verified runtime repair backup contains an unexpected entry".to_owned(),
-            )
-        })?;
-        let path = entry.path();
-        reject_reparse_ancestors(&path)?;
-        let maximum = if name == GENERATED_PROFILE_NAME {
-            MAX_PROFILE_BYTES as u64
-        } else {
-            MAX_RUNTIME_FILE_BYTES as u64
-        };
-        let bytes =
-            read_bounded_regular_file(&path, maximum, "verified runtime repair backup entry")?;
-        if &sha256_digest(&bytes) != expected_hash {
-            return Err(SetupError::CleanupUnknown(
-                "verified runtime repair backup entry no longer matches its receipt".to_owned(),
-            ));
-        }
-        paths.push(path);
-    }
+    let paths = check_generation(directory, GenerationCheck::Backup(&expected.files))?.paths;
     for path in paths {
         remove_or_defer_after_reboot(&path, false)?;
     }
@@ -167,37 +103,7 @@ fn defer_delete_after_reboot(_path: &Path) -> Result<(), std::io::Error> {
 }
 
 pub(super) fn remove_repair_directory(directory: &Path) -> Result<(), SetupError> {
-    reject_reparse_ancestors(directory)?;
-    let mut files = Vec::new();
-    for entry in read_bounded_directory(
-        directory,
-        IMMUTABLE_RUNTIME_FILES.len() + 1,
-        "runtime repair removal entry count",
-    )? {
-        let name = entry
-            .file_name()
-            .into_string()
-            .map_err(|_| SetupError::Runtime("runtime filename is not Unicode".to_owned()))?;
-        if name != GENERATED_PROFILE_NAME && !IMMUTABLE_RUNTIME_FILES.contains(&name.as_str()) {
-            return Err(SetupError::Runtime(
-                "runtime repair found an unexpected entry".to_owned(),
-            ));
-        }
-        let path = entry.path();
-        reject_reparse_ancestors(&path)?;
-        let metadata = entry.metadata()?;
-        let maximum = if name == GENERATED_PROFILE_NAME {
-            MAX_PROFILE_BYTES as u64
-        } else {
-            MAX_RUNTIME_FILE_BYTES as u64
-        };
-        if !metadata.is_file() || metadata.len() > maximum {
-            return Err(SetupError::Runtime(
-                "runtime repair found a non-regular or oversized entry".to_owned(),
-            ));
-        }
-        files.push(path);
-    }
+    let files = check_generation(directory, GenerationCheck::RepairRemoval)?.paths;
     for path in files {
         fs::remove_file(path)?;
     }

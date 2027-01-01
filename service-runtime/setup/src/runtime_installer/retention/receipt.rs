@@ -1,19 +1,18 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use mactype_service_contract::{
-    IMMUTABLE_RUNTIME_FILES, MAX_PROFILE_BYTES, MAX_RUNTIME_FILE_BYTES, sha256_digest,
+    GenerationCheck, canonical_sha256, exact_runtime_file_set, sha256_digest,
     valid_runtime_version_component,
 };
 use serde::{Deserialize, Serialize};
 
 use super::super::deployment::LoadedPayload;
-use super::super::generation_store::RuntimeGenerationStore;
-use crate::profile_bridge::GENERATED_PROFILE_NAME;
+use super::super::generation_store::{RuntimeGenerationStore, check_generation};
 use crate::storage::{
-    SetupError, atomic_write, create_protected_directory, read_bounded_directory,
-    read_bounded_regular_file, reject_reparse_ancestors,
+    SetupError, atomic_write, create_protected_directory, read_bounded_regular_file,
+    reject_reparse_ancestors,
 };
 
 const RUNTIME_RECEIPT_SCHEMA: u32 = 1;
@@ -32,18 +31,8 @@ impl RuntimeReceipt {
         self.schema == RUNTIME_RECEIPT_SCHEMA
             && self.version == version
             && valid_runtime_version_component(&self.version)
-            && self.files.len() == IMMUTABLE_RUNTIME_FILES.len()
-            && IMMUTABLE_RUNTIME_FILES
-                .iter()
-                .all(|name| self.files.contains_key(*name))
-            && self.files.iter().all(|(name, digest)| {
-                IMMUTABLE_RUNTIME_FILES.contains(&name.as_str())
-                    && digest.len() == 71
-                    && digest.starts_with("sha256:")
-                    && digest[7..]
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            })
+            && exact_runtime_file_set(&self.files)
+            && self.files.values().all(|digest| canonical_sha256(digest))
     }
 }
 
@@ -71,56 +60,7 @@ impl RuntimeGenerationStore<'_> {
                 "runtime generation receipt violates the fixed manifest contract".to_owned(),
             ));
         }
-        let entries = read_bounded_directory(
-            directory,
-            IMMUTABLE_RUNTIME_FILES.len() + 1,
-            "runtime generation entry count",
-        )?;
-        if entries.len() < IMMUTABLE_RUNTIME_FILES.len() {
-            return Err(SetupError::Runtime(
-                "runtime generation contains an unexpected file set".to_owned(),
-            ));
-        }
-        let mut verified = BTreeSet::new();
-        for entry in entries {
-            let name = entry
-                .file_name()
-                .into_string()
-                .map_err(|_| SetupError::Runtime("runtime filename is not Unicode".to_owned()))?;
-            let path = entry.path();
-            reject_reparse_ancestors(&path)?;
-            if name == GENERATED_PROFILE_NAME {
-                let metadata = entry.metadata()?;
-                if !metadata.is_file()
-                    || metadata.len() == 0
-                    || metadata.len() > MAX_PROFILE_BYTES as u64
-                {
-                    return Err(SetupError::Runtime(
-                        "generated profile is not a bounded regular file".to_owned(),
-                    ));
-                }
-                continue;
-            }
-            let expected = receipt.files.get(&name).ok_or_else(|| {
-                SetupError::Runtime("runtime generation contains an unsigned file".to_owned())
-            })?;
-            let bytes = read_bounded_regular_file(
-                &path,
-                MAX_RUNTIME_FILE_BYTES as u64,
-                "runtime generation file",
-            )?;
-            if &sha256_digest(&bytes) != expected {
-                return Err(SetupError::Runtime(
-                    "runtime generation file differs from its receipt".to_owned(),
-                ));
-            }
-            verified.insert(name);
-        }
-        if verified.len() != IMMUTABLE_RUNTIME_FILES.len() {
-            return Err(SetupError::Runtime(
-                "runtime generation is missing a receipt file".to_owned(),
-            ));
-        }
+        check_generation(directory, GenerationCheck::Retained(&receipt.files))?;
         Ok(())
     }
 
@@ -128,7 +68,7 @@ impl RuntimeGenerationStore<'_> {
         &self,
         payload: &LoadedPayload,
     ) -> Result<(), SetupError> {
-        create_protected_directory(&self.runtime_receipts_root())?;
+        create_protected_directory(&self.paths.runtime_receipts_root())?;
         let files = payload
             .files
             .iter()
@@ -144,11 +84,9 @@ impl RuntimeGenerationStore<'_> {
         )
     }
 
-    pub(in crate::runtime_installer) fn runtime_receipts_root(&self) -> PathBuf {
-        self.paths.service_root().join("runtime-receipts")
-    }
-
     pub(in crate::runtime_installer) fn runtime_receipt_path(&self, version: &str) -> PathBuf {
-        self.runtime_receipts_root().join(format!("{version}.json"))
+        self.paths
+            .runtime_receipts_root()
+            .join(format!("{version}.json"))
     }
 }

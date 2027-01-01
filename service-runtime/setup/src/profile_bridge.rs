@@ -11,7 +11,7 @@ use crate::storage::{
     SetupError, atomic_write, read_bounded_regular_file, reject_reparse_ancestors,
 };
 
-pub(crate) const GENERATED_PROFILE_NAME: &str = "MacType.ini";
+pub(crate) const GENERATED_PROFILE_NAME: &str = MachinePaths::GENERATED_PROFILE;
 const MAX_POINTER_BYTES: u64 = MAX_PROFILE_POINTER_BYTES;
 
 pub(crate) struct ProfileRuntimeBridge {
@@ -72,7 +72,7 @@ impl ProfileRuntimeBridge {
             .paths
             .profile_generations()
             .join(generation.directory_name())
-            .join("profile.ini");
+            .join(MachinePaths::PROFILE);
         reject_reparse_ancestors(&profile_path)?;
         let bytes = read_bounded_regular_file(
             &profile_path,

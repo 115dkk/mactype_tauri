@@ -701,7 +701,7 @@ fn canonical_runtime_generation_wire(value: &[u8; RUNTIME_GENERATION_TEXT_BYTES]
         && value[RUNTIME_GENERATION_CANONICAL_CHARS] == 0
 }
 
-fn canonical_profile_digest(value: &[u8]) -> bool {
+pub(crate) fn canonical_profile_digest(value: &[u8]) -> bool {
     value.len() == PROFILE_DIGEST_CANONICAL_CHARS
         && value.starts_with(PROFILE_DIGEST_PREFIX.as_bytes())
         && value[PROFILE_DIGEST_PREFIX.len()..]

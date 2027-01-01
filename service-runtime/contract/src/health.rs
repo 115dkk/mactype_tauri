@@ -175,7 +175,7 @@ impl ArchitectureInjectionTelemetry {
                     && success.creation_time != 0
                     && success.session_id != 0
                     && canonical_generation_id(&success.runtime_generation_id)
-                    && canonical_profile_digest(&success.profile_digest)
+                    && crate::canonical_sha256(&success.profile_digest)
             }
         }
     }
@@ -286,7 +286,7 @@ impl HealthReport {
             || self
                 .active_profile_digest
                 .as_deref()
-                .is_some_and(|digest| !canonical_profile_digest(digest))
+                .is_some_and(|digest| !crate::canonical_sha256(digest))
             || !state_is_consistent
             || !self.injection.validate()
             || self.last_error.as_ref().is_some_and(|error| {
@@ -325,8 +325,4 @@ fn canonical_generation_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn canonical_profile_digest(value: &str) -> bool {
-    value.len() == 71 && value.starts_with("sha256:") && canonical_generation_id(&value[7..])
 }

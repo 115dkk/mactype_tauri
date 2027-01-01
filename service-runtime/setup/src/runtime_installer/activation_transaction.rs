@@ -74,7 +74,7 @@ impl<'a> RuntimeActivationTransaction<'a> {
             )
         })?;
 
-        let runtime_profile = service_binary.with_file_name("MacType.ini");
+        let runtime_profile = service_binary.with_file_name(MachinePaths::GENERATED_PROFILE);
         let activation = ProfileRuntimeBridge::new(self.paths.clone())
             .materialize_active()
             .map_err(|error| {
@@ -149,7 +149,7 @@ impl<'a> RuntimeActivationTransaction<'a> {
             .paths
             .runtime_versions()
             .join(pointer.version())
-            .join("mactype-service.exe");
+            .join(MachinePaths::SERVICE);
         reject_reparse_ancestors(&service_binary)?;
         if !service_binary.is_file() {
             return Err(SetupError::Runtime(

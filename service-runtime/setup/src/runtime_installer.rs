@@ -232,7 +232,7 @@ impl RuntimeInstaller {
     /// Whether a migration still holds pins. They record every runtime exactly
     /// as it was captured, including whether a profile lay beside it.
     pub fn migration_is_in_progress(&self) -> Result<bool, SetupError> {
-        let pins = self.generation_store().migration_runtime_pins_root();
+        let pins = self.paths.migration_runtime_pins_root();
         match std::fs::read_dir(&pins) {
             Ok(mut entries) => Ok(entries.next().transpose()?.is_some()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -283,7 +283,7 @@ impl RuntimeInstaller {
                     self.replace_runtime_payload(destination, payload)
                 })?;
 
-        let service_binary = destination.join("mactype-service.exe");
+        let service_binary = destination.join(MachinePaths::SERVICE);
         let activation = self.activation_transaction().activate(
             &version,
             &service_binary,
@@ -302,7 +302,7 @@ impl RuntimeInstaller {
     }
 
     fn reject_pending_runtime_transaction(&self) -> Result<(), SetupError> {
-        let repair_journal = self.paths.service_root().join("runtime-repair.json");
+        let repair_journal = self.paths.runtime_repair_journal();
         for (path, label) in [
             (self.paths.runtime_activation_journal(), "activation"),
             (repair_journal.as_path(), "repair"),
@@ -330,7 +330,7 @@ impl RuntimeInstaller {
     }
 
     pub fn inspect_current_stable(&self) -> Result<Option<InstalledRuntime>, SetupError> {
-        let repair_journal = self.paths.service_root().join("runtime-repair.json");
+        let repair_journal = self.paths.runtime_repair_journal();
         if self.paths.runtime_activation_journal().exists() || repair_journal.exists() {
             return Err(SetupError::Runtime(
                 "a runtime transaction is pending".to_owned(),

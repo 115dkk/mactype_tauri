@@ -1,26 +1,21 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
 
 use mactype_service_contract::{
-    IMMUTABLE_RUNTIME_FILES, MAX_MIGRATION_RUNTIME_PIN_BYTES, MAX_PINNED_RUNTIMES,
-    MAX_PROFILE_BYTES, MAX_RUNTIME_FILE_BYTES, MigrationPinnedRuntime, MigrationRuntimePin,
-    sha256_digest,
+    GenerationCheck, MAX_MIGRATION_RUNTIME_PIN_BYTES, MAX_PINNED_RUNTIMES, MigrationPinnedRuntime,
+    MigrationRuntimePin,
 };
 
-use super::super::generation_store::RuntimeGenerationStore;
-use crate::profile_bridge::GENERATED_PROFILE_NAME;
+use super::super::generation_store::{RuntimeGenerationStore, check_generation};
 use crate::storage::{
     SetupError, read_bounded_directory, read_bounded_regular_file, reject_reparse_ancestors,
 };
-
-const MIGRATION_RUNTIME_PINS_DIRECTORY: &str = "migration-runtime-pins";
 
 impl RuntimeGenerationStore<'_> {
     pub(in crate::runtime_installer) fn load_verified_migration_pins(
         &self,
     ) -> Result<BTreeMap<String, MigrationPinnedRuntime>, SetupError> {
-        let root = self.migration_runtime_pins_root();
+        let root = self.paths.migration_runtime_pins_root();
         if !root.exists() {
             return Ok(BTreeMap::new());
         }
@@ -99,44 +94,7 @@ impl RuntimeGenerationStore<'_> {
                 "pinned runtime generation is unavailable".to_owned(),
             ));
         }
-        let expected_count =
-            IMMUTABLE_RUNTIME_FILES.len() + usize::from(runtime.generated_profile().is_some());
-        let entries = read_bounded_directory(&root, expected_count, "pinned runtime entry count")?;
-        if entries.len() != expected_count {
-            return Err(SetupError::Runtime(
-                "pinned runtime contains an unexpected file set".to_owned(),
-            ));
-        }
-        for (name, expected) in runtime.files() {
-            let bytes = read_bounded_regular_file(
-                &root.join(name),
-                MAX_RUNTIME_FILE_BYTES as u64,
-                "pinned runtime file",
-            )?;
-            if sha256_digest(&bytes) != *expected {
-                return Err(SetupError::Runtime(
-                    "pinned runtime file differs from its migration hash".to_owned(),
-                ));
-            }
-        }
-        if let Some(expected) = runtime.generated_profile() {
-            let bytes = read_bounded_regular_file(
-                &root.join(GENERATED_PROFILE_NAME),
-                MAX_PROFILE_BYTES as u64,
-                "pinned generated profile",
-            )?;
-            if sha256_digest(&bytes) != expected {
-                return Err(SetupError::Runtime(
-                    "pinned generated profile differs from its migration hash".to_owned(),
-                ));
-            }
-        }
+        check_generation(&root, GenerationCheck::Pinned(runtime))?;
         Ok(())
-    }
-
-    pub(in crate::runtime_installer) fn migration_runtime_pins_root(&self) -> PathBuf {
-        self.paths
-            .service_root()
-            .join(MIGRATION_RUNTIME_PINS_DIRECTORY)
     }
 }

@@ -1,6 +1,6 @@
 import type { AdvancedProfile } from "../../app/model";
 import { Hint } from "../../components/Hint";
-import type { SettingDefinition } from "../../generated/settings";
+import { structuredSettings, type SettingDefinition } from "../../generated/settings";
 import type { I18nValue } from "../../i18n/i18n";
 import { BoldSubstitutionPairEditor } from "./BoldSubstitutionPairEditor";
 import { boldPairsRequired } from "./boldSubstitution";
@@ -43,8 +43,7 @@ const colorValue = (value: number) => `#${value.toString(16).padStart(6, "0")}`;
 
 function ShadowSettings({ advanced, onChange, onCommit, t }: AdvancedSectionProps) {
   const shadow = advanced.shadow;
-  const numberFields = ["offsetX", "offsetY", "darkAlpha", "lightAlpha"] as const;
-  const colorFields = ["darkColor", "lightColor"] as const;
+  const { offset, alpha, color } = structuredSettings.shadow;
 
   return (
     <fieldset>
@@ -63,20 +62,20 @@ function ShadowSettings({ advanced, onChange, onCommit, t }: AdvancedSectionProp
       </label>
       {shadow && (
         <div className="advanced-grid">
-          {numberFields.map((key) => (
+          {[offset, alpha].flatMap(({ min, max, fields }) => fields.map((key) => (
             <label key={key}>
               <span>{t(`advanced.${key}`)}</span>
               <input
-                max={key.includes("Alpha") ? 255 : 128}
-                min={key.includes("Alpha") ? 0 : -128}
+                max={max}
+                min={min}
                 onBlur={() => onCommit(advanced)}
-                onChange={(event) => onChange({ ...advanced, shadow: { ...shadow, [key]: Number(event.target.value) } })}
+                onChange={({ target }) => target.validity.valid && onChange({ ...advanced, shadow: { ...shadow, [key]: Number(target.value) } })}
                 type="number"
                 value={shadow[key]}
               />
             </label>
-          ))}
-          {colorFields.map((key) => (
+          )))}
+          {color.fields.map((key) => (
             <label key={key}>
               <span>{t(`advanced.${key}`)}</span>
               <input
@@ -100,7 +99,7 @@ function LcdFilterSettings({ advanced, onChange, onCommit, t }: AdvancedSectionP
       <label className="checkbox-row">
         <input
           checked={weights !== null}
-          onChange={(event) => onCommit({ ...advanced, lcdFilterWeight: event.target.checked ? [8, 77, 86, 77, 8] : null })}
+          onChange={(event) => onCommit({ ...advanced, lcdFilterWeight: event.target.checked ? [...structuredSettings.lcdFilterWeight.default] : null })}
           type="checkbox"
         /> {t("advanced.enableCustom")}
       </label>
@@ -110,10 +109,10 @@ function LcdFilterSettings({ advanced, onChange, onCommit, t }: AdvancedSectionP
             <label key={index}>
               <span>{index + 1}</span>
               <input
-                max={255}
-                min={0}
+                max={structuredSettings.lcdFilterWeight.max}
+                min={structuredSettings.lcdFilterWeight.min}
                 onBlur={() => onCommit(advanced)}
-                onChange={(event) => onChange({ ...advanced, lcdFilterWeight: updateVector(weights, index, Number(event.target.value)) })}
+                onChange={({ target }) => target.validity.valid && onChange({ ...advanced, lcdFilterWeight: updateVector(weights, index, Number(target.value)) })}
                 type="number"
                 value={value}
               />
@@ -127,14 +126,14 @@ function LcdFilterSettings({ advanced, onChange, onCommit, t }: AdvancedSectionP
 
 function PixelLayoutSettings({ advanced, onChange, onCommit, t }: AdvancedSectionProps) {
   const pixelLayout = advanced.pixelLayout;
-  const labels = ["R x", "R y", "G x", "G y", "B x", "B y"];
+  const labels = structuredSettings.pixelLayout.fields;
   return (
     <fieldset>
       <legend><Hint content={t("advanced.pixelLayoutHelp")}>{t("advanced.pixelLayout")}</Hint></legend>
       <label className="checkbox-row">
         <input
           checked={pixelLayout !== null}
-          onChange={(event) => onCommit({ ...advanced, pixelLayout: event.target.checked ? [-21, 0, 0, 0, 21, 0] : null })}
+          onChange={(event) => onCommit({ ...advanced, pixelLayout: event.target.checked ? [...structuredSettings.pixelLayout.default] : null })}
           type="checkbox"
         /> {t("advanced.enableCustom")}
       </label>
@@ -144,10 +143,10 @@ function PixelLayoutSettings({ advanced, onChange, onCommit, t }: AdvancedSectio
             <label key={labels[index]}>
               <span>{labels[index]}</span>
               <input
-                max={127}
-                min={-128}
+                max={structuredSettings.pixelLayout.max}
+                min={structuredSettings.pixelLayout.min}
                 onBlur={() => onCommit(advanced)}
-                onChange={(event) => onChange({ ...advanced, pixelLayout: updateVector(pixelLayout, index, Number(event.target.value)) })}
+                onChange={({ target }) => target.validity.valid && onChange({ ...advanced, pixelLayout: updateVector(pixelLayout, index, Number(target.value)) })}
                 type="number"
                 value={value}
               />

@@ -730,6 +730,59 @@ fn whitespace_delimited_shadow_is_parsed_without_panicking() {
 }
 
 #[test]
+fn structured_setting_limits_match_editor_schema() {
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../shared/settings-schema.json")).unwrap();
+    let settings = &schema["structured"];
+    let path = temp_profile(b"[General]\nShadow=0,0,1,000000,1,000000\n");
+    let mut document = ProfileDocument::open(&path).unwrap();
+    for (index, field) in settings["individual"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        let min = field["min"].as_i64().unwrap() as i32;
+        let max = field["max"].as_i64().unwrap() as i32;
+        for value in [min - 1, min, max, max + 1] {
+            let mut values = vec![None; settings["individual"].as_array().unwrap().len()];
+            values[index] = Some(value);
+            let result = document.set_individuals(vec![IndividualSetting {
+                font_face: "Test".into(),
+                values,
+            }]);
+            assert_eq!(result.is_ok(), (min..=max).contains(&value));
+        }
+    }
+    for key in ["lcdFilterWeight", "pixelLayout"] {
+        let field = &settings[key];
+        let min = field["min"].as_i64().unwrap() as i32;
+        let max = field["max"].as_i64().unwrap() as i32;
+        let length = field["fields"].as_array().unwrap().len();
+        for (value, count) in [
+            (min - 1, length),
+            (min, length),
+            (max, length),
+            (max + 1, length),
+            (max, length - 1),
+        ] {
+            let mut edit = document.snapshot().advanced;
+            let vector = if key == "lcdFilterWeight" {
+                &mut edit.lcd_filter_weight
+            } else {
+                &mut edit.pixel_layout
+            };
+            *vector = Some(vec![value; count]);
+            assert_eq!(
+                document.update_advanced(edit).is_ok(),
+                count == length && (min..=max).contains(&value)
+            );
+        }
+    }
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn shadow_offset_limits_apply_only_to_changed_shadows() {
     let path = temp_profile(b"[General]\r\nShadow=256,-300,3,010203,4,A0B0C0\r\n");
     let mut document = ProfileDocument::open(&path).unwrap();

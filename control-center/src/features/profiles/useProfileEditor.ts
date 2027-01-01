@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type RefObject } from "react";
-import { settingsSchema, type SettingDefinition } from "../../generated/settings";
+import { settingsSchema, structuredSettings, type SettingDefinition } from "../../generated/settings";
 import { settingMessageKey, useI18n } from "../../i18n/i18n";
 import { runtime } from "../../app/runtimeAdapter";
 import type { ListDefinition, ListKind } from "./ListsEditor";
@@ -108,10 +108,7 @@ export function useProfileEditor({ mode = "all" }: ProfileEditorOptions = {}): P
     { id: "individual", label: t("group.individual.label"), description: t("group.individual.description") },
     { id: "lists", label: t("group.lists.label"), description: t("group.lists.description") },
   ], [t]);
-  const individualLabels = useMemo(() => [
-    t("individual.hinting"), t("individual.aa"), t("individual.normalWeight"),
-    t("individual.boldWeight"), t("individual.slant"), t("individual.kerning"),
-  ], [t]);
+  const individualLabels = useMemo(() => structuredSettings.individual.map(({ field }) => t(`individual.${field}`)), [t]);
   const document = useProfileDocument(t);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const {

@@ -299,6 +299,10 @@ int main()
         std::any_of(sfntFamilies->begin(), sfntFamilies->end(),
         [](const std::wstring& family) { return family == L"굴림"; }),
         "SFNT parsing did not preserve English and Korean family names");
+    writeBe16(80, 0xffff);
+    sfntFamilies = renderer::unity::ParseSfntFamilyNames(sfnt);
+    Require(sfntFamilies && sfntFamilies->size() == 1 && sfntFamilies->front() == L"굴림",
+        "a bad string offset hid a valid localized family");
 
     std::vector<unsigned char> fvar(160, 0);
     auto writeFvarBe16 = [&](std::size_t offset, unsigned int value) {
@@ -362,6 +366,15 @@ int main()
     namedInstance = parseNamedInstance(fvar, 0);
     Require(namedInstance && *namedInstance == 2,
         "the unchanged fixture stopped resolving the 500-weight instance");
+    auto invalidReserved = fvar;
+    invalidReserved[71] = 0;
+    Require(!parseNamedInstance(invalidReserved, 0),
+        "the resolver accepted a nonstandard reserved field");
+    auto unusedTable = fvar;
+    unusedTable[5] = 2;
+    unusedTable[36] = 0xff;
+    Require(parseNamedInstance(unusedTable, 0) == 2,
+        "an unreadable unused table hid a valid fvar");
     Require(!parseNamedInstance(fvar, 1),
         "a standalone SFNT accepted a nonzero base face index");
     auto truncatedFvarInstances = fvar;
@@ -425,6 +438,11 @@ int main()
         (*ttcFaces)[1].family == L"Second Face" &&
         (*ttcFaces)[1].faceIndex == 1,
         "TTC family parsing assigned names to the wrong face index");
+    writeTtcBe16(36, 2);
+    writeTtcBe32(68, 0xffffffff);
+    ttcFaces = renderer::unity::ParseSfntFamilyFaces(ttc);
+    Require(ttcFaces && ttcFaces->size() == 2 && (*ttcFaces)[1].family == L"Second Face",
+        "an unreadable unused table dropped a collection from the catalog");
 
     std::vector<unsigned char> variableTtc(640, 0);
     auto writeVariableTtcBe16 = [&](std::size_t offset, unsigned int value) {
@@ -482,6 +500,23 @@ int main()
     namedInstance = parseNamedInstance(variableTtc, 1);
     Require(namedInstance && *namedInstance == 2,
         "the second TTC face used the first face's fvar instance position");
+    std::vector<unsigned char> largeTtc(12 + 257 * 4, 0);
+    std::memcpy(largeTtc.data(), "ttcf", 4);
+    largeTtc[5] = 1;
+    largeTtc[10] = 1;
+    for (std::size_t offset = 12; offset < largeTtc.size(); offset += 4)
+    {
+        largeTtc[offset + 2] = 4;
+        largeTtc[offset + 3] = 16;
+    }
+    largeTtc.insert(largeTtc.end(), fvar.begin(), fvar.end());
+    largeTtc[1040 + 22] = 4;
+    largeTtc[1040 + 23] = 80;
+    Require(parseNamedInstance(largeTtc, 255) == 2,
+        "the last face at the catalog limit must resolve");
+    largeTtc[11] = 1;
+    Require(!parseNamedInstance(largeTtc, 0),
+        "the resolver accepted a collection beyond the catalog limit");
     std::vector<unsigned char> truncatedTtcHeader(
         variableTtc.begin(), variableTtc.begin() + 16);
     Require(!parseNamedInstance(truncatedTtcHeader, 0),

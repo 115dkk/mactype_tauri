@@ -5,7 +5,7 @@ import { useExecutionStatus } from "../../app/useExecutionStatus";
 import { operationErrorMessage } from "../../app/operationError";
 import { openPreferredProfile, rememberProfile } from "../../app/profilePreference";
 import { runtime } from "../../app/runtimeAdapter";
-import { settingsSchema } from "../../generated/settings";
+import { settingsSchema, structuredSettings } from "../../generated/settings";
 import { fileName, isPersonalProfile, managedProfileFor, matchesAppliedProfile, profileNameStem, reservedProfileNameCharacters } from "./profileEditorUtils";
 import type { I18nValue } from "../../i18n/i18n";
 
@@ -153,7 +153,7 @@ export function useProfileDocument(t: I18nValue["t"], { page = "profiles", disco
   const addIndividual = (font: string) => {
     const normalized = font.trim();
     if (!normalized || individuals.some((entry) => entry.fontFace.toLocaleLowerCase() === normalized.toLocaleLowerCase())) return;
-    commitIndividuals([...individuals, { fontFace: normalized, values: [null, null, null, null, null, null] }]);
+    commitIndividuals([...individuals, { fontFace: normalized, values: structuredSettings.individual.map(() => null) }]);
   };
 
   const updateList = (kind: string, entries: ReadonlyArray<string>) => {
@@ -443,7 +443,6 @@ export function useProfileDocument(t: I18nValue["t"], { page = "profiles", disco
     savedValues: profile?.savedValues,
     saveCurrentProfile,
     saveProfileAs,
-    setAdvanced,
     undo: () => runHistoryCommand("undo"),
     updateList,
     values,

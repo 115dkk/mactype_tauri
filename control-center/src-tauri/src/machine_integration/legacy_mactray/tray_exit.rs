@@ -2,10 +2,12 @@ use super::LegacyTrayProcessState;
 use serde::Deserialize;
 use std::path::PathBuf;
 
+#[cfg_attr(test, derive(serde::Serialize))]
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LegacyTrayExitRequest {
     pub(crate) pid: u32,
+    #[cfg_attr(test, serde(serialize_with = "super::model::decimal_u64::serialize"))]
     #[serde(deserialize_with = "super::model::decimal_u64::deserialize")]
     pub(crate) creation_time: u64,
     pub(crate) path: PathBuf,

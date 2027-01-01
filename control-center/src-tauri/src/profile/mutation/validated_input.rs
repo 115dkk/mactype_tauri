@@ -3,7 +3,10 @@ use super::super::{
     bold_substitution::{canonical_pairs, parse_pair},
     document::validate_entry,
 };
-use crate::generated_settings::{SETTINGS, SettingDefinition, SettingValueType};
+use crate::generated_settings::{
+    INDIVIDUAL, LCD_FILTER_WEIGHT, PIXEL_LAYOUT, SETTINGS, SHADOW_ALPHA, SHADOW_COLOR,
+    SHADOW_OFFSET, SettingDefinition, SettingValueType,
+};
 use std::collections::BTreeSet;
 
 pub(super) struct RenderedSettingValue {
@@ -58,15 +61,16 @@ pub(super) fn render_advanced_profile(
         font_substitute_bold_pairs,
     } = profile;
     let shadow = shadow
+        .filter(|value| Some(value) != current_shadow)
         .map(|value| render_shadow(value, current_shadow))
         .transpose()?;
     let lcd_filter_weight = lcd_filter_weight
         .as_deref()
-        .map(|values| render_vector(values, 5, 0, 255, "LCD filter weight", ","))
+        .map(|values| render_vector(values, LCD_FILTER_WEIGHT, "LCD filter weight"))
         .transpose()?;
     let pixel_layout = pixel_layout
         .as_deref()
-        .map(|values| render_vector(values, 6, -128, 127, "pixel layout", ","))
+        .map(|values| render_vector(values, PIXEL_LAYOUT, "pixel layout"))
         .transpose()?;
     let font_substitutes = normalize_list_entries(font_substitutes)?;
     validate_font_substitutions(&font_substitutes)?;
@@ -96,7 +100,6 @@ pub(super) fn normalize_list_entries(entries: Vec<String>) -> Result<Vec<String>
 }
 
 pub(super) fn validate_individuals(entries: &[IndividualSetting]) -> Result<(), String> {
-    let bounds = [(0, 2), (-1, 6), (-64, 64), (-32, 32), (-32, 32), (0, 1)];
     let mut seen = BTreeSet::new();
     for entry in entries {
         validate_entry(&entry.font_face, "font face")?;
@@ -106,12 +109,12 @@ pub(super) fn validate_individuals(entries: &[IndividualSetting]) -> Result<(), 
         if !seen.insert(entry.font_face.to_lowercase()) {
             return Err(format!("duplicate font face: {}", entry.font_face));
         }
-        if entry.values.len() != 6 {
+        if entry.values.len() != INDIVIDUAL.len() {
             return Err("individual font settings require exactly six values".to_owned());
         }
         for (index, value) in entry.values.iter().enumerate() {
             if let Some(value) = value {
-                let (minimum, maximum) = bounds[index];
+                let (minimum, maximum) = INDIVIDUAL[index];
                 if *value < minimum || *value > maximum {
                     return Err(format!(
                         "{} value {} must be between {minimum} and {maximum}",
@@ -145,11 +148,8 @@ fn render_float(value: f64) -> String {
 
 fn render_vector(
     values: &[i32],
-    length: usize,
-    minimum: i32,
-    maximum: i32,
+    (length, minimum, maximum): (usize, i32, i32),
     name: &str,
-    separator: &str,
 ) -> Result<String, String> {
     if values.len() != length
         || values
@@ -164,24 +164,24 @@ fn render_vector(
         .iter()
         .map(i32::to_string)
         .collect::<Vec<_>>()
-        .join(separator))
+        .join(","))
 }
 
 fn render_shadow(value: ShadowSetting, current: Option<&ShadowSetting>) -> Result<String, String> {
     // The editor commits one field at a time, so an offset a legacy profile
     // already holds must not block the correction of its neighbour.
     let accepted = |offset: i32, existing: Option<i32>| {
-        (-128..=128).contains(&offset) || existing == Some(offset)
+        SHADOW_OFFSET.contains(&offset) || existing == Some(offset)
     };
     if !accepted(value.offset_x, current.map(|shadow| shadow.offset_x))
         || !accepted(value.offset_y, current.map(|shadow| shadow.offset_y))
     {
         return Err("shadow offset is outside its supported range".to_owned());
     }
-    if !(0..=255).contains(&value.dark_alpha)
-        || !(0..=255).contains(&value.light_alpha)
-        || value.dark_color > 0xFFFFFF
-        || value.light_color > 0xFFFFFF
+    if !SHADOW_ALPHA.contains(&value.dark_alpha)
+        || !SHADOW_ALPHA.contains(&value.light_alpha)
+        || !SHADOW_COLOR.contains(&value.dark_color)
+        || !SHADOW_COLOR.contains(&value.light_color)
     {
         return Err("shadow alpha or color is outside its supported range".to_owned());
     }

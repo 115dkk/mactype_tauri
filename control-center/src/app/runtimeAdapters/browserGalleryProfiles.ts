@@ -6,6 +6,7 @@ import type {
   ProfileSnapshot,
 } from "../model";
 
+import { commandError } from "../operationError.ts";
 export const fallbackGalleryProfilePath = "C:\\Program Files\\MacType\\ini\\Default.ini";
 
 const fallbackGalleryProfile: ProfileSnapshot = {
@@ -59,7 +60,8 @@ const initialGalleryProfiles: ReadonlyArray<ProfileEntry> = [
   { name: "Recent", path: recentGalleryProfile.path, displayPath: recentGalleryProfile.displayPath },
 ];
 
-const sameReference = (left: string, right: string) => left.toLocaleLowerCase() === right.toLocaleLowerCase();
+const reference = (path: string) => path.replaceAll("/", "\\").toLowerCase();
+const sameReference = (left: string, right: string) => reference(left) === reference(right);
 
 interface BrowserGalleryProfileState {
   previewFontSubstitutes(path: string): ReadonlyArray<string>;
@@ -178,7 +180,7 @@ export function createBrowserGalleryProfileState(): BrowserGalleryProfileState {
         throw new Error("Only personal profiles can be deleted.");
       }
       if (runProfile && (sameReference(entry.displayPath, runProfile) || sameReference(entry.path, runProfile))) {
-        throw new Error("control-center-run-profile-protected: the run profile cannot be deleted.");
+        throw commandError("run-profile-protected", "the run profile cannot be deleted.");
       }
       entries = entries.filter((candidate) => candidate !== entry);
       if (!sameReference(profile.path, entry.path)) return snapshot();

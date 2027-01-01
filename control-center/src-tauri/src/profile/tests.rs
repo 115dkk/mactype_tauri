@@ -17,6 +17,40 @@ fn temp_profile(bytes: &[u8]) -> PathBuf {
 }
 
 #[test]
+fn shared_gallery_profile_rules() {
+    let cases = crate::gallery_cases();
+    for case in cases["substitution"].as_array().unwrap() {
+        let path = temp_profile(
+            format!(
+                "[General]\nFontSubstitutes={}\n[FontSubstitutes]\nArial=Inter\n",
+                case[0]
+            )
+            .as_bytes(),
+        );
+        let rules = preview_font_substitutes(path.to_string_lossy().into_owned()).unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(serde_json::json!(rules), case[1]);
+    }
+    let path = temp_profile(b"[FreeType]\nNormalWeight=1\n");
+    let state = ProfileState::default();
+    commands::open_profile(path.to_string_lossy().into_owned(), &state).unwrap();
+    for case in cases["history"].as_array().unwrap() {
+        let snapshot = match case[0].as_str().unwrap() {
+            "edit" => commands::update_profile_setting("normal_weight".into(), 3.0, &state),
+            "undo" => commands::undo_profile(&state),
+            "redo" => commands::redo_profile(&state),
+            "discard" => commands::discard_profile_changes(&state),
+            _ => panic!(),
+        }
+        .unwrap();
+        assert_eq!(snapshot.values["normal_weight"], case[1].as_f64().unwrap());
+        assert_eq!(snapshot.can_undo, case[2]);
+        assert_eq!(snapshot.can_redo, case[3]);
+    }
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn preview_substitutes_read_saved_profile_without_replacing_dirty_editor() {
     let edited_path = temp_profile(
         b"[General]\nFontSubstitutes=0\n[FreeType]\nNormalWeight=1\n[FontSubstitutes]\nSegoe UI=Pretendard\n",
@@ -696,6 +730,59 @@ fn whitespace_delimited_shadow_is_parsed_without_panicking() {
 }
 
 #[test]
+fn structured_setting_limits_match_editor_schema() {
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../shared/settings-schema.json")).unwrap();
+    let settings = &schema["structured"];
+    let path = temp_profile(b"[General]\nShadow=0,0,1,000000,1,000000\n");
+    let mut document = ProfileDocument::open(&path).unwrap();
+    for (index, field) in settings["individual"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        let min = field["min"].as_i64().unwrap() as i32;
+        let max = field["max"].as_i64().unwrap() as i32;
+        for value in [min - 1, min, max, max + 1] {
+            let mut values = vec![None; settings["individual"].as_array().unwrap().len()];
+            values[index] = Some(value);
+            let result = document.set_individuals(vec![IndividualSetting {
+                font_face: "Test".into(),
+                values,
+            }]);
+            assert_eq!(result.is_ok(), (min..=max).contains(&value));
+        }
+    }
+    for key in ["lcdFilterWeight", "pixelLayout"] {
+        let field = &settings[key];
+        let min = field["min"].as_i64().unwrap() as i32;
+        let max = field["max"].as_i64().unwrap() as i32;
+        let length = field["fields"].as_array().unwrap().len();
+        for (value, count) in [
+            (min - 1, length),
+            (min, length),
+            (max, length),
+            (max + 1, length),
+            (max, length - 1),
+        ] {
+            let mut edit = document.snapshot().advanced;
+            let vector = if key == "lcdFilterWeight" {
+                &mut edit.lcd_filter_weight
+            } else {
+                &mut edit.pixel_layout
+            };
+            *vector = Some(vec![value; count]);
+            assert_eq!(
+                document.update_advanced(edit).is_ok(),
+                count == length && (min..=max).contains(&value)
+            );
+        }
+    }
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn shadow_offset_limits_apply_only_to_changed_shadows() {
     let path = temp_profile(b"[General]\r\nShadow=256,-300,3,010203,4,A0B0C0\r\n");
     let mut document = ProfileDocument::open(&path).unwrap();
@@ -721,6 +808,19 @@ fn shadow_offset_limits_apply_only_to_changed_shadows() {
     edit.shadow.as_mut().unwrap().offset_y = -128;
     document.update_advanced(edit).unwrap();
     let _ = fs::remove_file(path);
+}
+
+#[test]
+fn unchanged_shadow_outside_the_limits_does_not_block_other_edits() {
+    let path = temp_profile(b"[General]\r\nShadow=1,1,300,000000,4,000000\r\n");
+    let mut document = ProfileDocument::open(&path).unwrap();
+    let mut advanced = document.snapshot().advanced;
+    advanced.lcd_filter_weight = Some(vec![1, 2, 3, 4, 5]);
+    document.update_advanced(advanced).unwrap();
+    let mut edit = document.snapshot().advanced;
+    edit.shadow.as_mut().unwrap().offset_x = 2;
+    assert!(document.update_advanced(edit).is_err());
+    fs::remove_file(path).unwrap();
 }
 
 #[test]

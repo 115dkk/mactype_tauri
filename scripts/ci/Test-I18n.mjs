@@ -8,7 +8,7 @@ const locales = ["ko", "en", "zh-CN", "zh-TW", "ja", "fr", "de", "es", "pt", "ar
 const catalogs = Object.fromEntries(locales.map((locale) => [locale, readJson(`control-center/src/i18n/${locale}.json`)]));
 const ko = catalogs.ko;
 const en = catalogs.en;
-const schema = readJson("shared/settings-schema.json");
+const schema = readJson("shared/settings-schema.json").scalars;
 const settingIds = new Set(schema.map((setting) => setting.id));
 
 const koKeys = Object.keys(ko).sort();

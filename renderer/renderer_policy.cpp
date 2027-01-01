@@ -248,6 +248,55 @@ UnityCoverageLut BuildUnityCoverageLut(
 
 } // namespace
 
+AlphaBlendTable::AlphaBlendTable(const RasterPolicy& policy) noexcept
+{
+	std::array<int, 256> alpha;
+	for (int i = 0; i < 256; ++i)
+	{
+		float const input = (1.0f / 255.0f) * i;
+		float const weighted = std::pow(input, 1.0f / policy.renderWeight);
+		float const adjusted = weighted < 0.5f
+			? std::pow(weighted * 2, policy.contrast) / 2.0f
+			: 1.0f - std::pow((1.0f - weighted) * 2, policy.contrast) / 2.0f;
+		// Runtime settings may set a negative contrast, which the INI parser refuses.
+		alpha[i] = (std::max)(0, static_cast<int>(adjusted * BASE));
+
+		float linear = input;
+		if (policy.gammaMode == 1 || policy.gammaMode == 2)
+		{
+			linear = i <= 10 ? static_cast<float>(i) / (12.92f * 255.0f) :
+				std::pow(((1.0f / 255.0f) * i + 0.055f) / 1.055f, 2.4f);
+			if (policy.gammaMode == 2)
+				linear = (linear + static_cast<float>(i) / 255.0f) / 2;
+		}
+		else if (policy.gammaMode >= 0)
+			linear = std::pow(input, policy.gamma);
+		linear_[i] = static_cast<int>(linear * BASE);
+	}
+	linear_[256] = BASE;
+	for (size_t i = 0; i < inverse_.size(); ++i)
+	{
+		int const value = static_cast<int>(i * (BASE / (inverse_.size() - 1)));
+		int pos = 0x80;
+		for (int step = pos >> 1; step > 0; step >>= 1)
+			pos += value >= linear_[pos] ? step : -step;
+		inverse_[i] = static_cast<unsigned char>(value >= linear_[pos] ? pos : pos - 1);
+	}
+	auto fill = [&](Channels& channels, int scale) {
+		auto tune = [&](int value) { return alpha[std::clamp(value * scale / 100, 0, 255)]; };
+		for (size_t i = 0; i < alpha.size(); ++i)
+		{
+			channels.gray[i] = tune(policy.coverageTuning[i]);
+			channels.red[i] = tune(policy.coverageTuningR[i]);
+			channels.green[i] = tune(policy.coverageTuningG[i]);
+			channels.blue[i] = tune(policy.coverageTuningB[i]);
+		}
+	};
+	fill(solid, 100);
+	fill(dark, policy.shadowAlpha);
+	fill(light, policy.shadowLightAlpha);
+}
+
 RendererPolicySnapshot::RendererPolicySnapshot(
 	RendererPolicyCandidate candidate,
 	std::uint64_t generation,
@@ -256,7 +305,7 @@ RendererPolicySnapshot::RendererPolicySnapshot(
 	: generation_(generation), revision_(revision),
 	  profileDigest_(std::move(candidate.profileDigest)), hooks_(candidate.hooks),
 	  admission_(std::move(candidate.admission)),
-	  freeType_(candidate.freeType), raster_(candidate.raster),
+	  freeType_(candidate.freeType), raster_(candidate.raster), alphaBlend_(raster_),
 	  directWrite_(candidate.directWrite),
 	  unityCoverage_(BuildUnityCoverageLut(candidate)),
 	  commonFontSettings_(candidate.commonFontSettings),

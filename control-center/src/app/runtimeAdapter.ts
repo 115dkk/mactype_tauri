@@ -23,7 +23,6 @@ import type {
   SessionTarget,
   ViewId,
 } from "./model";
-import { browserGalleryAdapter } from "./runtimeAdapters/browserGalleryAdapter";
 import { tauriRuntimeAdapter } from "./runtimeAdapters/tauriRuntimeAdapter";
 
 export interface ControlCenterRuntimeAdapter {
@@ -108,6 +107,10 @@ export interface ControlCenterRuntimeAdapter {
   reportFrontendFailure(view: ViewId, message: string): Promise<void>;
 }
 
+const adapter = "__TAURI_INTERNALS__" in window
+  ? tauriRuntimeAdapter
+  : (await import("./runtimeAdapters/browserGalleryAdapter")).browserGalleryAdapter;
+
 export function runtime(): ControlCenterRuntimeAdapter {
-  return "__TAURI_INTERNALS__" in window ? tauriRuntimeAdapter : browserGalleryAdapter;
+  return adapter;
 }

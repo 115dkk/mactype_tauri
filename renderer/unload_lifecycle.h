@@ -7,6 +7,8 @@
 #include <cstddef>
 
 #include "hookCounter.h"
+#include "hook_lifecycle.h"
+#include "renderer_raii.h"
 
 namespace renderer {
 
@@ -15,6 +17,37 @@ enum class UnloadProviderPreparation : unsigned char
 	prepared,
 	alreadyStopped,
 	unsafeToUnload,
+};
+
+// The adapter's state mutex serializes transitions; workers observe stopping.
+class ProviderStopPhase
+{
+public:
+	bool BeginStartup(bool resumeInterrupted) noexcept;
+	LONG LaunchWorker(std::unique_lock<std::mutex>& lock, renderer_raii::UniqueHandle& worker,
+		LPTHREAD_START_ROUTINE entry, LONG (*prepare)() = nullptr);
+	void CompleteStartup(bool succeeded, bool interrupted = false) noexcept;
+	bool CompleteStartup(bool succeeded, const ProviderStartup& startup) noexcept
+	{
+		CompleteStartup(succeeded, startup.cancelled);
+		return startup.cancelled;
+	}
+	bool Starting() const noexcept { return phase_ == Phase::starting; }
+	bool Active() const noexcept { return phase_ == Phase::active; }
+	UnloadProviderPreparation PrepareStop() noexcept;
+	bool AbortStop() noexcept;
+	UnloadProviderPreparation BeginCommit() noexcept;
+	void FinishStop() noexcept;
+
+	renderer_raii::UniqueHandle startupWorker;
+	std::atomic<bool> stopping{false};
+
+private:
+	enum class Phase { dormant, starting, interrupted, active, failed, stopping, stopped };
+	Phase phase_ = Phase::dormant;
+	Phase beforeStop_ = Phase::dormant;
+	bool committing_ = false;
+	unsigned pendingLaunches_ = 0;
 };
 
 struct UnloadProviderAdapter final
@@ -59,7 +92,7 @@ RendererProviderDrainTransaction MakeProcessRendererProviderDrainTransaction() n
 void AbortRendererStop() noexcept;
 LONG DetachProcessHooks();
 // The worker owns a reference that would keep a stopped renderer mapped.
-void WaitForActivationRepaint() noexcept;
+[[nodiscard]] bool WaitForActivationRepaint() noexcept;
 
 class RelayTrampolineLease final
 {

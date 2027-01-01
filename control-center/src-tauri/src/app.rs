@@ -11,6 +11,7 @@ pub(crate) fn restore_main_window(app: &AppHandle) -> Result<(), String> {
     window.set_focus().map_err(|error| error.to_string())
 }
 
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LaunchContext {

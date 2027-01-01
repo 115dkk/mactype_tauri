@@ -1,6 +1,7 @@
 #pragma once
 
 #include "legacy_control_center.h"
+#include "native_request.h"
 #include "json_document.h"
 #include "protocol.h"
 
@@ -78,72 +79,6 @@ class PreviewRuntime {
   bool set_dpi_for_tests(std::uint32_t dpi);
   std::optional<ToolbarCapture> capture_toolbar_for_tests();
 
-  enum class DisplayMode { sample, ladder, compare, listing };
-  enum class Skin { classic, fluent, console, cupertino };
-
-  struct SampleState {
-    std::wstring text;
-    std::wstring font_face;
-    float font_size_pt;
-    bool bold;
-    bool italic;
-    bool operator==(const SampleState&) const = default;
-  };
-
-
-  struct Palette {
-    COLORREF canvas;
-    COLORREF surface;
-    COLORREF hover;
-    COLORREF border;
-    COLORREF text;
-    COLORREF muted;
-    COLORREF accent;
-    COLORREF on_accent;
-    bool operator==(const Palette&) const = default;
-  };
-
-  struct NativeChrome {
-    Skin skin;
-    Palette palette;
-    int radius;
-    int control_height;
-    int toolbar_height;
-    int status_height;
-    int canvas_radius;
-    int canvas_inset;
-    bool mono_status;
-    bool operator==(const NativeChrome&) const = default;
-  };
-
-  struct NativePreviewLabels {
-    std::wstring title;
-    std::wstring font_face;
-    std::wstring font_size;
-    std::wstring bold;
-    std::wstring italic;
-    std::wstring mode_sample;
-    std::wstring mode_ladder;
-    std::wstring mode_compare;
-    std::wstring mode_listing;
-    std::wstring invert;
-    std::wstring loupe;
-    std::wstring zoom;
-    std::wstring topmost;
-    std::wstring edit_text;
-    std::wstring save_png;
-    std::wstring copy;
-    std::wstring compare_mactype;
-    std::wstring compare_windows;
-    std::wstring compare_unavailable;
-    std::wstring engine_mactype;
-    std::wstring core_version;
-    std::wstring png_filter;
-    std::wstring saved;
-    std::wstring copied;
-    bool operator==(const NativePreviewLabels&) const = default;
-  };
-
  private:
   struct CanvasCacheKey {
     int width;
@@ -173,7 +108,7 @@ class PreviewRuntime {
   static LRESULT CALLBACK edit_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
   bool create_windows(std::string& error);
   bool apply_request(const JsonDocument& document, std::string& error);
-  bool apply_native_request(const std::string& json, std::string& error);
+  void apply_native_request(NativeRequest pending);
   std::vector<std::uint8_t> render_png(const JsonDocument& document, std::uint32_t& width,
                                       std::uint32_t& height, std::uint32_t& dpi,
                                       std::string& error);

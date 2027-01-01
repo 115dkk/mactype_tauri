@@ -10,12 +10,43 @@ async function source(path) {
 
 test('Unity callback leases cover trampoline reads until return', async () => {
   const unity = await source('renderer/unity_font_hook.cpp');
+  const targets = await source('renderer/unity_targets.h');
   const callbacks = [...unity.matchAll(/\b(Hook\w+)\([^)]*\) noexcept\s*\{\s*([^;]+);/g)];
   assert.equal(callbacks.length, 9);
   for (const [, name, firstStatement] of callbacks) {
-    assert.match(firstStatement, /UnityTrampolineLease\b/, name);
+    assert.match(firstStatement, /UnityEntry<\w+> const original\(ProcessUnityLifecycle, UnityTarget::\w+\)/, name);
   }
+  assert.match(targets, /class UnityEntry\s*\{\s*UnityTrampolineLease lease_;\s*Method original_;/);
+  assert.match(targets, /original_\(provider\(\)\.targets\.template Get<Method>\(id\)\)/);
   assert.ok(unity.includes('DetachAfterUnityCalls('));
+});
+
+test('FreeType reads the alpha tables published with its draw policy', async () => {
+  const [settings, control, raster] = await Promise.all([
+    source('renderer/settings.cpp'),
+    source('renderer/settings.h'),
+    source('renderer/ft.cpp'),
+  ]);
+  assert.equal(/PublishRendererPolicySnapshot\(true\)\)\s*RefreshAlphaTable\(/.test(settings),
+    false, 'ready policy becomes visible before alpha initialization');
+  assert.equal(/RefreshAlphaTable\(/.test(control), false, 'reload rewrites tables of live readers');
+  assert.equal(raster.includes('s_AlphaBlendTable'), false);
+  assert.ok(raster.includes('FTInfo.rendererPolicy->alpha_blend()'));
+});
+
+test('provider retry does not take the loader lock under the provider mutex', async () => {
+  for (const [path, name] of [
+    ['renderer/directwrite.cpp', 'DirectWrite'],
+    ['renderer/unity_font_hook.cpp', 'UnityFontHook'],
+  ]) {
+    const text = await source(path);
+    const start = text.match(new RegExp(`void Start${name}Lifecycle\\(bool [^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}`))[0];
+    const locked = start.slice(start.indexOf('lock(lifecycle.'));
+    assert.equal(/GetModuleHandle|InstallDirectWriteEntryBoundaryHooks\(|LaunchStartup\(/.test(locked),
+      false, `${name} resolves loader dependencies while holding the provider mutex`);
+    assert.ok(locked.includes('LaunchWorker(lock,'));
+    assert.equal(text.includes('FreeLibrary(rawSelfReference)'), false);
+  }
 });
 
 test('provider detachment never waits on another attached provider', async () => {
@@ -72,9 +103,10 @@ test('the DirectWrite lifecycle owns existing, future, and teardown paths', asyn
   assert.match(directWriteHeader, /StartDirectWriteLifecycle/);
   assert.match(directWriteHeader, /PrepareDirectWriteLifecycleStop/);
   assert.match(directWriteHeader, /CommitDirectWriteLifecycleStop/);
+  assert.match(directWrite, /LaunchWorker\(lock, lifecycle\.dwriteCoreWorker,/);
   assert.match(
-    directWrite,
-    /CreateThread\([\s\S]+?CREATE_SUSPENDED[\s\S]+?dwriteCoreWorker = std::move\(thread\)[\s\S]+?ResumeThread/,
+    await source('renderer/unload_lifecycle.cpp'),
+    /CreateThread\([\s\S]+?CREATE_SUSPENDED[\s\S]+?worker = std::move\(thread\)[\s\S]+?ResumeThread/,
   );
   assert.doesNotMatch(exportsSource, /PrepareDirectWriteLifecycleStop/);
   assert.match(exportsSource, /MakeProcessRendererProviderDrainTransaction\(\)/);

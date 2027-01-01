@@ -47,7 +47,7 @@ impl BrokerResultMessage {
             ActionFailureKind::Blocked(blocker) => {
                 (BrokerResultDisposition::Blocked, blocker.stage_code())
             }
-            ActionFailureKind::Internal => (
+            ActionFailureKind::Internal | ActionFailureKind::Reported => (
                 BrokerResultDisposition::Failure,
                 failure.stage.as_deref().unwrap_or(operation),
             ),

@@ -1,6 +1,6 @@
 #include "unity_font_hook_core.h"
 
-#include "big_endian.h"
+#include "sfnt_names.h"
 #include "freetype_runtime.h"
 #include "memory_checks.h"
 #include "renderer_raii.h"
@@ -22,33 +22,6 @@ constexpr unsigned char kPixelModeGray = 2;
 constexpr unsigned char kPixelModeLcd = 5;
 constexpr unsigned char kPixelModeLcdVertical = 6;
 constexpr std::uint64_t kMaximumBitmapBytes = 64ULL * 1024ULL * 1024ULL;
-
-std::optional<std::uint16_t> ReadBigEndian16(
-	std::span<const unsigned char> bytes,
-	std::size_t offset) noexcept
-{
-	return big_endian::Read16(bytes, offset);
-}
-
-std::optional<std::uint32_t> ReadBigEndian32(
-	std::span<const unsigned char> bytes,
-	std::size_t offset) noexcept
-{
-	return big_endian::Read32(bytes, offset);
-}
-
-std::optional<std::uint32_t> ReadSfntTag(
-	std::span<const unsigned char> bytes,
-	std::size_t offset) noexcept
-{
-	auto const read = big_endian::Read32(bytes, offset);
-	if (!read)
-		return std::nullopt;
-	return ((*read & 0x000000ffU) << 24) |
-		((*read & 0x0000ff00U) << 8) |
-		((*read & 0x00ff0000U) >> 8) |
-		((*read & 0xff000000U) >> 24);
-}
 
 bool EqualOrdinalIgnoreCase(
 	std::wstring_view left,
@@ -802,128 +775,20 @@ std::optional<long> ParseSfntNamedInstanceIndex(
 {
 	try
 	{
-		if (bytes.size() < 12 || baseFaceIndex < 0)
+		auto const face = sfnt::View(bytes).FaceAt(static_cast<UINT32>(baseFaceIndex));
+		if (!face)
 			return std::nullopt;
-		auto scaler = ReadBigEndian32(bytes, 0);
-		if (!scaler)
+		auto const fvar = sfnt::ReadFvar(face->Find(sfnt::kFvar));
+		if (!fvar || !fvar->standardLayout || fvar->instances.size() > 0x7FFF)
 			return std::nullopt;
-		std::size_t sfntOffset = 0;
-		if (*scaler == 0x74746366)
+		std::vector<float> requestedValues;
+		requestedValues.reserve(fvar->axes.size());
+		for (auto const& axis : fvar->axes)
 		{
-			auto const fontCount = ReadBigEndian32(bytes, 8);
-			if (!fontCount || *fontCount == 0 || *fontCount > 4096 ||
-				static_cast<unsigned long>(baseFaceIndex) >= *fontCount)
-				return std::nullopt;
-			std::size_t const offsetsBytes =
-				static_cast<std::size_t>(*fontCount) * 4;
-			if (offsetsBytes > bytes.size() - 12)
-				return std::nullopt;
-			auto const faceOffset = ReadBigEndian32(
-				bytes, 12 + static_cast<std::size_t>(baseFaceIndex) * 4);
-			if (!faceOffset || *faceOffset > bytes.size() ||
-				12 > bytes.size() - *faceOffset)
-				return std::nullopt;
-			sfntOffset = *faceOffset;
-		}
-		else if (baseFaceIndex != 0)
-			return std::nullopt;
-
-		scaler = ReadBigEndian32(bytes, sfntOffset);
-		auto const tableCount = ReadBigEndian16(bytes, sfntOffset + 4);
-		if (!scaler || !tableCount ||
-			(*scaler != 0x00010000 && *scaler != 0x4F54544F &&
-			 *scaler != 0x74727565 && *scaler != 0x74797031) ||
-			*tableCount == 0 || *tableCount > 4096)
-			return std::nullopt;
-		std::size_t const tableDirectoryBytes =
-			static_cast<std::size_t>(*tableCount) * 16;
-		std::size_t const tableDirectoryOffset = sfntOffset + 12;
-		if (tableDirectoryOffset > bytes.size() ||
-			tableDirectoryBytes > bytes.size() - tableDirectoryOffset)
-			return std::nullopt;
-
-		std::size_t fvarOffset = 0;
-		std::size_t fvarLength = 0;
-		for (std::uint16_t table = 0; table < *tableCount; ++table)
-		{
-			std::size_t const record = tableDirectoryOffset +
-				static_cast<std::size_t>(table) * 16;
-			auto const tag = ReadBigEndian32(bytes, record);
-			if (!tag)
-				return std::nullopt;
-			if (*tag != 0x66766172)
-				continue;
-			auto const offset = ReadBigEndian32(bytes, record + 8);
-			auto const length = ReadBigEndian32(bytes, record + 12);
-			if (!offset || !length || *length < 16 ||
-				*offset > bytes.size() || *length > bytes.size() - *offset)
-				return std::nullopt;
-			fvarOffset = *offset;
-			fvarLength = *length;
-			break;
-		}
-		if (fvarLength == 0)
-			return std::nullopt;
-
-		auto const majorVersion = ReadBigEndian16(bytes, fvarOffset);
-		auto const minorVersion = ReadBigEndian16(bytes, fvarOffset + 2);
-		auto const axesArrayOffset = ReadBigEndian16(bytes, fvarOffset + 4);
-		auto const reserved = ReadBigEndian16(bytes, fvarOffset + 6);
-		auto const axisCount = ReadBigEndian16(bytes, fvarOffset + 8);
-		auto const axisSize = ReadBigEndian16(bytes, fvarOffset + 10);
-		auto const instanceCount = ReadBigEndian16(bytes, fvarOffset + 12);
-		auto const instanceSize = ReadBigEndian16(bytes, fvarOffset + 14);
-		if (!majorVersion || !minorVersion || !axesArrayOffset || !reserved ||
-			!axisCount || !axisSize || !instanceCount || !instanceSize ||
-			*majorVersion != 1 || *minorVersion > 0 || *reserved != 2 ||
-			*axesArrayOffset < 16 || *axisCount == 0 || *axisSize < 20 ||
-			*instanceCount == 0 || *instanceCount > 0x7FFF)
-			return std::nullopt;
-		std::size_t const coordinateBytes =
-			static_cast<std::size_t>(*axisCount) * 4;
-		if (*instanceSize != coordinateBytes + 4 &&
-			*instanceSize != coordinateBytes + 6)
-			return std::nullopt;
-		std::size_t const axesBytes =
-			static_cast<std::size_t>(*axisCount) * *axisSize;
-		std::size_t const instancesBytes =
-			static_cast<std::size_t>(*instanceCount) * *instanceSize;
-		if (*axesArrayOffset > fvarLength ||
-			axesBytes > fvarLength - *axesArrayOffset)
-			return std::nullopt;
-		std::size_t const instancesOffset = *axesArrayOffset + axesBytes;
-		if (instancesOffset > fvarLength ||
-			instancesBytes > fvarLength - instancesOffset)
-			return std::nullopt;
-
-		struct Axis final
-		{
-			std::uint32_t tag = 0;
-			std::int32_t defaultValue = 0;
-			float requestedValue = 0.0F;
-		};
-		std::vector<Axis> axes;
-		axes.reserve(*axisCount);
-		for (std::uint16_t axis = 0; axis < *axisCount; ++axis)
-		{
-			std::size_t const record = fvarOffset + *axesArrayOffset +
-				static_cast<std::size_t>(axis) * *axisSize;
-			auto const tag = ReadSfntTag(bytes, record);
-			auto const minimumBits = ReadBigEndian32(bytes, record + 4);
-			auto const defaultBits = ReadBigEndian32(bytes, record + 8);
-			auto const maximumBits = ReadBigEndian32(bytes, record + 12);
-			if (!tag || !minimumBits || !defaultBits || !maximumBits)
-				return std::nullopt;
-			std::int32_t const minimum = static_cast<std::int32_t>(*minimumBits);
-			std::int32_t const defaultValue =
-				static_cast<std::int32_t>(*defaultBits);
-			std::int32_t const maximum = static_cast<std::int32_t>(*maximumBits);
-			if (minimum > defaultValue || defaultValue > maximum)
-				return std::nullopt;
-			float requested = static_cast<float>(defaultValue) / 65536.0F;
+			float requested = static_cast<float>(axis.defaultValue) / 65536.0F;
 			for (const AxisValue& value : axisValues)
 			{
-				if (value.tag == *tag)
+				if (value.tag == axis.tag)
 				{
 					requested = value.value;
 					break;
@@ -931,28 +796,23 @@ std::optional<long> ParseSfntNamedInstanceIndex(
 			}
 			if (!std::isfinite(requested))
 				return std::nullopt;
-			axes.push_back({*tag, defaultValue, requested});
+			requestedValues.push_back(requested);
 		}
 
-		for (std::uint16_t instance = 0; instance < *instanceCount; ++instance)
+		for (std::size_t instance = 0; instance < fvar->instances.size(); ++instance)
 		{
-			std::size_t const record = fvarOffset + instancesOffset +
-				static_cast<std::size_t>(instance) * *instanceSize;
 			bool matches = true;
 			bool defaults = true;
-			for (std::uint16_t axis = 0; axis < *axisCount; ++axis)
+			for (std::size_t axis = 0; axis < fvar->axes.size(); ++axis)
 			{
-				auto const coordinateBits = ReadBigEndian32(
-					bytes, record + 4 + static_cast<std::size_t>(axis) * 4);
-				if (!coordinateBits)
-					return std::nullopt;
-				std::int32_t const coordinate =
-					static_cast<std::int32_t>(*coordinateBits);
-				float const coordinateValue =
-					static_cast<float>(coordinate) / 65536.0F;
-				if (std::fabs(coordinateValue - axes[axis].requestedValue) > 0.5F)
+				auto const coordinate = *fvar->Coordinate(instance, axis);
+				float const coordinateValue = static_cast<float>(coordinate) / 65536.0F;
+				if (std::fabs(coordinateValue - requestedValues[axis]) > 0.5F)
+				{
 					matches = false;
-				if (coordinate != axes[axis].defaultValue)
+					break;
+				}
+				if (coordinate != fvar->axes[axis].defaultValue)
 					defaults = false;
 			}
 			if (!matches)

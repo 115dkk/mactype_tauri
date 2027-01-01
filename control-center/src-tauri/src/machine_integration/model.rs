@@ -19,6 +19,7 @@ pub(crate) enum MachineAction {
     RemoveLegacy,
 }
 
+#[cfg_attr(test, derive(Serialize))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum PublicMachineAction {
@@ -53,6 +54,7 @@ impl From<PublicMachineAction> for MachineAction {
 
 /// How far a run-profile designation reached: a running service switched to
 /// it at once, or the choice is held until the service next starts.
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DesignationEffect {

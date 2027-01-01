@@ -2,7 +2,7 @@ import { AlertTriangle, Check, PowerOff } from "lucide-react";
 import { useState } from "react";
 import type { ShellProps } from "../../app/shell";
 import { SwitchControl } from "../../components/SwitchControl";
-import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryActions, ServiceSummaryNotice, SystemServiceControls, SystemServiceDetails } from "../../features/execution/ExecutionParts";
+import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryActions, ServiceSummaryNotice, SystemInjectionButton, SystemServiceControls, SystemServiceDetails } from "../../features/execution/ExecutionParts";
 import { useExecutionModel } from "../../features/execution/useExecutionModel";
 import { useI18n } from "../../i18n/i18n";
 import { CupertinoFootnote, CupertinoGroup, CupertinoPage, CupertinoRow, CupertinoSection } from "./CupertinoParts";
@@ -16,7 +16,7 @@ export function CupertinoExecution({ shell }: { shell: ShellProps }) {
   const [detail, setDetail] = useState<Detail>(null);
   const open = (next: Exclude<Detail, null>) => {
     setDetail(next);
-    if (next === "manual" && model.targets.candidates === null) void model.targets.loadCandidates();
+    model.targets.disclose(next);
   };
   const heroTone = serviceSummary.tone === "normal" ? "ok" : serviceSummary.tone === "neutral" ? "neutral" : "warn";
   const heroIcon = serviceSummary.tone === "normal" ? <Check aria-hidden="true" size={16} strokeWidth={3} /> : serviceSummary.tone === "neutral" ? <PowerOff aria-hidden="true" size={15} strokeWidth={2.4} /> : <AlertTriangle aria-hidden="true" size={15} strokeWidth={2.4} />;
@@ -34,7 +34,7 @@ export function CupertinoExecution({ shell }: { shell: ShellProps }) {
                 hero
                 leading={<span className="cupertino-okc" data-tone={systemInjectionAction.state === "active" ? "ok" : "neutral"}>{systemInjectionAction.state === "active" ? <Check aria-hidden="true" size={16} strokeWidth={3} /> : <PowerOff aria-hidden="true" size={15} strokeWidth={2.4} />}</span>}
                 title={t(systemInjectionAction.titleKey)}
-                value={<button className={`button ${systemInjectionAction.intent === "stop" ? "secondary" : "primary"}`} disabled={!systemInjectionAction.enabled} onClick={() => void model.service.manageService(systemInjectionAction.command)} type="button">{t(systemInjectionAction.labelKey)}</button>}
+                value={<SystemInjectionButton model={model} />}
               />
               <div className="cupertino-row cupertino-row-block"><SystemServiceDetails model={model} /></div>
             </CupertinoGroup>

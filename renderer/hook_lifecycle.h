@@ -87,22 +87,33 @@ struct HookLifecycleSnapshot
     std::vector<CapabilityRecord> capabilities;
 };
 
+struct ProviderStartup final
+{
+    bool cancelled = false;
+};
+
 class HookCoordinator
 {
 public:
     bool BeginStart() noexcept;
     bool CompleteStart() noexcept;
     bool FailStart(long status) noexcept;
-    [[nodiscard]] std::unique_lock<std::mutex> TryAdmitInstallation() noexcept;
+    [[nodiscard]] std::unique_lock<std::mutex> TryAdmitInstallation(ProviderStartup* startup = nullptr) noexcept;
     static std::uint64_t ThreadStopRefusals() noexcept;
     bool BeginStop() noexcept;
     bool AbortStop() noexcept;
     bool CompleteStop() noexcept;
 	bool ClearForQuietUnload() noexcept;
+    void Publish(HookCapability capability, std::uintptr_t target, bool modulePresent,
+                 CapabilityReason reason, long status = 0);
+    long InstallDemand(HookCapability capability, void* target, long (*install)(void*, ProviderStartup*),
+                       bool modulePresent = true, std::uintptr_t evidenceTarget = 0,
+                       ProviderStartup* startup = nullptr);
     [[nodiscard]] HookAttempt BeginAttempt(
         HookCapability capability,
         std::uintptr_t target,
-        bool modulePresent);
+        bool modulePresent,
+        bool installation = false, ProviderStartup* startup = nullptr);
     bool CompleteAttempt(
         const HookAttempt& attempt,
         bool succeeded,
@@ -131,6 +142,23 @@ private:
     std::vector<CapabilityEntry> capabilities_;
 };
 
+class HookAttemptGuard final
+{
+public:
+    HookAttemptGuard(HookCoordinator& owner, HookCapability capability,
+                     std::uintptr_t target, bool modulePresent, ProviderStartup* startup = nullptr)
+        : owner_(owner), attempt_(owner.BeginAttempt(capability, target, modulePresent, true, startup)) {}
+    HookAttemptGuard(const HookAttemptGuard&) = delete;
+    HookAttemptGuard& operator=(const HookAttemptGuard&) = delete;
+    ~HookAttemptGuard();
+    bool valid() const noexcept { return attempt_.valid(); }
+    void Complete(bool succeeded, long status) noexcept;
+
+private:
+    HookCoordinator& owner_;
+    HookAttempt attempt_;
+};
+
 // Process-owned hook state intentionally outlives DLL static destruction. The
 // explicit unload path drains it before releasing the renderer image.
 HookCoordinator& ProcessHookCoordinator();
@@ -150,6 +178,21 @@ void DiscoverHooksOnce(Discover discover)
     discover();
     if (before == HookCoordinator::ThreadStopRefusals())
         loaded.store(true, std::memory_order_release);
+}
+
+// Only the worker that was refused knows what a rolled-back stop left undone,
+// so it asks again until the hooks are admitted or its own provider stops.
+template<typename Install, typename Wait>
+bool InstallUnlessStopped(Install install, Wait wait)
+{
+    for (;;) {
+        const auto before = HookCoordinator::ThreadStopRefusals();
+        install();
+        if (before == HookCoordinator::ThreadStopRefusals())
+            return true;
+        if (!wait())
+            return false;
+    }
 }
 
 } // namespace renderer

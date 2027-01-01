@@ -1,12 +1,13 @@
 import type { AdvancedProfile } from "../../app/model";
 import { Hint } from "../../components/Hint";
-import type { SettingDefinition } from "../../generated/settings";
+import { structuredSettings, type SettingDefinition } from "../../generated/settings";
 import type { I18nValue } from "../../i18n/i18n";
 import { BoldSubstitutionPairEditor } from "./BoldSubstitutionPairEditor";
 import { boldPairsRequired } from "./boldSubstitution";
 import { FontSubstitutionEditor } from "./FontSubstitutionEditor";
 import type { ListKind } from "./ListsEditor";
 import { SchemaSettings } from "./SchemaSettings";
+import { StructuredNumber } from "./StructuredNumber";
 import { UnityGamePicker } from "./UnityGamePicker";
 
 interface AdvancedSettingsProps {
@@ -19,7 +20,6 @@ interface AdvancedSettingsProps {
   fontOptionLabel: (font: string) => string;
   onSettingChange: (settingId: string, value: number) => void;
   onSettingPreview: (settingId: string, value: number) => void;
-  onAdvancedChange: (profile: AdvancedProfile) => void;
   onAdvancedCommit: (profile: AdvancedProfile) => void;
   /* The games "selected games only" applies to, and the way to the
      exclusion list "all games" consults; both live in the profile's lists. */
@@ -31,7 +31,6 @@ interface AdvancedSettingsProps {
 
 interface AdvancedSectionProps {
   advanced: AdvancedProfile;
-  onChange: (profile: AdvancedProfile) => void;
   onCommit: (profile: AdvancedProfile) => void;
   t: I18nValue["t"];
 }
@@ -41,10 +40,9 @@ const updateVector = (values: ReadonlyArray<number>, index: number, value: numbe
 
 const colorValue = (value: number) => `#${value.toString(16).padStart(6, "0")}`;
 
-function ShadowSettings({ advanced, onChange, onCommit, t }: AdvancedSectionProps) {
+function ShadowSettings({ advanced, onCommit, t }: AdvancedSectionProps) {
   const shadow = advanced.shadow;
-  const numberFields = ["offsetX", "offsetY", "darkAlpha", "lightAlpha"] as const;
-  const colorFields = ["darkColor", "lightColor"] as const;
+  const { offset, alpha, color } = structuredSettings.shadow;
 
   return (
     <fieldset>
@@ -63,20 +61,17 @@ function ShadowSettings({ advanced, onChange, onCommit, t }: AdvancedSectionProp
       </label>
       {shadow && (
         <div className="advanced-grid">
-          {numberFields.map((key) => (
+          {[offset, alpha].flatMap(({ min, max, fields }) => fields.map((key) => (
             <label key={key}>
               <span>{t(`advanced.${key}`)}</span>
-              <input
-                max={key.includes("Alpha") ? 255 : 128}
-                min={key.includes("Alpha") ? 0 : -128}
-                onBlur={() => onCommit(advanced)}
-                onChange={(event) => onChange({ ...advanced, shadow: { ...shadow, [key]: Number(event.target.value) } })}
-                type="number"
+              <StructuredNumber
+                bounds={{ min, max }}
+                onCommit={(value) => onCommit({ ...advanced, shadow: { ...shadow, [key]: value } })}
                 value={shadow[key]}
               />
             </label>
-          ))}
-          {colorFields.map((key) => (
+          )))}
+          {color.fields.map((key) => (
             <label key={key}>
               <span>{t(`advanced.${key}`)}</span>
               <input
@@ -92,7 +87,7 @@ function ShadowSettings({ advanced, onChange, onCommit, t }: AdvancedSectionProp
   );
 }
 
-function LcdFilterSettings({ advanced, onChange, onCommit, t }: AdvancedSectionProps) {
+function LcdFilterSettings({ advanced, onCommit, t }: AdvancedSectionProps) {
   const weights = advanced.lcdFilterWeight;
   return (
     <fieldset>
@@ -100,7 +95,7 @@ function LcdFilterSettings({ advanced, onChange, onCommit, t }: AdvancedSectionP
       <label className="checkbox-row">
         <input
           checked={weights !== null}
-          onChange={(event) => onCommit({ ...advanced, lcdFilterWeight: event.target.checked ? [8, 77, 86, 77, 8] : null })}
+          onChange={(event) => onCommit({ ...advanced, lcdFilterWeight: event.target.checked ? [...structuredSettings.lcdFilterWeight.default] : null })}
           type="checkbox"
         /> {t("advanced.enableCustom")}
       </label>
@@ -109,12 +104,9 @@ function LcdFilterSettings({ advanced, onChange, onCommit, t }: AdvancedSectionP
           {weights.map((value, index) => (
             <label key={index}>
               <span>{index + 1}</span>
-              <input
-                max={255}
-                min={0}
-                onBlur={() => onCommit(advanced)}
-                onChange={(event) => onChange({ ...advanced, lcdFilterWeight: updateVector(weights, index, Number(event.target.value)) })}
-                type="number"
+              <StructuredNumber
+                bounds={structuredSettings.lcdFilterWeight}
+                onCommit={(next) => onCommit({ ...advanced, lcdFilterWeight: updateVector(weights, index, next) })}
                 value={value}
               />
             </label>
@@ -125,16 +117,16 @@ function LcdFilterSettings({ advanced, onChange, onCommit, t }: AdvancedSectionP
   );
 }
 
-function PixelLayoutSettings({ advanced, onChange, onCommit, t }: AdvancedSectionProps) {
+function PixelLayoutSettings({ advanced, onCommit, t }: AdvancedSectionProps) {
   const pixelLayout = advanced.pixelLayout;
-  const labels = ["R x", "R y", "G x", "G y", "B x", "B y"];
+  const labels = structuredSettings.pixelLayout.fields;
   return (
     <fieldset>
       <legend><Hint content={t("advanced.pixelLayoutHelp")}>{t("advanced.pixelLayout")}</Hint></legend>
       <label className="checkbox-row">
         <input
           checked={pixelLayout !== null}
-          onChange={(event) => onCommit({ ...advanced, pixelLayout: event.target.checked ? [-21, 0, 0, 0, 21, 0] : null })}
+          onChange={(event) => onCommit({ ...advanced, pixelLayout: event.target.checked ? [...structuredSettings.pixelLayout.default] : null })}
           type="checkbox"
         /> {t("advanced.enableCustom")}
       </label>
@@ -143,12 +135,9 @@ function PixelLayoutSettings({ advanced, onChange, onCommit, t }: AdvancedSectio
           {pixelLayout.map((value, index) => (
             <label key={labels[index]}>
               <span>{labels[index]}</span>
-              <input
-                max={127}
-                min={-128}
-                onBlur={() => onCommit(advanced)}
-                onChange={(event) => onChange({ ...advanced, pixelLayout: updateVector(pixelLayout, index, Number(event.target.value)) })}
-                type="number"
+              <StructuredNumber
+                bounds={structuredSettings.pixelLayout}
+                onCommit={(next) => onCommit({ ...advanced, pixelLayout: updateVector(pixelLayout, index, next) })}
                 value={value}
               />
             </label>
@@ -193,14 +182,13 @@ export function AdvancedSettings({
   fontOptionLabel,
   onSettingChange,
   onSettingPreview,
-  onAdvancedChange,
   onAdvancedCommit,
   unityGames,
   onUnityGamesChange,
   onOpenList,
   t,
 }: AdvancedSettingsProps) {
-  const sectionProps = { advanced, onChange: onAdvancedChange, onCommit: onAdvancedCommit, t };
+  const sectionProps = { advanced, onCommit: onAdvancedCommit, t };
   const unityMode = values.unity_font_hook ?? 0;
   return (
     <>

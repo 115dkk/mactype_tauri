@@ -1,13 +1,6 @@
 use crate::diagnostics::InstallationPreflightDiagnostics;
 
-pub(in crate::machine_integration) const INTERNAL_OPERATION_FAILURE_PREFIX: &str =
-    "control-center-internal-operation-failed:";
-pub(in crate::machine_integration) const INSTALLATION_REQUIRED_PREFIX: &str =
-    "control-center-installation-required:";
-pub(in crate::machine_integration) const INSTALLATION_INCOMPLETE_PREFIX: &str =
-    "control-center-installation-incomplete:";
-pub(in crate::machine_integration) const INSTALLATION_UNTRUSTED_PREFIX: &str =
-    "control-center-installation-untrusted:";
+use crate::command_error::{Code, CommandError};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::machine_integration) enum AppInitConflictContext {
@@ -83,15 +76,15 @@ impl ActionBlocker {
             Self::InstallationPreflight {
                 kind: InstallationPreflightKind::Required,
                 ..
-            } => INSTALLATION_REQUIRED_PREFIX,
+            } => "installation required",
             Self::InstallationPreflight {
                 kind: InstallationPreflightKind::Incomplete,
                 ..
-            } => INSTALLATION_INCOMPLETE_PREFIX,
+            } => "installation incomplete",
             Self::InstallationPreflight {
                 kind: InstallationPreflightKind::Untrusted,
                 ..
-            } => INSTALLATION_UNTRUSTED_PREFIX,
+            } => "installation untrusted",
         }
     }
 
@@ -240,6 +233,29 @@ impl RollbackOutcome {
 pub(in crate::machine_integration) enum ActionFailureKind {
     Blocked(ActionBlocker),
     Internal,
+    Reported,
+}
+
+impl ActionFailureKind {
+    fn code(&self) -> Code {
+        match self {
+            ActionFailureKind::Blocked(ActionBlocker::InstallationPreflight { kind, .. }) => {
+                match kind {
+                    InstallationPreflightKind::Required => Code::InstallationRequired,
+                    InstallationPreflightKind::Incomplete => Code::InstallationIncomplete,
+                    InstallationPreflightKind::Untrusted => Code::InstallationUntrusted,
+                }
+            }
+            ActionFailureKind::Reported => Code::InternalOperationFailed,
+            _ => Code::Other,
+        }
+    }
+}
+
+impl From<ActionFailure> for CommandError {
+    fn from(failure: ActionFailure) -> Self {
+        Self::new(failure.kind.code(), failure.detail)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -339,10 +355,6 @@ impl ActionFailure {
             _ => None,
         }
     }
-
-    pub(in crate::machine_integration) fn user_message(&self) -> String {
-        self.detail.clone()
-    }
 }
 
 #[cfg(test)]
@@ -358,7 +370,7 @@ impl ActionFailure {
 
 impl std::fmt::Display for ActionFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.detail)
+        self.kind.code().fmt_detail(&self.detail, formatter)
     }
 }
 
@@ -397,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn every_blocker_renders_its_stable_user_message_or_prefix() {
+    fn every_blocker_renders_its_stable_user_message() {
         let blockers = [
             (
                 ActionBlocker::AdministratorApprovalCancelled,
@@ -448,26 +460,26 @@ mod tests {
                     kind: InstallationPreflightKind::Required,
                     diagnostics: diagnostics(),
                 },
-                INSTALLATION_REQUIRED_PREFIX,
+                "installation required",
             ),
             (
                 ActionBlocker::InstallationPreflight {
                     kind: InstallationPreflightKind::Incomplete,
                     diagnostics: diagnostics(),
                 },
-                INSTALLATION_INCOMPLETE_PREFIX,
+                "installation incomplete",
             ),
             (
                 ActionBlocker::InstallationPreflight {
                     kind: InstallationPreflightKind::Untrusted,
                     diagnostics: diagnostics(),
                 },
-                INSTALLATION_UNTRUSTED_PREFIX,
+                "installation untrusted",
             ),
         ];
         for (blocker, expected) in blockers {
             let failure = ActionFailure::blocked(blocker);
-            assert_eq!(failure.user_message(), expected);
+            assert_eq!(failure.detail, expected);
         }
     }
 }

@@ -407,7 +407,6 @@ public:
 	bool DelayedInited() const { return m_bDelayedInit; }	// return the delayedinit status
 
 	bool CopyForceFont(LOGFONT& lf, const LOGFONT& lfOrg) const;
-	static renderer::RendererPolicyRef GetRendererPolicy();
 
 	//それ以外
 	bool IsInclude() const { return m_bIsInclude; }
@@ -846,7 +845,6 @@ public:
 			if (g_pFTEngine)
 				g_pFTEngine->ReloadAll();
 		}
-		RefreshAlphaTable();
 		m_bDirty = false;
 		return true;
 	};
@@ -957,7 +955,6 @@ public:
 		UpdateLcdFilter();
 		if (g_pFTEngine)
 			g_pFTEngine->ReloadAll();
-		RefreshAlphaTable();
 	}
 	HWND WINAPI CreateMessageWnd() {
 		auto event = std::make_shared<renderer_raii::UniqueHandle>(

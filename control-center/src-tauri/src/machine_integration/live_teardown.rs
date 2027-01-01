@@ -118,12 +118,12 @@ impl LegacyTrayStartupCoordinator for HostedProofStartupCoordinator {
 
     // The hosted runner is already elevated, so the broker's local-machine
     // action runs in-process instead of bouncing through the UAC bridge.
-    fn disable_local_machine(&mut self) -> Result<(), String> {
-        disable_startup_scope(StartupReceiptScope::LocalMachine)
+    fn disable_local_machine(&mut self) -> Result<(), crate::command_error::CommandError> {
+        disable_startup_scope(StartupReceiptScope::LocalMachine).map_err(Into::into)
     }
 
-    fn restore_local_machine(&mut self) -> Result<(), String> {
-        restore_startup_scope(StartupReceiptScope::LocalMachine)
+    fn restore_local_machine(&mut self) -> Result<(), crate::command_error::CommandError> {
+        restore_startup_scope(StartupReceiptScope::LocalMachine).map_err(Into::into)
     }
 
     fn restore_current_user(&mut self) -> Result<(), String> {

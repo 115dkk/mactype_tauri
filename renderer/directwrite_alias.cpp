@@ -5,7 +5,7 @@
 #include "directwrite_readiness.h"
 #include "directwrite_virtual_font.h"
 #include "font_substitution.h"
-#include "settings.h"
+#include "profile_runtime.h"
 
 #include <algorithm>
 #include <array>
@@ -819,8 +819,7 @@ BuildStatus GetOrCreateUnchecked(
 	// must never escape while the caller explicitly requests the stock set.
 	if (IsSubstitutionDisabled())
 		return BuildStatus::noSubstitutions;
-	const auto policy = CGdippSettings::GetRendererPolicy();
-	const renderer::RendererPolicyScope policyScope(policy);
+	const renderer::RendererPolicyScope policy;
 	if (!policy || !policy->substitutions_ready())
 		return BuildStatus::settingsNotInitialized;
 	std::shared_ptr<const renderer::font_substitution::Snapshot> const snapshot =
@@ -1074,7 +1073,7 @@ BuildReservation::BuildReservation(
 	{
 		if (isBuildingAliases || IsSubstitutionDisabled())
 			return;
-		const auto policy = CGdippSettings::GetRendererPolicy();
+		const renderer::RendererPolicyScope policy;
 		if (!policy || !policy->substitutions_ready())
 			return;
 		std::shared_ptr<const renderer::font_substitution::Snapshot> const snapshot =

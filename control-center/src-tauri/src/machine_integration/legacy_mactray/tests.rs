@@ -585,6 +585,39 @@ fn other_session_and_untrusted_mactray_processes_block_without_offering_exit() {
 }
 
 #[test]
+fn shared_gallery_tray() {
+    for case in crate::gallery_cases()["tray"].as_array().unwrap() {
+        let process = match case[0].as_str().unwrap() {
+            "absent" => LegacyTrayProcessState::Absent,
+            "trusted-current" => trusted_tray_process(42, 10, "MacTray.exe"),
+            _ => panic!(),
+        };
+        let startup = match case[1].as_str().unwrap() {
+            "absent" => LegacyTrayStartupState::Absent,
+            "hkcu-run" => LegacyTrayStartupState::Detected {
+                entries: vec![LegacyTrayStartupEntry {
+                    source_kind: LegacyTrayStartupSource::CurrentUserRun64,
+                    display_name: "MacType".to_owned(),
+                    target_path: "MacTray.exe".into(),
+                }],
+            },
+            "unknown" => LegacyTrayStartupState::Unknown {
+                error: mactype_service_contract::StructuredServiceError {
+                    code: "unknown".into(),
+                    message: "unknown".into(),
+                    win32_error: None,
+                },
+            },
+            _ => panic!(),
+        };
+        let tray = LegacyTrayStatus::from_states(process, startup);
+        assert_eq!(serde_json::json!(tray.conflict), case[2]);
+        assert_eq!(tray.can_request_exit, case[3]);
+        assert_eq!(tray.can_disable_startup, case[4]);
+    }
+}
+
+#[test]
 fn verified_and_unknown_startup_states_project_distinct_resolution_capabilities() {
     let detected = LegacyTrayStatus::from_states(
         LegacyTrayProcessState::Absent,

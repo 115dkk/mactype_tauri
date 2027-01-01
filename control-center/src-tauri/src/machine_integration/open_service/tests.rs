@@ -60,4 +60,18 @@ fn operation_diagnostics_use_typed_stage_and_rollback_outcome() {
 
     assert_eq!(stage, "typed-stage");
     assert_eq!(rollback, RollbackOutcome::NotApplicable);
+
+    for code in [
+        "installation-required",
+        "installation-incomplete",
+        "installation-untrusted",
+    ] {
+        let blocker = ActionBlocker::from_stage_code(&format!("blocker/{code}"), None).unwrap();
+        let failure = ActionFailure::blocked_with_detail(blocker, "package check".to_owned());
+        let event = super::operation_failure(SystemServiceAction::Repair, &failure, String::new());
+        assert_eq!(
+            event.error_chain,
+            format!("control-center-{code}: package check")
+        );
+    }
 }

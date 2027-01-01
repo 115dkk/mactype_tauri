@@ -17,7 +17,7 @@ function listProductionRustSources(directory) {
   return sources.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 }
 
-const schema = JSON.parse(fs.readFileSync(path.join(root, "shared/settings-schema.json"), "utf8"));
+const { scalars: schema, structured } = JSON.parse(fs.readFileSync(path.join(root, "shared/settings-schema.json"), "utf8"));
 const pairs = new Set(schema.map((setting) => `${setting.section}/${setting.key}`));
 const required = [
   ["General", "HookChildProcesses"], ["General", "UseMapping"], ["General", "UseInclude"], ["General", "FontSubstitutes"], ["General", "SkipPrivateFreeType"], ["General", "UnityFontHook"],
@@ -28,7 +28,15 @@ const required = [
 const missing = required.filter(([section, key]) => !pairs.has(`${section}/${key}`));
 if (missing.length) throw new Error(`Settings schema is missing core settings: ${missing.map((pair) => pair.join("/")).join(", ")}`);
 if (schema.some((setting) => setting.section === "Infinality")) throw new Error("Unsupported Infinality settings must not be exposed by the editor");
-if (schema.length !== 42) throw new Error(`Expected 42 supported scalar settings, found ${schema.length}`);
+if (pairs.size !== schema.length) throw new Error("Duplicate scalar setting");
+for (const key of ["individual", "shadow", "lcdFilterWeight", "pixelLayout"]) {
+  if (!structured[key]) throw new Error(`Missing structured setting: ${key}`);
+}
+for (const vector of [structured.lcdFilterWeight, structured.pixelLayout]) {
+  if (vector.fields.length !== vector.default.length || vector.default.some(value => !Number.isInteger(value) || value < vector.min || value > vector.max)) {
+    throw new Error("Invalid vector defaults");
+  }
+}
 
 const childHook = schema.find((setting) => setting.section === "General" && setting.key === "HookChildProcesses");
 if (childHook?.id !== "hook_child_processes"
@@ -80,4 +88,4 @@ if (!/\bbreak\s*;/.test(shadowOffset)) throw new Error("ATTR_ShadowOffset still 
 for (const attribute of ["ATTR_HookChildProcess", "ATTR_FontSubstitute", "ATTR_DirectWrite", "ATTR_PixelLayout"]) {
   if ((settingsHeader.match(new RegExp(`case ${attribute}:`, "g")) ?? []).length < 2) throw new Error(`${attribute} must support both SetIntAttribute and GetIntAttribute`);
 }
-console.log("Settings coverage gate passed for 42 supported scalar settings, structured INI settings, and IControlCenter fallthrough guards.");
+console.log(`Settings coverage gate passed for ${schema.length} scalar and ${Object.keys(structured).length} structured settings, and IControlCenter fallthrough guards.`);

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(
     rename_all = "kebab-case",
@@ -11,6 +12,7 @@ pub(crate) enum LegacyTrayProcessState {
     Absent,
     TrustedCurrentSession {
         pid: u32,
+        #[cfg_attr(test, serde(deserialize_with = "decimal_u64::deserialize"))]
         #[serde(serialize_with = "decimal_u64::serialize")]
         creation_time: u64,
         path: PathBuf,
@@ -47,6 +49,7 @@ pub(super) mod decimal_u64 {
     }
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(
     rename_all = "kebab-case",
@@ -92,6 +95,7 @@ pub(crate) enum LegacyTrayConflictState {
     Unknown,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LegacyTrayStatus {

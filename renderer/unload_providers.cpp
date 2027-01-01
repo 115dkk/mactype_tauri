@@ -9,16 +9,7 @@ namespace {
 
 UnloadProviderPreparation PrepareDirectWrite(void*, DWORD timeout) noexcept
 {
-	switch (PrepareDirectWriteLifecycleStop(timeout))
-	{
-	case DirectWriteLifecycleStopPreparation::prepared:
-		return UnloadProviderPreparation::prepared;
-	case DirectWriteLifecycleStopPreparation::alreadyStopped:
-		return UnloadProviderPreparation::alreadyStopped;
-	case DirectWriteLifecycleStopPreparation::unsafeToUnload:
-	default:
-		return UnloadProviderPreparation::unsafeToUnload;
-	}
+	return PrepareDirectWriteLifecycleStop(timeout);
 }
 
 void AbortDirectWrite(void*) noexcept
@@ -38,16 +29,7 @@ void FinishDirectWrite(void*) noexcept
 
 UnloadProviderPreparation PrepareUnity(void*, DWORD timeout) noexcept
 {
-	switch (PrepareUnityFontHookLifecycleStop(timeout))
-	{
-	case UnityFontHookStopPreparation::prepared:
-		return UnloadProviderPreparation::prepared;
-	case UnityFontHookStopPreparation::alreadyStopped:
-		return UnloadProviderPreparation::alreadyStopped;
-	case UnityFontHookStopPreparation::unsafeToUnload:
-	default:
-		return UnloadProviderPreparation::unsafeToUnload;
-	}
+	return PrepareUnityFontHookLifecycleStop(timeout);
 }
 
 void AbortUnity(void*) noexcept
@@ -70,7 +52,10 @@ void FinishUnity(void*) noexcept
 void AbortRendererStop() noexcept
 {
 	if (ProcessHookCoordinator().AbortStop())
+	{
+		StartDirectWriteLifecycle(true);
 		StartUnityFontHookLifecycle(true);
+	}
 }
 
 RendererProviderDrainTransaction

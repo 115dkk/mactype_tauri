@@ -222,6 +222,12 @@ function Test-OpenServiceWorkflowPolicy {
             'GetStartupInfoW', '-juggler-pipe'
         )
 
+    $null = Test-RequiredTokens -Failures $failures `
+        -Path (Join-Path $Root 'renderer\directwrite_system_fonts.h') `
+        -MissingMessage 'renderer/directwrite_system_fonts.h is missing.' `
+        -TokenMessage "DirectWrite launch readiness is missing race guard '{0}'." `
+        -Tokens @('{0, 3}, {1, 35}, {1, 38}', 'renderer_raii::PageProtection::TrySet')
+
     $directWritePath = Join-Path $Root 'renderer\directwrite.cpp'
     $directWrite = Test-RequiredTokens -Failures $failures -Path $directWritePath `
         -MissingMessage 'renderer/directwrite.cpp is missing.' `
@@ -230,10 +236,6 @@ function Test-OpenServiceWorkflowPolicy {
             'static DWORD WINAPI HookExistingDirectWriteFactory',
             'static void ScheduleExistingDirectWriteFactoryHook',
             'static bool HookDirectWriteAliasCollection',
-            'kFactoryGetSystemFontCollectionSlot = 3',
-            'kFactory3GetSystemFontSetSlot = 35',
-            'kFactory3GetSystemFontCollectionSlot = 38',
-            'renderer_raii::PageProtection::TrySet',
             'PatchFactoryAliasVtables',
             'legacy-system-collection-alias-returned',
             'SignalDirectWriteDiagnostic(readyStage);',

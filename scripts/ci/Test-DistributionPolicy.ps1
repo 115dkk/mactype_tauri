@@ -215,9 +215,9 @@ function Test-DistributionPolicy {
         'reject_reparse_ancestors',
         'service-runtime\mactype-service-setup.exe',
         'service-runtime\payload\manifest.json',
-        'INSTALLATION_REQUIRED_PREFIX',
-        'INSTALLATION_INCOMPLETE_PREFIX',
-        'INSTALLATION_UNTRUSTED_PREFIX'
+        'InstallationPreflightKind::Required',
+        'InstallationPreflightKind::Incomplete',
+        'InstallationPreflightKind::Untrusted'
     )) {
         if (-not $installedPackage.Contains($installedPackageToken)) {
             $failures.Add("Installed-package preflight is missing trust contract token: $installedPackageToken")

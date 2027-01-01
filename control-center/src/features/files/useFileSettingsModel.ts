@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import type { LegacyProfileCandidate, PreviewRequest, PreviewResult, ProfileEntry, ProfileSnapshot } from "../../app/model";
+import type { LegacyProfileCandidate, PreviewRequest, ProfileEntry, ProfileSnapshot } from "../../app/model";
 import { runtime } from "../../app/runtimeAdapter";
 import { useProfileDocument, type ProfileNameVerdict } from "../profiles/useProfileDocument";
 import { fileName, isPersonalProfile, managedProfileFor, matchesAppliedProfile, sameProfileIdentity } from "../profiles/profileEditorUtils";
@@ -8,7 +8,7 @@ import { useI18n } from "../../i18n/i18n";
 export const THUMBNAIL_SAMPLE_TEXT = "The quick brown fox jumps over the lazy dog 0123456789";
 const THUMBNAIL_WIDTH = 640;
 const THUMBNAIL_HEIGHT = 140;
-const thumbnailCache = new Map<string, PreviewResult | null>();
+const thumbnailCache = new Map<string, string | null>();
 
 export interface FileSettingsModelOptions {
   onEditInTuner?: () => void;
@@ -49,7 +49,7 @@ export interface FileSettingsProfiles {
   editInTuner: (path: string) => Promise<void>;
   profiles: readonly ProfileEntry[];
   runProfileAttributes: (entry: ProfileEntry) => { "data-applied": boolean; "data-run-profile": boolean; };
-  thumbnails: ReadonlyMap<string, PreviewResult | null>;
+  thumbnails: ReadonlyMap<string, string | null>;
 }
 
 export interface FileSettingsDocument {
@@ -107,7 +107,7 @@ export function useFileSettingsModel({ onEditInTuner }: FileSettingsModelOptions
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ProfileEntry | null>(null);
   const [detectedLegacy, setLegacy] = useState<LegacyProfileCandidate | null>(null);
-  const [thumbnails, setThumbnails] = useState<ReadonlyMap<string, PreviewResult | null>>(() => new Map(thumbnailCache));
+  const [thumbnails, setThumbnails] = useState(() => new Map(thumbnailCache));
   const discoverLegacyProfile = useCallback(async () => {
     const detected = await runtime().discoverLegacyProfile();
     setLegacy(detected);
@@ -150,13 +150,14 @@ export function useFileSettingsModel({ onEditInTuner }: FileSettingsModelOptions
     void (async () => {
       for (const entry of profiles) {
         if (thumbnailCache.has(entry.path)) continue;
-        let rendered: PreviewResult | null = null;
+        let url: string | null;
         try {
-          rendered = await runtime().renderProfilePreview(thumbnailRequest(entry.path));
+          const rendered = await runtime().renderProfilePreview(thumbnailRequest(entry.path));
+          url = rendered && runtime().previewImageUrl(rendered.imagePath);
         } catch {
-          rendered = null;
+          url = null;
         }
-        thumbnailCache.set(entry.path, rendered);
+        thumbnailCache.set(entry.path, url);
         if (!active) return;
         setThumbnails(new Map(thumbnailCache));
       }

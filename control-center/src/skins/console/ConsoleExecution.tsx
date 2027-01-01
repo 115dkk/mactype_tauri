@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { StatusDot } from "../../components/StatusDot";
 import { SwitchControl } from "../../components/SwitchControl";
 import { eventTime } from "../../features/events/eventText";
-import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryNoticeAndActions, SystemServiceControls } from "../../features/execution/ExecutionParts";
+import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryNoticeAndActions, SystemInjectionButton, SystemServiceControls } from "../../features/execution/ExecutionParts";
 import { useI18n } from "../../i18n/i18n";
 import { ConsoleFrame, ConsoleKv, ConsolePanel } from "./ConsoleFrame";
 import { useConsole } from "./consoleContext";
@@ -25,7 +25,7 @@ export function ConsoleExecution() {
   const toggle = (kind: Exclude<Expanded, null>) => {
     const next = expanded === kind ? null : kind;
     setExpanded(next);
-    if (next === "manual" && model.targets.candidates === null) void model.targets.loadCandidates();
+    model.targets.disclose(next);
   };
   const tone = serviceTone(serviceSummary.tone);
 
@@ -45,7 +45,7 @@ export function ConsoleExecution() {
         className="console-service-panel"
         serviceSummaryState={serviceSummary.tone}
         footer={<>
-          <button className={`button ${systemInjectionAction.intent === "stop" ? "secondary" : "primary"}`} disabled={!systemInjectionAction.enabled} onClick={() => void model.service.manageService(systemInjectionAction.command)} type="button">{t(systemInjectionAction.labelKey)}</button>
+          <SystemInjectionButton model={model} />
           <span className="console-spacer" />
         </>}
         title={t("execution.statusPanel")}
@@ -78,7 +78,7 @@ export function ConsoleExecution() {
           <StatusDot tone={systemInjectionAction.state === "active" ? "ok" : "neutral"} />
           <div><h3 id="console-system-title">{t("execution.systemTitle")}</h3><p>{t("execution.systemDescription")}</p></div>
           <span className="console-mode-state">{t(systemInjectionAction.titleKey)}</span>
-          <SwitchControl checked={systemInjectionAction.state === "active"} disabled={!systemInjectionAction.enabled} labelledBy="console-system-title" onChange={() => void model.service.manageService(systemInjectionAction.command)} />
+          <SwitchControl checked={systemInjectionAction.state === "active"} disabled={!systemInjectionAction.enabled} labelledBy="console-system-title" onChange={model.service.runSystemInjectionAction} />
         </div>
         <div className="console-mode-row" data-kind="autostart">
           <StatusDot tone={status?.autoStart ? "ok" : "neutral"} />

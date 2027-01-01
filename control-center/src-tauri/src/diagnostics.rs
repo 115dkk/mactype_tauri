@@ -116,10 +116,12 @@ pub(crate) fn open_log_folder() -> Result<String, String> {
     let directory = log_root()?;
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     #[cfg(windows)]
-    Command::new("explorer.exe")
-        .arg(&directory)
-        .spawn()
-        .map_err(|error| error.to_string())?;
+    {
+        Command::new(crate::windows_shell::explorer_path()?)
+            .arg(&directory)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+    }
     #[cfg(not(windows))]
     return Err("opening the log folder is supported only on Windows".to_owned());
     Ok(directory.to_string_lossy().into_owned())
@@ -196,6 +198,7 @@ pub(crate) fn diagnostic_report(state: State<'_, PreviewState>) -> Result<String
     Ok(report)
 }
 
+#[cfg_attr(test, derive(Serialize))]
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct EventFilter {
@@ -204,6 +207,7 @@ pub(crate) struct EventFilter {
     since_unix_ms: Option<u64>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct EventSourceStatus {
@@ -217,6 +221,7 @@ pub(crate) struct EventSourceStatus {
     bytes: u64,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct EventLogSummary {
@@ -233,9 +238,21 @@ pub(crate) fn list_events(
     limit: Option<u32>,
 ) -> Result<Vec<EventRecord>, String> {
     let paths = event_paths()?;
+    Ok(select_events(
+        read_all_events(&paths, usize::MAX),
+        filter,
+        limit,
+    ))
+}
+
+fn select_events(
+    events: Vec<EventRecord>,
+    filter: Option<EventFilter>,
+    limit: Option<u32>,
+) -> Vec<EventRecord> {
     let maximum = limit.unwrap_or(200).min(1000) as usize;
     let filter = filter.unwrap_or_default();
-    let mut events = read_all_events(&paths, usize::MAX)
+    let mut events = events
         .into_iter()
         .filter(|event| {
             filter
@@ -250,22 +267,34 @@ pub(crate) fn list_events(
         })
         .collect::<Vec<_>>();
     let start = events.len().saturating_sub(maximum);
-    Ok(events.split_off(start))
+    events.split_off(start)
 }
 
 #[tauri::command]
 pub(crate) fn event_log_summary() -> Result<EventLogSummary, String> {
-    const SEVEN_DAYS_MS: u64 = 7 * 24 * 60 * 60 * 1000;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_millis() as u64;
     let paths = event_paths()?;
-    let events = read_all_events(&paths, usize::MAX)
+    Ok(summarize_events(
+        read_all_events(&paths, usize::MAX),
+        now,
+        source_statuses(&paths),
+    ))
+}
+
+fn summarize_events(
+    events: Vec<EventRecord>,
+    now: u64,
+    sources: Vec<EventSourceStatus>,
+) -> EventLogSummary {
+    const SEVEN_DAYS_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+    let events = events
         .into_iter()
         .filter(|event| event.ts >= now.saturating_sub(SEVEN_DAYS_MS))
         .collect::<Vec<_>>();
-    Ok(EventLogSummary {
+    EventLogSummary {
         total: events.len() as u32,
         warnings: events
             .iter()
@@ -276,8 +305,8 @@ pub(crate) fn event_log_summary() -> Result<EventLogSummary, String> {
             .filter(|event| event.severity == EventSeverity::Error)
             .count() as u32,
         newest_ts: events.last().map(|event| event.ts),
-        sources: source_statuses(&paths),
-    })
+        sources,
+    }
 }
 
 #[tauri::command]
@@ -290,7 +319,12 @@ pub(crate) fn diagnostic_recent_logs() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 pub(crate) fn recent_activity() -> Result<Vec<EventRecord>, String> {
-    let mut entries = list_events(
+    Ok(recent_events(read_all_events(&event_paths()?, usize::MAX)))
+}
+
+fn recent_events(events: Vec<EventRecord>) -> Vec<EventRecord> {
+    let mut entries = select_events(
+        events,
         Some(EventFilter {
             severities: Some(vec![EventSeverity::Info, EventSeverity::Notice]),
             areas: Some(vec![
@@ -302,9 +336,9 @@ pub(crate) fn recent_activity() -> Result<Vec<EventRecord>, String> {
             since_unix_ms: None,
         }),
         Some(8),
-    )?;
+    );
     entries.sort_by_key(|event| event.ts);
-    Ok(entries)
+    entries
 }
 
 #[tauri::command]
@@ -453,6 +487,36 @@ fn area_name(area: EventArea) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_gallery_event_rules() {
+        let cases = crate::gallery_cases();
+        let events = cases["events"].as_array().unwrap().iter().map(|e| {
+            serde_json::from_value::<EventRecord>(serde_json::json!({
+                "v":1, "ts":e[0], "severity":e[1], "area":e[2], "code":"test", "source":"control-center"
+            })).unwrap()
+        }).collect::<Vec<_>>();
+        let times = |rows: Vec<EventRecord>| rows.into_iter().map(|e| e.ts).collect::<Vec<_>>();
+        assert_eq!(
+            serde_json::json!(times(recent_events(events.clone()))),
+            cases["recent"]
+        );
+        for case in cases["lists"].as_array().unwrap() {
+            let rows = select_events(
+                events.clone(),
+                serde_json::from_value(case["filter"].clone()).unwrap(),
+                serde_json::from_value(case["limit"].clone()).unwrap(),
+            );
+            assert_eq!(serde_json::json!(times(rows)), case["expected"]);
+        }
+        for case in cases["summaries"].as_array().unwrap() {
+            let summary = summarize_events(events.clone(), case["now"].as_u64().unwrap(), vec![]);
+            let mut expected = case.clone();
+            expected.as_object_mut().unwrap().remove("now");
+            expected["sources"] = serde_json::json!([]);
+            assert_eq!(serde_json::json!(summary), expected);
+        }
+    }
 
     #[test]
     fn a_source_file_that_was_never_written_is_absent_not_unreadable() {

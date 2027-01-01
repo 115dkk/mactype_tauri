@@ -1,38 +1,46 @@
 use super::{LegacyTrayProcessState, LegacyTrayStartupState, LegacyTrayStatus};
+use crate::command_error::CommandError;
 
 pub(crate) trait LegacyTrayStartupCoordinator {
     fn observe_status(&mut self) -> LegacyTrayStatus;
     fn disable_current_user(&mut self) -> Result<(), String>;
-    fn disable_local_machine(&mut self) -> Result<(), String>;
-    fn restore_local_machine(&mut self) -> Result<(), String>;
+    fn disable_local_machine(&mut self) -> Result<(), CommandError>;
+    fn restore_local_machine(&mut self) -> Result<(), CommandError>;
     fn restore_current_user(&mut self) -> Result<(), String>;
 }
 
 pub(crate) fn disable_legacy_tray_startup_with(
     backend: &mut impl LegacyTrayStartupCoordinator,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     let before = backend.observe_status();
     if !matches!(before.process, LegacyTrayProcessState::Absent) {
-        return Err("MacTray must be absent before its startup entries can be disabled".to_owned());
+        return Err(
+            "MacTray must be absent before its startup entries can be disabled"
+                .to_owned()
+                .into(),
+        );
     }
     match before.startup {
         LegacyTrayStartupState::Absent => return Ok(()),
         LegacyTrayStartupState::Detected { .. } => {}
         LegacyTrayStartupState::Untrusted { .. } => {
-            return Err("untrusted MacTray startup entries require manual review".to_owned());
+            return Err("untrusted MacTray startup entries require manual review"
+                .to_owned()
+                .into());
         }
         LegacyTrayStartupState::Unknown { .. } => {
-            return Err("MacTray startup state is unknown".to_owned());
+            return Err("MacTray startup state is unknown".to_owned().into());
         }
     }
 
     backend.disable_current_user()?;
-    if let Err(error) = backend.disable_local_machine() {
-        return Err(with_cleanup_error(
-            error,
-            "current-user startup restoration",
-            backend.restore_current_user(),
-        ));
+    if let Err(mut error) = backend.disable_local_machine() {
+        if let Err(cleanup) = backend.restore_current_user() {
+            error.detail.push_str(&format!(
+                "; current-user startup restoration failed: {cleanup}"
+            ));
+        }
+        return Err(error);
     }
 
     let after = backend.observe_status();
@@ -47,18 +55,11 @@ pub(crate) fn disable_legacy_tray_startup_with(
     let mut message = "MacTray conflict state was not clear after startup disable".to_owned();
     if let Err(error) = machine_restore {
         message.push_str("; local-machine startup restoration failed: ");
-        message.push_str(&error);
+        message.push_str(&error.to_string());
     }
     if let Err(error) = user_restore {
         message.push_str("; current-user startup restoration failed: ");
         message.push_str(&error);
     }
-    Err(message)
-}
-
-fn with_cleanup_error(primary: String, cleanup_name: &str, cleanup: Result<(), String>) -> String {
-    match cleanup {
-        Ok(()) => primary,
-        Err(cleanup) => format!("{primary}; {cleanup_name} failed: {cleanup}"),
-    }
+    Err(message.into())
 }

@@ -160,8 +160,7 @@ int div_ceil(int a, int b)
 template <typename _TCHAR>	//修改这个函数，使它在失败的时候返回false，由调用者负责调用Windows原函数，实现线程安全。
 BOOL _GetTextExtentPoint32AorW(HDC hdc, _TCHAR* lpString, int cbString, LPSIZE lpSize)
 {
-	const auto policy = CGdippSettings::GetRendererPolicy();
-	const renderer::RendererPolicyScope policyScope(policy);
+	const renderer::RendererPolicyScope policy;
 	if ((!policy || policy->raster().widthMode == SETTING_WIDTHMODE_GDI32)
 		|| !IsValidDC(hdc) || !lpString || cbString <= 0) {
 		return false;
@@ -274,8 +273,7 @@ int WINAPI IMPL_GetTextFaceAliasW(HDC hdc, int nLen, LPWSTR lpAliasW)
 
 DWORD WINAPI IMPL_GetGlyphOutlineW(__in HDC hdc, __in UINT uChar, __in UINT fuFormat, __out LPGLYPHMETRICS lpgm, __in DWORD cjBuffer, __out_bcount_opt(cjBuffer) LPVOID pvBuffer, __in CONST MAT2 *lpmat2)
 {
-	const auto policy = CGdippSettings::GetRendererPolicy();
-	const renderer::RendererPolicyScope policyScope(policy);
+	const renderer::RendererPolicyScope policy;
 	DWORD ret= ORIG_GetGlyphOutlineW(hdc, uChar, fuFormat, lpgm, cjBuffer, pvBuffer, lpmat2);
 	if ((policy && policy->raster().clipBoxFix) && (!cjBuffer || !pvBuffer)) {
 		if (!(fuFormat & (GGO_BITMAP | GGO_GRAY2_BITMAP | GGO_GRAY4_BITMAP | GGO_GRAY8_BITMAP | GGO_NATIVE))) {
@@ -307,8 +305,7 @@ DWORD WINAPI IMPL_GetGlyphOutlineW(__in HDC hdc, __in UINT uChar, __in UINT fuFo
 
 DWORD WINAPI IMPL_GetGlyphOutlineA(__in HDC hdc, __in UINT uChar, __in UINT fuFormat, __out LPGLYPHMETRICS lpgm, __in DWORD cjBuffer, __out_bcount_opt(cjBuffer) LPVOID pvBuffer, __in CONST MAT2 *lpmat2)
 {
-	const auto policy = CGdippSettings::GetRendererPolicy();
-	const renderer::RendererPolicyScope policyScope(policy);
+	const renderer::RendererPolicyScope policy;
 	DWORD ret=  ORIG_GetGlyphOutlineA(hdc, uChar, fuFormat, lpgm, cjBuffer, pvBuffer, lpmat2);
 	if ((policy && policy->raster().clipBoxFix) && (!cjBuffer || !pvBuffer)) {
 		if (!(fuFormat & (GGO_BITMAP | GGO_GRAY2_BITMAP | GGO_GRAY4_BITMAP | GGO_GRAY8_BITMAP | GGO_NATIVE))) {
@@ -379,8 +376,7 @@ HGDIOBJ WINAPI IMPL_GetStockObject(__in int i)
 	{
 		case DEFAULT_GUI_FONT:
 			{
-				static const bool initialized = (CGdippSettings::GetRendererPolicy(), true);
-				(void)initialized;
+				const renderer::RendererPolicyScope policy;
 				if (g_alterGUIFont)
 					return g_alterGUIFont;
 				else
@@ -484,8 +480,7 @@ HFONT WINAPI IMPL_CreateFontIndirectExW(CONST ENUMLOGFONTEXDV *penumlfex)
 			SetLastError(ERROR_INVALID_PARAMETER);
 			return nullptr;
 		}
-		const auto policy = CGdippSettings::GetRendererPolicy();
-		const renderer::RendererPolicyScope policyScope(policy);
+		const renderer::RendererPolicyScope policy;
 		if (!policy || policy->font_excluded(penumlfex->elfEnumLogfontEx.elfLogFont.lfFaceName)) {
 			TRACE(L"Font exception! ");
 			return ORIG_CreateFontIndirectExW(penumlfex);
@@ -496,7 +491,7 @@ HFONT WINAPI IMPL_CreateFontIndirectExW(CONST ENUMLOGFONTEXDV *penumlfex)
 		LOGFONT& lf = mfont.elfEnumLogfontEx.elfLogFont;
 		LOGFONT lfOrg(lf);
 		BOOL bForced = false;
-		if (bForced = CopyForceFont(policy, lf, lfOrg)) {
+		if (bForced = CopyForceFont(policy.snapshot(), lf, lfOrg)) {
 
 			TRACE(L"Font substitutes to \"%s\"\n", lf.lfFaceName);
 		}
@@ -772,8 +767,7 @@ BOOL WINAPI IMPL_ExtTextOutW(HDC hdc, int nXStart, int nYStart, UINT fuOptions, 
 
 	if (!(fuOptions & ETO_GLYPH_INDEX) && !(fuOptions & ETO_IGNORELANGUAGE) && !lpDx && CID.myiscomplexscript(lpString,cbString))		//complex script
 		return ORIG_ExtTextOutW(hdc, nXStart, nYStart, fuOptions, lprc, lpString, cbString, lpDx);
-	const auto policy = CGdippSettings::GetRendererPolicy();
-	const renderer::RendererPolicyScope policyScope(policy);
+	const renderer::RendererPolicyScope policy;
 	if (!policy || (!policy->admission().displayAffinity.empty() &&
 		!policy->display_allowed(DisplayFromDC(hdc))))
 		return ORIG_ExtTextOutW(hdc, nXStart, nYStart, fuOptions, lprc, lpString, cbString, lpDx);
@@ -894,7 +888,7 @@ ETO_TRY();
 
 	// check pitch to make sure it's truetype or opentype
 	if ((otm->otmTextMetrics.tmPitchAndFamily & (TMPF_TRUETYPE | TMPF_VECTOR)) == 0) {	//opentype (collection) sets the vector bit, truetype sets the truetype bit
-		CGdippSettings::AddFontExclude(strFamilyName.c_str(), policy);
+		CGdippSettings::AddFontExclude(strFamilyName.c_str(), policy.snapshot());
 		ETO_THROW(ETOE_INVALIDHDC);	// set the font as an exclusion and exit
 	}
 //====================end================================

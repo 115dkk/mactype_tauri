@@ -5,6 +5,7 @@
 #include <iostream>
 #include <thread>
 #include <vector>
+#include <windows.h>
 
 namespace {
 
@@ -12,6 +13,35 @@ namespace {
 
 int main()
 {
+    renderer::HookCoordinator demand;
+    Require(demand.BeginStart(), "demand startup failed");
+    using renderer::HookCapability;
+    using renderer::CapabilityReason;
+    auto const install = [](void* context, renderer::ProviderStartup*) -> long {
+        ++*static_cast<int*>(context);
+        return NOERROR;
+    };
+    Require(demand.InstallDemand(HookCapability::directWrite, nullptr, install, false) ==
+                ERROR_MOD_NOT_FOUND &&
+            demand.InstallDemand(HookCapability::direct2D, nullptr, install, true) ==
+                ERROR_PROC_NOT_FOUND, "absent modules and missing exports must differ");
+    demand.Publish(HookCapability::unityFont, 0, false, CapabilityReason::explicitlyDisabled);
+    int calls = 0;
+    Require(demand.InstallDemand(HookCapability::gdi, &calls, install) == NOERROR &&
+            demand.InstallDemand(HookCapability::gdi, &calls, install) == ERROR_BUSY && calls == 1,
+            "a live demand target must not be installed twice");
+    {
+        renderer::HookAttemptGuard unfinished(demand, HookCapability::directWrite, 0x1234, true);
+    }
+    auto const records = demand.Snapshot().capabilities;
+    Require(records.size() == 5 && records[0].reason == CapabilityReason::moduleMissing &&
+            !records[0].modulePresent && records[0].status == ERROR_MOD_NOT_FOUND &&
+            records[1].reason == CapabilityReason::interfaceUnsupported &&
+            records[1].modulePresent && records[1].status == ERROR_PROC_NOT_FOUND &&
+            records[2].reason == CapabilityReason::explicitlyDisabled &&
+            records[4].status == ERROR_UNHANDLED_EXCEPTION &&
+            demand.BeginStop() && demand.CompleteStop(), "incomplete demand evidence or leaked attempt");
+
     renderer::HookCoordinator coordinator;
 
     Require(coordinator.phase() == renderer::RuntimePhase::uninitialized,

@@ -3,6 +3,7 @@ use std::env;
 const SOURCES: &[&str] = &[
     "installation_check.cpp",
     "json_document.cpp",
+    "native_request.cpp",
     "png_encoder.cpp",
     "preview_host.cpp",
     "preview_runtime.cpp",

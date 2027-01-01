@@ -1,0 +1,30 @@
+{
+  "events": [
+    [1, "warning", "profile"], [2, "error", "service"], [3, "info", "profile"],
+    [4, "notice", "service"], [5, "info", "tray"], [6, "notice", "preview"],
+    [7, "info", "service"], [8, "info", "profile"], [9, "notice", "tray"],
+    [10, "info", "preview"], [11, "info", "service"], [12, "notice", "setup"],
+    [13, "info", "injection"], [14, "notice", "control-center"],
+    [15, "warning", "service"], [16, "error", "profile"]
+  ],
+  "recent": [4, 5, 6, 7, 8, 9, 10, 11],
+  "lists": [
+    { "filter": { "severities": ["info"], "areas": ["service"], "sinceUnixMs": 7 }, "limit": 2, "expected": [7,11] },
+    { "filter": {}, "limit": 2, "expected": [15,16] },
+    { "filter": {}, "limit": 0, "expected": [] }
+  ],
+  "summaries": [
+    { "now": 604800003, "total": 14, "warnings": 1, "errors": 1, "newestTs": 16 },
+    { "now": 604800017, "total": 0, "warnings": 0, "errors": 0, "newestTs": null }
+  ],
+  "tray": [
+    ["absent", "absent", "clear", false, false],
+    ["trusted-current", "absent", "detected", true, false],
+    ["absent", "hkcu-run", "detected", false, true],
+    ["trusted-current", "unknown", "unknown", true, false]
+  ],
+  "designation": [["running","live"],["stopped","next-start"]],
+  "delete": [["Profiles\\Recent.ini",false],["profiles/RECENT.ini",false],["ini\\Default.ini",true]],
+  "substitution": [[0,[]],[1,["Arial=Inter"]]],
+  "history": [["edit",3,true,false],["undo",1,false,true],["redo",3,true,false],["discard",1,false,false]]
+}

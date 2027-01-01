@@ -61,30 +61,30 @@ pub(crate) fn tray_login(
 
 fn action_result(
     result: Result<(), open_service::action_failure::ActionFailure>,
-) -> Result<(), String> {
-    result.map_err(|failure| failure.user_message())
+) -> Result<(), crate::command_error::CommandError> {
+    result.map_err(Into::into)
 }
 
-pub(crate) fn execute(action: MachineAction, profile: Option<&[u8]>) -> Result<(), String> {
-    action_result(execute_machine_action_with(
-        &mut SystemMachineBackend,
-        action,
-        profile,
-    ))
+pub(crate) fn execute(
+    action: MachineAction,
+    profile: Option<&[u8]>,
+) -> Result<(), crate::command_error::CommandError> {
+    execute_machine_action_with(&mut SystemMachineBackend, action, profile).map_err(Into::into)
 }
 
-pub(crate) fn designate_run_profile(profile: &[u8]) -> Result<DesignationEffect, String> {
+pub(crate) fn designate_run_profile(
+    profile: &[u8],
+) -> Result<DesignationEffect, crate::command_error::CommandError> {
     let machine_status = status(Some(profile));
     let plan = designation_plan(&machine_status);
-    execute_designation_plan_with(&mut SystemMachineBackend, profile, plan)
-        .map_err(|failure| failure.user_message())
+    execute_designation_plan_with(&mut SystemMachineBackend, profile, plan).map_err(Into::into)
 }
 
 pub(crate) fn request_legacy_tray_exit(expected: &LegacyTrayExitRequest) -> Result<(), String> {
     legacy_mactray::request_tray_exit(expected)
 }
 
-pub(crate) fn disable_legacy_tray_startup() -> Result<(), String> {
+pub(crate) fn disable_legacy_tray_startup() -> Result<(), crate::command_error::CommandError> {
     startup_coordination::disable()
 }
 

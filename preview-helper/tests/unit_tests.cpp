@@ -1,5 +1,6 @@
 #include "installation_check.h"
 #include "json_document.h"
+#include "native_request.h"
 #include "png_encoder.h"
 
 #include <Windows.h>
@@ -18,6 +19,32 @@ namespace {
 bool check(bool condition, const char* name) {
   if (!condition) std::cerr << "FAILED: " << name << '\n';
   return condition;
+}
+
+bool native_request_tests() {
+  mactype::NativeRequest previous{};
+  previous.sample.font_face = L"Arial";
+  previous.zoom = 2;
+  std::string error;
+  const auto request = mactype::parse_native_request(
+      R"({"displayMode":"ladder","text":"Test","sizes":[4,96],"bold":true,"foreground":"#123456","inverted":true,"labels":{"title":"Preview"}})",
+      previous, error);
+  if (!check(request && request->display_mode == mactype::DisplayMode::ladder &&
+             request->sample.text == L"Test" && request->sample.font_face == L"Arial" &&
+             request->sample.bold && request->zoom == 2 && request->labels.title == L"Preview" &&
+             request->native_background == RGB(0x12, 0x34, 0x56) &&
+             request->ladder_sizes == std::vector<float>{4, 96}, "native request resolves omitted fields")) return false;
+  for (const char* json : {R"({"zoom":4.5})", R"({"zoom":4junk})", R"({"sizes":[8,10.5]})",
+                           R"({"bold":truejunk})", R"({"overrides":[]})", R"({"fontSizePt":97})",
+                           R"({"displayMode":"ladder","zoom":3})", R"({"chrome":{"skin":"missing"}})"}) {
+    error.clear();
+    if (!check(!mactype::parse_native_request(json, previous, error) && !error.empty(), json)) return false;
+  }
+  for (const char* key : {"text", "listingText"}) {
+    const auto json = std::string{"{\""} + key + "\":\"" + std::string(4097, 'a') + "\"}";
+    if (!check(!mactype::parse_native_request(json, previous, error), key)) return false;
+  }
+  return true;
 }
 
 bool json_tests() {
@@ -121,6 +148,7 @@ bool installation_tests() {
 }  // namespace
 
 int main() {
+  if (!native_request_tests()) return 1;
   if (!json_tests()) return 1;
   if (!png_tests()) return 1;
   if (!installation_tests()) return 1;

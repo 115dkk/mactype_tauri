@@ -27,6 +27,7 @@ import type {
   ViewId,
 } from "../model";
 import type { ControlCenterRuntimeAdapter } from "../runtimeAdapter";
+import { commandDetail } from "../operationError";
 import { normalizeEvents } from "../../features/events/normalizeEvent";
 
 function stopListening(stop: () => void, view: ViewId, channel: string): void {
@@ -124,7 +125,7 @@ export const tauriRuntimeAdapter: ControlCenterRuntimeAdapter = {
   currentProfile: () => invoke<ProfileSnapshot | null>("current_profile"),
   discoverLegacyProfile: () => invoke<LegacyProfileCandidate | null>("discover_legacy_profile"),
   importProfile: (path: string) => invoke<ProfileSnapshot>("import_profile", { path }),
-  listProfiles: () => invoke<ProfileEntry[]>("list_profiles"),
+  listProfiles: () => invoke<ProfileEntry[]>("list_profiles").catch(commandDetail),
   openProfile: (path: string) => invoke<ProfileSnapshot>("open_profile", { path }),
   duplicateProfile: (name: string) => invoke<ProfileSnapshot>("duplicate_profile", { name }),
   deleteProfile: (path: string) => invoke<ProfileSnapshot | null>("delete_profile", { path }),
@@ -144,11 +145,11 @@ export const tauriRuntimeAdapter: ControlCenterRuntimeAdapter = {
     overrides: request.overrides,
     sample: request.sample,
     engine: request.engine ?? "mactype",
-  }),
+  }).catch(commandDetail),
   setNativePreview: (visible: boolean, options?: NativePreviewOptions) => invoke<NativePreviewState>("set_native_preview", {
     visible,
     options: options ?? null,
-  }),
+  }).catch(commandDetail),
   subscribeNativePreview(listener: (state: NativePreviewState) => void): () => void {
     let disposed = false;
     let unlisten: (() => void) | null = null;

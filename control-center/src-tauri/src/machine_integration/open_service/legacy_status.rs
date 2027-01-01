@@ -2,6 +2,7 @@ use crate::machine_integration::{legacy_mactray, legacy_migration};
 use crate::service_contract::{InstallationState, SystemServiceStatus};
 use serde::Serialize;
 
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LegacyMacTrayStatus {

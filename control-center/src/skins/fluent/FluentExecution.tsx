@@ -2,7 +2,7 @@ import { AlertTriangle, CircleCheck, Info, Layers, ListChecks, Power, PowerOff, 
 import { useState } from "react";
 import type { ShellProps } from "../../app/shell";
 import { SwitchControl } from "../../components/SwitchControl";
-import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryActions, ServiceSummaryNotice, SystemServiceControls } from "../../features/execution/ExecutionParts";
+import { RunProfilePendingNotice, ExecutionMessages, LegacyServiceControls, LegacyTrayConflict, ManualLaunchBody, MigrationConfirmation, RegisteredTargetsBody, ServicePackageNotice, ServiceSummaryActions, ServiceSummaryNotice, SystemInjectionButton, SystemServiceControls } from "../../features/execution/ExecutionParts";
 import { useExecutionModel } from "../../features/execution/useExecutionModel";
 import { useI18n } from "../../i18n/i18n";
 import { FluentCard, FluentCards, FluentPage, FluentSection, FluentState, FluentSubRow } from "./FluentParts";
@@ -17,7 +17,7 @@ export function FluentExecution({ shell }: { shell: ShellProps }) {
   const toggle = (kind: Exclude<Expanded, null>) => {
     const next = expanded === kind ? null : kind;
     setExpanded(next);
-    if (next === "manual" && model.targets.candidates === null) void model.targets.loadCandidates();
+    model.targets.disclose(next);
   };
   const heroIcon = serviceSummary.tone === "normal"
     ? <CircleCheck aria-hidden="true" size={28} strokeWidth={1.6} />
@@ -62,7 +62,7 @@ export function FluentExecution({ shell }: { shell: ShellProps }) {
           >
             <ServicePackageNotice model={model} />
             <FluentSubRow
-              action={<button className={`button ${systemInjectionAction.intent === "stop" ? "secondary" : "primary"}`} disabled={!systemInjectionAction.enabled} onClick={() => void model.service.manageService(systemInjectionAction.command)} type="button">{t(systemInjectionAction.labelKey)}</button>}
+              action={<SystemInjectionButton model={model} />}
               description={t(systemInjectionAction.descriptionKey, { name: model.service.activeProfileName })}
               title={t(systemInjectionAction.titleKey)}
             />

@@ -1,4 +1,5 @@
 use super::{action_result, legacy_mactray, legacy_migration, open_service};
+use crate::command_error::CommandError;
 
 struct SystemStartupCoordinator;
 
@@ -11,14 +12,14 @@ impl legacy_mactray::LegacyTrayStartupCoordinator for SystemStartupCoordinator {
         legacy_migration::disable_startup_scope(legacy_migration::StartupReceiptScope::CurrentUser)
     }
 
-    fn disable_local_machine(&mut self) -> Result<(), String> {
+    fn disable_local_machine(&mut self) -> Result<(), CommandError> {
         action_result(open_service::run_action(
             open_service::SystemServiceAction::DisableLegacyTrayAutostart,
             None,
         ))
     }
 
-    fn restore_local_machine(&mut self) -> Result<(), String> {
+    fn restore_local_machine(&mut self) -> Result<(), CommandError> {
         action_result(open_service::run_action(
             open_service::SystemServiceAction::RestoreLegacyTrayAutostart,
             None,
@@ -30,6 +31,6 @@ impl legacy_mactray::LegacyTrayStartupCoordinator for SystemStartupCoordinator {
     }
 }
 
-pub(super) fn disable() -> Result<(), String> {
+pub(super) fn disable() -> Result<(), CommandError> {
     legacy_mactray::disable_legacy_tray_startup_with(&mut SystemStartupCoordinator)
 }

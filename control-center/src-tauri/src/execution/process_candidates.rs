@@ -1,5 +1,6 @@
 use serde::Serialize;
 
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManualLaunchCandidate {

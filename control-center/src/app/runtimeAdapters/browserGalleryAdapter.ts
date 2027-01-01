@@ -30,6 +30,7 @@ import {
 } from "./browserGalleryExecution.ts";
 import { createBrowserGalleryProfileState } from "./browserGalleryProfiles.ts";
 
+import { commandError } from "../operationError.ts";
 const galleryProfiles = createBrowserGalleryProfileState();
 let galleryPreviewRequestId = 0;
 let galleryExecutionState: { location: string; status: ExecutionStatus } | null = null;
@@ -120,6 +121,40 @@ function galleryEvents(now = Date.now()): ReadonlyArray<EventRecord> {
   return normalizeEvents(events);
 }
 
+export function galleryEventReader(read = galleryEvents, clock = Date.now) {
+  function listEvents(filter?: EventFilter, limit = 200): Promise<ReadonlyArray<EventRecord>> {
+    const events = read(clock()).filter((event) =>
+      (!filter?.severities || filter.severities.includes(event.severity))
+      && (!filter?.areas || filter.areas.includes(event.area))
+      && (filter?.sinceUnixMs === undefined || event.ts >= filter.sinceUnixMs));
+    return Promise.resolve(events.slice(Math.max(0, events.length - Math.min(limit, 1000))));
+  }
+
+  return {
+    listEvents,
+    loadRecentActivity() {
+      return listEvents({ severities: ["info", "notice"], areas: ["profile", "service", "tray", "preview"] }, 8);
+    },
+    loadEventLogSummary(): Promise<EventLogSummary> {
+      const now = clock();
+      const since = now - 7 * 24 * 60 * 60 * 1000;
+      const events = read(now).filter((event) => event.ts >= since);
+      const query = new URLSearchParams(window.location.search);
+      return Promise.resolve({
+        total: events.length,
+        warnings: events.filter((event) => event.severity === "warning").length,
+        errors: events.filter((event) => event.severity === "error").length,
+        newestTs: events.at(-1)?.ts ?? null,
+        sources: [
+          { source: "control-center", path: "C:\\Users\\Gallery\\AppData\\Local\\MacType\\ControlCenter\\logs\\control-center.log", present: true, readable: true, bytes: 18_432 },
+          { source: "service-host", path: "C:\\ProgramData\\MacType\\ControlCenter\\logs\\service-host.log", present: true, readable: true, bytes: 61_204 },
+          { source: "service-setup", path: "C:\\ProgramData\\MacType\\ControlCenter\\logs\\service-setup.log", present: !query.has("events-absent"), readable: !query.has("events-unreadable"), bytes: 2_310 },
+        ],
+      });
+    },
+  };
+}
+
 export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
   loadLaunchContext(): Promise<LaunchContext> {
     const query = new URLSearchParams(window.location.search);
@@ -154,7 +189,7 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
   manageSystemService(action): Promise<ExecutionStatus> {
     const query = new URLSearchParams(window.location.search);
     if (query.get("service-fail") === action) {
-      return Promise.reject(new Error(`control-center-internal-operation-failed:${action}`));
+      return Promise.reject(commandError("internal-operation-failed", action));
     }
     const current = currentGalleryExecutionStatus();
     const next = transitionGalleryExecutionStatus(current, action);
@@ -201,7 +236,7 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
     const query = new URLSearchParams(window.location.search);
     const failing = query.get("service-fail");
     if (failing === "publish-profile" || failing === "designate-profile") {
-      return Promise.reject(new Error(`control-center-internal-operation-failed:${failing}`));
+      return Promise.reject(commandError("internal-operation-failed", failing));
     }
     const current = currentGalleryExecutionStatus();
     const live = current.systemService.runtime === "running";
@@ -218,7 +253,7 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
     const query = new URLSearchParams(window.location.search);
     const current = currentGalleryExecutionStatus();
     if (query.get("service-fail") === "republish-profile" || !current.activeProfile) {
-      return Promise.reject(new Error("control-center-internal-operation-failed:republish-profile"));
+      return Promise.reject(commandError("internal-operation-failed", "republish-profile"));
     }
     const live = current.systemService.runtime === "running";
     const next = transitionGalleryRunProfile(current, current.activeProfile, live);
@@ -277,38 +312,7 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
     ]);
   },
 
-  loadRecentActivity(): Promise<ReadonlyArray<EventRecord>> {
-    return browserGalleryAdapter.listEvents({
-      severities: ["info", "notice"],
-      areas: ["profile", "service", "tray", "preview"],
-    }, 8);
-  },
-
-  listEvents(filter?: EventFilter, limit?: number): Promise<ReadonlyArray<EventRecord>> {
-    const events = galleryEvents().filter((event) =>
-      (!filter?.severities || filter.severities.includes(event.severity))
-      && (!filter?.areas || filter.areas.includes(event.area))
-      && (filter?.sinceUnixMs === undefined || event.ts >= filter.sinceUnixMs));
-    return Promise.resolve(events.slice(-(limit ?? 200)));
-  },
-
-  loadEventLogSummary(): Promise<EventLogSummary> {
-    const now = Date.now();
-    const since = now - 7 * 24 * 60 * 60 * 1000;
-    const events = galleryEvents(now).filter((event) => event.ts >= since);
-    const query = new URLSearchParams(window.location.search);
-    return Promise.resolve({
-      total: events.length,
-      warnings: events.filter((event) => event.severity === "warning").length,
-      errors: events.filter((event) => event.severity === "error").length,
-      newestTs: events.at(-1)?.ts ?? null,
-      sources: [
-        { source: "control-center", path: "C:\\Users\\Gallery\\AppData\\Local\\MacType\\ControlCenter\\logs\\control-center.log", present: true, readable: true, bytes: 18_432 },
-        { source: "service-host", path: "C:\\ProgramData\\MacType\\ControlCenter\\logs\\service-host.log", present: true, readable: true, bytes: 61_204 },
-        { source: "service-setup", path: "C:\\ProgramData\\MacType\\ControlCenter\\logs\\service-setup.log", present: !query.has("events-absent"), readable: !query.has("events-unreadable"), bytes: 2_310 },
-      ],
-    });
-  },
+  ...galleryEventReader(),
 
   subscribeEventLog(): () => void {
     return () => undefined;

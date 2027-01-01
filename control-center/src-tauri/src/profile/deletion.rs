@@ -1,4 +1,5 @@
 use super::{ProfileDocument, ProfileSnapshot, ProfileState};
+use crate::command_error::{Code, CommandError};
 use std::{fs, path::Path};
 
 fn paths_equal_case_insensitive(left: &Path, right: &Path) -> bool {
@@ -28,17 +29,23 @@ pub(super) fn delete_profile_with(
     state: &ProfileState,
     open_replacement: impl FnOnce() -> Option<ProfileDocument>,
     recycle: impl FnOnce(&[&Path]) -> Result<(), String>,
-) -> Result<Option<ProfileSnapshot>, String> {
+) -> Result<Option<ProfileSnapshot>, CommandError> {
     let metadata = fs::symlink_metadata(requested)
         .map_err(|error| format!("the requested profile cannot be inspected: {error}"))?;
     if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-        return Err("only regular profile files can be deleted".to_owned());
+        return Err(CommandError::new(
+            Code::Other,
+            "only regular profile files can be deleted",
+        ));
     }
     if !requested
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("ini"))
     {
-        return Err("only INI profile files can be deleted".to_owned());
+        return Err(CommandError::new(
+            Code::Other,
+            "only INI profile files can be deleted",
+        ));
     }
 
     let target = fs::canonicalize(requested)
@@ -46,16 +53,16 @@ pub(super) fn delete_profile_with(
     let root = fs::canonicalize(personal_root)
         .map_err(|error| format!("the personal profile directory cannot be resolved: {error}"))?;
     if target.parent() != Some(root.as_path()) {
-        return Err(
-            "only profiles directly inside the personal profile directory can be deleted"
-                .to_owned(),
-        );
+        return Err(CommandError::new(
+            Code::Other,
+            "only profiles directly inside the personal profile directory can be deleted",
+        ));
     }
     if run_profile.is_some_and(|reference| is_designated_run_profile(&target, reference)) {
-        return Err(
-            "control-center-run-profile-protected: the designated run profile cannot be deleted"
-                .to_owned(),
-        );
+        return Err(CommandError::new(
+            Code::RunProfileProtected,
+            "the designated run profile cannot be deleted",
+        ));
     }
 
     let file_name = target
@@ -69,22 +76,24 @@ pub(super) fn delete_profile_with(
     let backup_is_regular =
         fs::symlink_metadata(&backup).is_ok_and(|metadata| metadata.file_type().is_file());
 
-    state.with_slot(|slot| {
-        let deleting_open_document = slot.as_ref().is_some_and(|document| {
-            fs::canonicalize(document.path())
-                .is_ok_and(|open| paths_equal_case_insensitive(&open, &target))
-        });
-        let replacement = deleting_open_document.then(open_replacement);
-        let mut paths = vec![deletion_path.as_path()];
-        if backup_is_regular {
-            paths.push(backup.as_path());
-        }
-        recycle(&paths)?;
-        if deleting_open_document {
-            *slot = replacement.flatten();
-        }
-        Ok(slot.as_ref().map(ProfileDocument::snapshot))
-    })
+    state
+        .with_slot(|slot| {
+            let deleting_open_document = slot.as_ref().is_some_and(|document| {
+                fs::canonicalize(document.path())
+                    .is_ok_and(|open| paths_equal_case_insensitive(&open, &target))
+            });
+            let replacement = deleting_open_document.then(open_replacement);
+            let mut paths = vec![deletion_path.as_path()];
+            if backup_is_regular {
+                paths.push(backup.as_path());
+            }
+            recycle(&paths)?;
+            if deleting_open_document {
+                *slot = replacement.flatten();
+            }
+            Ok(slot.as_ref().map(ProfileDocument::snapshot))
+        })
+        .map_err(Into::into)
 }
 
 #[cfg(test)]
@@ -122,6 +131,26 @@ mod tests {
             fs::remove_file(path).map_err(|error| error.to_string())?;
         }
         Ok(())
+    }
+
+    #[test]
+    fn shared_gallery_deletion() {
+        for case in crate::gallery_cases()["delete"].as_array().unwrap() {
+            let root = test_root("gallery");
+            let path = root.join("Recent.ini");
+            write_profile(&path);
+            let result = delete_profile_with(
+                &path,
+                &root,
+                Some(Path::new(case[0].as_str().unwrap())),
+                &ProfileState::default(),
+                || None,
+                removing_recycler,
+            );
+            assert_eq!(result.is_ok(), case[1]);
+            assert_eq!(!path.exists(), case[1]);
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]
@@ -184,7 +213,7 @@ mod tests {
             .err()
             .expect("deletion should fail");
 
-            assert!(error.starts_with("control-center-run-profile-protected:"));
+            assert_eq!(serde_json::json!(error)["code"], "run-profile-protected");
             assert!(!recycled.get());
             assert!(target.is_file());
         }
@@ -220,7 +249,7 @@ mod tests {
             )
             .err()
             .expect("deletion should fail");
-            assert!(!error.starts_with("control-center-"), "{error}");
+            assert_eq!(serde_json::json!(error)["code"], "other");
         }
         fs::remove_dir_all(root).unwrap();
     }
@@ -250,7 +279,7 @@ mod tests {
         .err()
         .expect("deletion should fail");
 
-        assert!(error.contains("regular profile"));
+        assert!(error.detail.contains("regular profile"));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -316,7 +345,7 @@ mod tests {
         .expect("deletion should fail");
 
         let snapshot = state.snapshot().unwrap().unwrap();
-        assert_eq!(error, "recycle failed");
+        assert_eq!(error.detail, "recycle failed");
         assert_eq!(snapshot.path, target.to_string_lossy());
         assert_eq!(snapshot.values.get("normal_weight"), Some(&9.0));
         assert!(snapshot.dirty_keys.contains(&"normal_weight".to_owned()));

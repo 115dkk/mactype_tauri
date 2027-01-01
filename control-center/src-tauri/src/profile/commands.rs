@@ -7,12 +7,12 @@ use super::{
         discover_legacy_profile_at, find_default_profile, import_profile_to, user_profile_root,
     },
 };
+use crate::command_error::{Code, CommandError};
 use crate::{execution, installation_root};
 use std::{fs, path::Path, path::PathBuf};
 
-pub(super) fn list_profiles() -> Result<Vec<ProfileEntry>, String> {
-    let root =
-        installation_root().ok_or_else(|| "MacType installation was not found".to_owned())?;
+pub(super) fn list_profiles() -> Result<Vec<ProfileEntry>, CommandError> {
+    let root = installation_root().ok_or_else(CommandError::installation_not_found)?;
     let user_root = user_profile_root();
     let paths = list_profile_paths_from(&root, user_root.as_deref())?;
     let mut profiles = paths
@@ -171,12 +171,13 @@ pub(super) fn duplicate_profile(
 pub(super) fn delete_profile(
     path: String,
     state: &ProfileState,
-) -> Result<Option<ProfileSnapshot>, String> {
+) -> Result<Option<ProfileSnapshot>, CommandError> {
     let personal_root =
         user_profile_root().ok_or_else(|| "LOCALAPPDATA is not available".to_owned())?;
     let run_profile = execution::designated_run_profile_reference().map_err(|error| {
-        format!(
-            "control-center-run-profile-unknown: the designated run profile could not be read: {error}"
+        CommandError::new(
+            Code::RunProfileUnknown,
+            format!("the designated run profile could not be read: {error}"),
         )
     })?;
     let installation = installation_root();
@@ -279,7 +280,7 @@ pub(super) fn reveal_profile_file(state: &ProfileState) -> Result<String, String
 
 #[cfg(windows)]
 fn reveal_file(path: &Path) -> Result<(), String> {
-    std::process::Command::new("explorer.exe")
+    std::process::Command::new(crate::windows_shell::explorer_path()?)
         .arg("/select,")
         .arg(path)
         .spawn()
@@ -290,6 +291,26 @@ fn reveal_file(path: &Path) -> Result<(), String> {
 #[cfg(not(windows))]
 fn reveal_file(_path: &Path) -> Result<(), String> {
     Err("revealing a profile file is supported only on Windows".to_owned())
+}
+
+#[cfg(feature = "ci-smoke")]
+fn ci_replacement(
+    deletion: Result<Option<ProfileSnapshot>, CommandError>,
+) -> Result<ProfileSnapshot, String> {
+    deletion
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "deleting the open duplicate did not select a replacement".to_owned())
+}
+
+#[cfg(all(test, feature = "ci-smoke"))]
+#[test]
+fn smoke_deletion_reports_the_run_profile_code() {
+    let failure = CommandError::new(Code::RunProfileUnknown, "cannot read reference");
+    let message = ci_replacement(Err(failure)).err().unwrap();
+    assert_eq!(
+        message,
+        "control-center-run-profile-unknown: cannot read reference"
+    );
 }
 
 #[cfg(feature = "ci-smoke")]
@@ -331,7 +352,7 @@ pub(super) fn ci_verify_profile_workflow(state: &ProfileState) -> Result<(), Str
         return Err("saved Phase 3 profile did not reopen with the expected values".to_owned());
     }
     let installation =
-        installation_root().ok_or_else(|| "MacType installation was not found".to_owned())?;
+        installation_root().ok_or_else(|| CommandError::installation_not_found().to_string())?;
     let (source_path, encoded) = state.active_payload()?;
     let applied = execution::apply_profile(&installation, &source_path, &encoded)?;
     let applied_root = PathBuf::from(&applied.runtime_root);
@@ -362,7 +383,7 @@ pub(super) fn ci_verify_profile_workflow(state: &ProfileState) -> Result<(), Str
         Err(error) => error,
         Ok(_) => return Err("the designated run profile was deleted".to_owned()),
     };
-    if !protected_error.starts_with("control-center-run-profile-protected:") || !path.is_file() {
+    if protected_error.code != Code::RunProfileProtected || !path.is_file() {
         return Err("the designated run profile was not protected from deletion".to_owned());
     }
 
@@ -370,8 +391,7 @@ pub(super) fn ci_verify_profile_workflow(state: &ProfileState) -> Result<(), Str
     let (original_source, original_encoded) = state.active_payload()?;
     execution::apply_profile(&installation, &original_source, &original_encoded)?;
     open_profile(path.to_string_lossy().into_owned(), state)?;
-    let deleted = delete_profile(path.to_string_lossy().into_owned(), state)?
-        .ok_or_else(|| "deleting the open duplicate did not select a replacement".to_owned())?;
+    let deleted = ci_replacement(delete_profile(path.to_string_lossy().into_owned(), state))?;
     let expected = fs::canonicalize(&original_path).map_err(|error| error.to_string())?;
     let returned = fs::canonicalize(&deleted.path).map_err(|error| error.to_string())?;
     let current = current_profile(state)?

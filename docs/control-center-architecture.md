@@ -39,6 +39,9 @@ settings apart from the strips it renders for `render_profile_preview`: a strip 
 changes what the window shows, and the window re-applies its own profile and overrides before it
 paints, because the MacType core holds one set of settings per process. An open window takes new
 options in place, without being shown or activated again.
+`preview-helper/native_request.cpp` validates the message against a copy of the current options.
+It returns a complete `NativeRequest` or an error. Only `PreviewRuntime` applies a successful
+request to the renderer and window. Omitting `chrome` restores the default palette and metrics.
 The Helper draws the supplied palette and metrics and echoes its skin id with the native window's
 visibility, mode, colours, inversion, zoom, font, style, and topmost state. Older Helpers remain
 compatible because they ignore unknown show options, while Rust accepts their three-field state.

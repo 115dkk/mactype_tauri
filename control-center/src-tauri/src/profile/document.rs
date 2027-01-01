@@ -7,7 +7,9 @@ use super::{
 };
 use crate::{
     bounded_io::read_bounded_file,
-    generated_settings::{SETTINGS, SettingDefinition},
+    generated_settings::{
+        INDIVIDUAL, LCD_FILTER_WEIGHT, PIXEL_LAYOUT, SETTINGS, SettingDefinition,
+    },
 };
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path, path::PathBuf};
@@ -238,8 +240,8 @@ impl ProfileDocument {
     fn advanced(&self) -> AdvancedProfile {
         AdvancedProfile {
             shadow: self.shadow(),
-            lcd_filter_weight: self.parse_vector("General", "LcdFilterWeight", 5),
-            pixel_layout: self.parse_vector("General", "PixelLayout", 6),
+            lcd_filter_weight: self.parse_vector("General", "LcdFilterWeight", LCD_FILTER_WEIGHT.0),
+            pixel_layout: self.parse_vector("General", "PixelLayout", PIXEL_LAYOUT.0),
             font_substitutes: self.list_entries("FontSubstitutes"),
             font_substitute_bold_pairs: canonical_pairs(&self.list_entries("FontSubstitutesBold")),
         }
@@ -258,7 +260,6 @@ impl ProfileDocument {
                     font_face: key.to_owned(),
                     values: value
                         .split(',')
-                        .take(6)
                         .map(|part| {
                             let trimmed = part.trim();
                             (!trimmed.is_empty())
@@ -266,7 +267,7 @@ impl ProfileDocument {
                                 .flatten()
                         })
                         .chain(std::iter::repeat(None))
-                        .take(6)
+                        .take(INDIVIDUAL.len())
                         .collect(),
                 }),
                 _ => None,

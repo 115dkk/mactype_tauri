@@ -13,6 +13,7 @@ interface RuntimeFaultOptions {
   ciSmoke?: boolean;
   trayStart?: boolean;
   previewStudioSmoke?: boolean;
+  structuredNumbers?: boolean;
 }
 
 export interface RuntimeFaultState {
@@ -49,9 +50,15 @@ export async function installRuntimeFaults(page: Page, options: RuntimeFaultOpti
     const profile = {
       path: "C:\\Gallery\\Default.ini", displayPath: "ini\\Default.ini", location: "installation", canSave: true,
       encoding: "utf-8", bom: "none", lineEnding: "cr-lf", originalHash: "gallery",
-      values, savedValues: values, dirtyKeys: [], canUndo: false, canRedo: false, individuals: [],
+      values, savedValues: values, dirtyKeys: [], canUndo: false, canRedo: false,
+      individuals: options.structuredNumbers ? [{ fontFace: "Segoe UI", values: [1, 2, 12, 333, null, 1] }] : [],
       lists: { excludeFonts: [], includeFonts: [], excludeModules: [], includeModules: [], unloadDlls: [], excludeSubstitutionModules: [], unityIncludeGames: [], unityExcludeGames: [] },
-      advanced: { shadow: null, lcdFilterWeight: null, pixelLayout: null, fontSubstitutes: [], fontSubstituteBoldPairs: [] },
+      advanced: {
+        shadow: options.structuredNumbers ? { offsetX: 1, offsetY: 1, darkAlpha: 4, darkColor: 0, lightAlpha: 4, lightColor: 0 } : null,
+        lcdFilterWeight: options.structuredNumbers ? [999, 77, 86, 77, 8] : null,
+        pixelLayout: options.structuredNumbers ? [-21, 0, 0, 0, 21, 0] : null,
+        fontSubstitutes: [], fontSubstituteBoldPairs: [],
+      },
     };
     if (options.failRender) Object.defineProperty(execution, "systemService", {
       get: () => { throw new Error("fixture:render"); },
@@ -82,6 +89,8 @@ export async function installRuntimeFaults(page: Page, options: RuntimeFaultOpti
           case "current_profile":
           case "open_default_profile":
           case "open_profile": return profile;
+          case "update_profile_individuals":
+          case "update_profile_advanced": return null;
           case "discover_legacy_profile": return null;
           case "list_profiles": return [{ name: "Default", path: profile.path, displayPath: profile.displayPath }];
           case "installed_font_families": return ["Segoe UI"];

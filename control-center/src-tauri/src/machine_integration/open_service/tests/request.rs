@@ -53,10 +53,7 @@ fn missing_registered_installation_requires_the_complete_installer_before_elevat
 
     let error = resolve_installed_package_for_trusted_layout(program_files, None).unwrap_err();
 
-    assert!(
-        error.starts_with("control-center-installation-required:"),
-        "{error}"
-    );
+    assert_eq!(error, InstallationPreflightKind::Required);
 }
 
 #[test]
@@ -93,10 +90,7 @@ fn registered_control_center_without_service_runtime_is_an_incomplete_installati
     let error = resolve_installed_package_for_trusted_layout(&program_files, Some(&install_root))
         .unwrap_err();
 
-    assert!(
-        error.starts_with("control-center-installation-incomplete:"),
-        "{error}"
-    );
+    assert_eq!(error, InstallationPreflightKind::Incomplete);
     std::fs::remove_dir_all(fixture).unwrap();
 }
 
@@ -323,10 +317,7 @@ fn current_bundle_with_a_payload_hash_mismatch_is_rejected_before_elevation() {
     )
     .unwrap_err();
 
-    assert!(
-        error.starts_with("control-center-installation-untrusted:"),
-        "{error}"
-    );
+    assert_eq!(error, InstallationPreflightKind::Untrusted);
     std::fs::remove_dir_all(fixture).unwrap();
 }
 
@@ -351,10 +342,7 @@ fn current_bundle_with_an_unlisted_payload_file_is_rejected_before_elevation() {
     )
     .unwrap_err();
 
-    assert!(
-        error.starts_with("control-center-installation-untrusted:"),
-        "{error}"
-    );
+    assert_eq!(error, InstallationPreflightKind::Untrusted);
     std::fs::remove_dir_all(fixture).unwrap();
 }
 
@@ -388,10 +376,7 @@ fn registered_package_with_a_manifest_but_missing_payload_is_incomplete() {
     let error = resolve_installed_package_for_trusted_layout(&program_files, Some(&install_root))
         .unwrap_err();
 
-    assert!(
-        error.starts_with("control-center-installation-incomplete:"),
-        "{error}"
-    );
+    assert_eq!(error, InstallationPreflightKind::Incomplete);
     std::fs::remove_dir_all(fixture).unwrap();
 }
 
@@ -407,10 +392,7 @@ fn complete_package_registered_outside_program_files_is_untrusted() {
     let error = resolve_installed_package_for_trusted_layout(&program_files, Some(&install_root))
         .unwrap_err();
 
-    assert!(
-        error.starts_with("control-center-installation-untrusted:"),
-        "{error}"
-    );
+    assert_eq!(error, InstallationPreflightKind::Untrusted);
     std::fs::remove_dir_all(fixture).unwrap();
 }
 

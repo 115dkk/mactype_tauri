@@ -169,6 +169,21 @@ export function ServicePackageNotice({ model }: PartProps) {
   );
 }
 
+export function SystemInjectionButton({ model, inline = false }: PartProps & { inline?: boolean }) {
+  const { t } = useI18n();
+  const { systemInjectionAction, runSystemInjectionAction } = model.service;
+  return (
+    <button
+      className={`button ${systemInjectionAction.intent === "stop" ? "secondary" : "primary"}${inline ? "" : " system-injection-action"}`}
+      disabled={!systemInjectionAction.enabled}
+      onClick={runSystemInjectionAction}
+      type="button"
+    >
+      {t(systemInjectionAction.labelKey)}
+    </button>
+  );
+}
+
 export function SystemServiceDetails({ model }: PartProps) {
   const { t } = useI18n();
   const { status, systemInjectionAction, profileIndicator, serviceStateText } = model.service;

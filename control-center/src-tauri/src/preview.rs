@@ -68,7 +68,7 @@ pub(crate) fn render_profile_preview(
     sample: PreviewSample,
     engine: Option<PreviewEngine>,
     state: State<'_, PreviewState>,
-) -> Result<PreviewResult, String> {
+) -> Result<PreviewResult, crate::command_error::CommandError> {
     commands::render_profile_preview(
         app,
         profile_path,
@@ -85,7 +85,7 @@ pub(crate) fn set_native_preview(
     visible: bool,
     options: Option<NativePreviewOptions>,
     state: State<'_, PreviewState>,
-) -> Result<NativePreviewState, String> {
+) -> Result<NativePreviewState, crate::command_error::CommandError> {
     commands::set_native_preview(app, visible, options, state.inner())
 }
 

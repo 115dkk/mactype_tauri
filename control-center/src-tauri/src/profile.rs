@@ -1,3 +1,4 @@
+use crate::command_error::CommandError;
 use codec::OriginalLegacyLines;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -64,6 +65,7 @@ pub enum TextEncoding {
     Windows1252,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BomKind {
@@ -73,6 +75,7 @@ pub enum BomKind {
     Utf16Be,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LineEnding {
@@ -144,6 +147,7 @@ struct ProfileDocument {
 #[derive(Default)]
 pub(crate) struct ProfileState(Mutex<Option<ProfileDocument>>);
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProfileEntry {
@@ -152,6 +156,7 @@ pub(crate) struct ProfileEntry {
     display_path: String,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProfileLocation {
@@ -160,6 +165,7 @@ pub enum ProfileLocation {
     External,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LegacyProfileCandidate {
@@ -168,6 +174,7 @@ pub(crate) struct LegacyProfileCandidate {
     source: String,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileSnapshot {
@@ -196,6 +203,7 @@ pub struct IndividualSetting {
     pub values: Vec<Option<i32>>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileLists {
@@ -232,7 +240,7 @@ pub struct AdvancedProfile {
 }
 
 #[tauri::command]
-pub(crate) fn list_profiles() -> Result<Vec<ProfileEntry>, String> {
+pub(crate) fn list_profiles() -> Result<Vec<ProfileEntry>, CommandError> {
     commands::list_profiles()
 }
 
@@ -326,7 +334,7 @@ pub(crate) fn duplicate_profile(
 pub(crate) fn delete_profile(
     path: String,
     state: State<'_, ProfileState>,
-) -> Result<Option<ProfileSnapshot>, String> {
+) -> Result<Option<ProfileSnapshot>, CommandError> {
     commands::delete_profile(path, state.inner())
 }
 

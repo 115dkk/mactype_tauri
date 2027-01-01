@@ -1,7 +1,6 @@
 use crate::{app, execution, preview_studio, single_instance};
 use serde::Serialize;
 use std::{
-    env,
     error::Error,
     fs,
     path::Path,
@@ -72,7 +71,7 @@ pub(crate) fn handle_window_event(window: &Window<Wry>, event: &WindowEvent) {
         {
             let _ = studio.destroy();
         }
-        if env::var_os("MACTYPE_CI_SMOKE_FILE").is_none() {
+        if app::ci_smoke_marker().is_none() {
             api.prevent_close();
             let _ = window.hide();
         }

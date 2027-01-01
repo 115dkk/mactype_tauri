@@ -134,24 +134,31 @@ pub(crate) fn starts_in_tray() -> bool {
     env::args().any(|argument| argument == "--tray")
 }
 
+pub(crate) fn ci_smoke_marker() -> Option<std::ffi::OsString> {
+    #[cfg(feature = "ci-smoke")]
+    return env::var_os("MACTYPE_CI_SMOKE_FILE");
+    #[cfg(not(feature = "ci-smoke"))]
+    None
+}
+
 pub(crate) fn preview_studio_smoke() -> bool {
-    env::var_os("MACTYPE_CI_SMOKE_FILE").is_some()
-        && env::args().any(|argument| argument == "--ci-preview-studio")
+    ci_smoke_marker().is_some() && env::args().any(|argument| argument == "--ci-preview-studio")
 }
 
 #[tauri::command]
 pub(crate) fn launch_context() -> LaunchContext {
     LaunchContext {
         view: requested_view(),
-        ci_smoke: env::var_os("MACTYPE_CI_SMOKE_FILE").is_some(),
+        ci_smoke: ci_smoke_marker().is_some(),
         tray_start: starts_in_tray(),
         preview_studio_smoke: preview_studio_smoke(),
     }
 }
 
+#[cfg(feature = "ci-smoke")]
 #[tauri::command]
 pub(crate) fn ci_verify_tray_mode(app: AppHandle) -> Result<(), String> {
-    if env::var_os("MACTYPE_CI_SMOKE_FILE").is_none() || !starts_in_tray() {
+    if ci_smoke_marker().is_none() || !starts_in_tray() {
         return Err("tray verification requires CI smoke with --tray".to_owned());
     }
     let window = app
@@ -165,7 +172,7 @@ pub(crate) fn ci_verify_tray_mode(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub(crate) fn frontend_ready(app: AppHandle, view: String) -> Result<(), String> {
-    let Some(marker_path) = env::var_os("MACTYPE_CI_SMOKE_FILE") else {
+    let Some(marker_path) = ci_smoke_marker() else {
         return Ok(());
     };
     let marker = PathBuf::from(marker_path);
@@ -179,7 +186,7 @@ pub(crate) fn frontend_ready(app: AppHandle, view: String) -> Result<(), String>
 
 #[tauri::command]
 pub(crate) fn frontend_failed(app: AppHandle, view: String, message: String) -> Result<(), String> {
-    let Some(marker_path) = env::var_os("MACTYPE_CI_SMOKE_FILE") else {
+    let Some(marker_path) = ci_smoke_marker() else {
         return Ok(());
     };
     fs::write(
@@ -197,6 +204,22 @@ pub(crate) fn frontend_failed(app: AppHandle, view: String, message: String) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smoke_marker_requires_the_cargo_feature() {
+        const MARKER: &str = "MACTYPE_CI_SMOKE_FILE";
+        if env::var(MARKER).as_deref() == Ok("feature-probe") {
+            assert_eq!(launch_context().ci_smoke, cfg!(feature = "ci-smoke"));
+            return;
+        }
+        let status = std::process::Command::new(env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(thread::current().name().unwrap())
+            .env(MARKER, "feature-probe")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
 
     #[test]
     fn tray_menu_labels_follow_supported_locale() {

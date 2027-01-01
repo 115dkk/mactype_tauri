@@ -124,7 +124,7 @@ fn bootstrap_recovers_a_pending_profile_before_inspection() {
 }
 
 #[test]
-fn stopped_bootstrap_settles_a_recovered_lease_on_block_success_and_failure() {
+fn stopped_bootstrap_settles_a_recovered_lease_unless_it_started_the_service() {
     use mactype_service_contract::SourceMetadata;
     use mactype_service_setup::{BootstrapBlocker, BootstrapOutcome, ProfileStore};
     let (base, paths) = test_paths();
@@ -155,7 +155,19 @@ fn stopped_bootstrap_settles_a_recovered_lease_on_block_success_and_failure() {
             service_started: false,
         }),
         Err(SetupError::Runtime("bootstrap failed".into())),
+        Ok(BootstrapOutcome::Applied {
+            active_profile_digest: Some(id.as_str().to_owned()),
+            preserved_existing_profile: true,
+            service_started: true,
+        }),
     ] {
+        let started = matches!(
+            outcome,
+            Ok(BootstrapOutcome::Applied {
+                service_started: true,
+                ..
+            })
+        );
         fs::write(paths.profile_activation_journal(), serde_json::to_vec(&serde_json::json!({
             "schema": 2, "phase": "pointer-transition", "active_before": active, "previous_before": null
         })).unwrap()).unwrap();
@@ -176,7 +188,7 @@ fn stopped_bootstrap_settles_a_recovered_lease_on_block_success_and_failure() {
             store.inspect_active_generation_stable().unwrap().as_ref(),
             Some(&id)
         );
-        assert!(!lease.exists(), "lease survived {outcome:?}");
+        assert_eq!(lease.exists(), started, "{outcome:?}");
     }
 }
 

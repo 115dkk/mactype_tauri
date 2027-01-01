@@ -156,6 +156,16 @@ impl RuntimeInstaller {
         service: crate::OpenServiceObservation,
         legacy_retires: impl FnOnce() -> Result<bool, SetupError>,
     ) -> Result<crate::BootstrapOutcome, SetupError> {
+        // SCM restarts a service that stops after reporting ready, and that restart needs the profile.
+        if matches!(
+            outcome,
+            Ok(crate::BootstrapOutcome::Applied {
+                service_started: true,
+                ..
+            })
+        ) {
+            return outcome;
+        }
         let settlement = match service {
             crate::OpenServiceObservation::OwnedStopped => {
                 legacy_retires().and_then(|retires| self.settle_stopped_runtime(retires))

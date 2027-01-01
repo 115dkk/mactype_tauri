@@ -13,14 +13,14 @@
 #undef HOOK_DEFINE
 #undef HOOK_MANUALLY
 
+#include "unload_lifecycle.h"
+
 #define HOOK_MANUALLY(rettype, name, argtype, arglist) \
-	extern LONG hook_demand_##name(void* target);
+	extern LONG hook_demand_##name(void* target, renderer::ProviderStartup* startup = nullptr);
 #define HOOK_DEFINE(rettype, name, argtype, arglist) ;
 #include "hooklist.h"
 #undef HOOK_DEFINE
 #undef HOOK_MANUALLY
-
-#include "unload_lifecycle.h"
 
 void StartDirectWriteLifecycle(bool resumeInterrupted = false);
 // Blocks until the DirectWrite lifecycle has left its starting phase and any

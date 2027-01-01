@@ -62,12 +62,15 @@ std::uint64_t HookCoordinator::ThreadStopRefusals() noexcept
     return stopRefusals;
 }
 
-std::unique_lock<std::mutex> HookCoordinator::TryAdmitInstallation() noexcept
+std::unique_lock<std::mutex> HookCoordinator::TryAdmitInstallation(ProviderStartup* startup) noexcept
 {
     std::unique_lock installation(installationMutex_);
     const RuntimePhase current = phase();
-    if (current == RuntimePhase::stopping)
+    if (current == RuntimePhase::stopping) {
         ++stopRefusals;
+        if (startup)
+            startup->cancelled = true;
+    }
     if (current != RuntimePhase::starting && current != RuntimePhase::active)
         return {};
     return installation;
@@ -151,8 +154,8 @@ void HookCoordinator::Publish(HookCapability capability, std::uintptr_t target,
 }
 
 long HookCoordinator::InstallDemand(HookCapability capability, void* target,
-                                    long (*install)(void*), bool modulePresent,
-                                    std::uintptr_t evidenceTarget)
+                                    long (*install)(void*, ProviderStartup*), bool modulePresent,
+                                    std::uintptr_t evidenceTarget, ProviderStartup* startup)
 {
     if (!target) {
         const long status = modulePresent ? ERROR_PROC_NOT_FOUND : ERROR_MOD_NOT_FOUND;
@@ -161,10 +164,10 @@ long HookCoordinator::InstallDemand(HookCapability capability, void* target,
         return status;
     }
     HookAttemptGuard guard(*this, capability,
-        evidenceTarget ? evidenceTarget : reinterpret_cast<std::uintptr_t>(target), modulePresent);
+        evidenceTarget ? evidenceTarget : reinterpret_cast<std::uintptr_t>(target), modulePresent, startup);
     if (!guard.valid())
         return ERROR_BUSY;
-    const long status = install(target);
+    const long status = install(target, startup);
     guard.Complete(status == NOERROR, status);
     return status;
 }
@@ -187,11 +190,14 @@ HookAttempt HookCoordinator::BeginAttempt(
     HookCapability capability,
     std::uintptr_t target,
     bool modulePresent,
-    bool installation)
+    bool installation, ProviderStartup* startup)
 {
     std::scoped_lock lock(mutex_);
-    if (installation && phase_ == RuntimePhase::stopping)
+    if (installation && phase_ == RuntimePhase::stopping) {
         ++stopRefusals;
+        if (startup)
+            startup->cancelled = true;
+    }
     if (phase_ != RuntimePhase::starting && phase_ != RuntimePhase::active) {
         return {};
     }

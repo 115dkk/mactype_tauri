@@ -189,11 +189,11 @@ static LONG hook_init()
 
 #define HOOK_DEFINE(rettype, name, argtype, arglist);
 #define HOOK_MANUALLY(rettype, name, argtype, arglist) \
-	LONG hook_demand_##name(void* target){ \
+	LONG hook_demand_##name(void* target, renderer::ProviderStartup* startup){ \
 	DetourRestoreAfterWith(); \
 	renderer_raii::DetourTransaction transaction; \
 	const bool shouldAttach = !IsHooked_##name; \
-	if (shouldAttach) transaction.Attach(reinterpret_cast<PVOID*>(&ORIG_##name), reinterpret_cast<PVOID>(REF_##name), target); \
+	if (shouldAttach) transaction.Attach(reinterpret_cast<PVOID*>(&ORIG_##name), reinterpret_cast<PVOID>(REF_##name), target, startup); \
 	LONG error = transaction.Commit(); \
 	if (error == NOERROR && shouldAttach) IsHooked_##name = true; \
 	if (error != NOERROR) { \

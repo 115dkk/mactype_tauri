@@ -87,13 +87,18 @@ struct HookLifecycleSnapshot
     std::vector<CapabilityRecord> capabilities;
 };
 
+struct ProviderStartup final
+{
+    bool cancelled = false;
+};
+
 class HookCoordinator
 {
 public:
     bool BeginStart() noexcept;
     bool CompleteStart() noexcept;
     bool FailStart(long status) noexcept;
-    [[nodiscard]] std::unique_lock<std::mutex> TryAdmitInstallation() noexcept;
+    [[nodiscard]] std::unique_lock<std::mutex> TryAdmitInstallation(ProviderStartup* startup = nullptr) noexcept;
     static std::uint64_t ThreadStopRefusals() noexcept;
     bool BeginStop() noexcept;
     bool AbortStop() noexcept;
@@ -101,13 +106,14 @@ public:
 	bool ClearForQuietUnload() noexcept;
     void Publish(HookCapability capability, std::uintptr_t target, bool modulePresent,
                  CapabilityReason reason, long status = 0);
-    long InstallDemand(HookCapability capability, void* target, long (*install)(void*),
-                       bool modulePresent = true, std::uintptr_t evidenceTarget = 0);
+    long InstallDemand(HookCapability capability, void* target, long (*install)(void*, ProviderStartup*),
+                       bool modulePresent = true, std::uintptr_t evidenceTarget = 0,
+                       ProviderStartup* startup = nullptr);
     [[nodiscard]] HookAttempt BeginAttempt(
         HookCapability capability,
         std::uintptr_t target,
         bool modulePresent,
-        bool installation = false);
+        bool installation = false, ProviderStartup* startup = nullptr);
     bool CompleteAttempt(
         const HookAttempt& attempt,
         bool succeeded,
@@ -140,8 +146,8 @@ class HookAttemptGuard final
 {
 public:
     HookAttemptGuard(HookCoordinator& owner, HookCapability capability,
-                     std::uintptr_t target, bool modulePresent)
-        : owner_(owner), attempt_(owner.BeginAttempt(capability, target, modulePresent, true)) {}
+                     std::uintptr_t target, bool modulePresent, ProviderStartup* startup = nullptr)
+        : owner_(owner), attempt_(owner.BeginAttempt(capability, target, modulePresent, true, startup)) {}
     HookAttemptGuard(const HookAttemptGuard&) = delete;
     HookAttemptGuard& operator=(const HookAttemptGuard&) = delete;
     ~HookAttemptGuard();

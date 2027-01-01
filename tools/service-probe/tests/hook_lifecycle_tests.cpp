@@ -17,7 +17,7 @@ int main()
     Require(demand.BeginStart(), "demand startup failed");
     using renderer::HookCapability;
     using renderer::CapabilityReason;
-    auto const install = [](void* context) -> long {
+    auto const install = [](void* context, renderer::ProviderStartup*) -> long {
         ++*static_cast<int*>(context);
         return NOERROR;
     };

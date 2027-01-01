@@ -19,16 +19,6 @@ enum class UnloadProviderPreparation : unsigned char
 	unsafeToUnload,
 };
 
-struct ProviderStartup final
-{
-	const std::uint64_t before = HookCoordinator::ThreadStopRefusals();
-	bool cancelled = false;
-	bool Interrupted() const noexcept
-	{
-		return cancelled || before != HookCoordinator::ThreadStopRefusals();
-	}
-};
-
 // The adapter's state mutex serializes transitions; workers observe stopping.
 class ProviderStopPhase
 {
@@ -38,9 +28,8 @@ public:
 	void CompleteStartup(bool succeeded, bool interrupted = false) noexcept;
 	bool CompleteStartup(bool succeeded, const ProviderStartup& startup) noexcept
 	{
-		bool const interrupted = startup.Interrupted();
-		CompleteStartup(succeeded, interrupted);
-		return interrupted;
+		CompleteStartup(succeeded, startup.cancelled);
+		return startup.cancelled;
 	}
 	bool Starting() const noexcept { return phase_ == Phase::starting; }
 	bool Active() const noexcept { return phase_ == Phase::active; }

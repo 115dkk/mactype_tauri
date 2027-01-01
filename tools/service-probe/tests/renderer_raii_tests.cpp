@@ -547,8 +547,15 @@ bool TestUnityTargetTransaction()
                     FontSubstitutionBoundary::textCoreFontLoad, false, hooks, valid),
                 "overflowing required Unity target was accepted"))
         return false;
+    auto& coordinator = renderer::ProcessHookCoordinator();
+    renderer::ProviderStartup refused;
+    if (!Expect(prepare() && coordinator.BeginStop() &&
+                targets.Attach<Transaction>(&refused) == ERROR_BUSY && refused.cancelled &&
+                coordinator.AbortStop(), "Unity's own refusal did not mark its start"))
+        return false;
+    renderer::ProviderStartup failed;
     detour_commit_result = ERROR_BUSY;
-    if (!Expect(prepare() && targets.Attach<Transaction>() == ERROR_BUSY &&
+    if (!Expect(prepare() && targets.Attach<Transaction>(&failed) == ERROR_BUSY && !failed.cancelled &&
                 detour_attach_calls == 3 && !targets.attached() &&
                 !targets.Get<void*>(UnityTarget::faceOpen), "failed commit retained Unity targets"))
         return false;
@@ -558,6 +565,10 @@ bool TestUnityTargetTransaction()
                 targets.Get<void*>(UnityTarget::faceOpen) == FakePointer<void*>(120) &&
                 !targets.Get<void*>(UnityTarget::freeTypeCharIndex),
                 "Unity retry lost fallback or enabled evidence-only target"))
+        return false;
+    adapter.faceOpenRva = 21;
+    if (!Expect(!prepare() && targets.Get<void*>(UnityTarget::faceOpen) == FakePointer<void*>(120),
+                "a repeated prepare overwrote live Unity trampolines"))
         return false;
     detour_detach_result = ERROR_BUSY;
     if (!Expect(targets.Detach<Transaction>() == ERROR_BUSY && targets.attached(),

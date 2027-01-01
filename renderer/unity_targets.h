@@ -31,6 +31,8 @@ public:
 	bool Prepare(std::uintptr_t base, ResolvedAdapter const& adapter,
 		FontSubstitutionBoundary boundary, bool evidence, Hooks const& hooks, Validate valid) noexcept
 	{
+		if (attached_)
+			return false;
 		bool const substitute = boundary != FontSubstitutionBoundary::unavailable;
 		bool const lookup = adapter.characterLookupRva &&
 			adapter.characterLookupAbi == CharacterLookupAbi::legacyDynamicFont;
@@ -70,11 +72,13 @@ public:
 	}
 
 	template<class Transaction>
-	LONG Attach() noexcept
+	LONG Attach(ProviderStartup* startup = nullptr) noexcept
 	{
+		if (attached_)
+			return ERROR_ALREADY_EXISTS;
 		Transaction transaction;
 		for (auto& entry : entries_)
-			if (entry.hook && transaction.Attach(&entry.original, entry.hook) != NOERROR)
+			if (entry.hook && transaction.Attach(&entry.original, entry.hook, nullptr, startup) != NOERROR)
 				break;
 		auto const status = transaction.Commit();
 		attached_ = status == NOERROR;

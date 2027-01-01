@@ -89,28 +89,41 @@ int main()
     Require(phase.PrepareStop() == Preparation::alreadyStopped,
             "finished provider cannot rejoin the drain");
 
+    for (auto nested : {renderer::HookCapability::directWrite, renderer::HookCapability::unityFont}) {
+        renderer::ProviderStopPhase outer;
+        Require(outer.BeginStartup(false), "outer provider could not start");
+        renderer::ProviderStartup startup;
+        Require(coordinator.BeginStop() && outer.PrepareStop() == Preparation::prepared,
+            "stop did not interrupt enumeration");
+        renderer::HookAttemptGuard refused(coordinator, nested, 0x111, true);
+        Require(!refused.valid() && outer.AbortStop() && coordinator.AbortStop(),
+            "nested provider was not refused and rolled back");
+        Require(!outer.CompleteStartup(true, startup) && outer.Active() && !outer.BeginStartup(true),
+            "nested refusal restarted an already attached provider");
+    }
+
     unsigned int installed[4]{};
-    auto install = [&](unsigned int slot) {
+    auto install = [&](unsigned int slot, renderer::ProviderStartup& startup) {
         coordinator.InstallDemand(
             slot ? renderer::HookCapability::direct2D : renderer::HookCapability::directWrite,
-            &installed[slot], [](void* count) -> long {
+            &installed[slot], [](void* count, renderer::ProviderStartup*) -> long {
                 ++*static_cast<unsigned int*>(count);
                 return NOERROR;
-            });
+            }, true, 0, &startup);
     };
     Require(phase.BeginStartup(false), "multi-step startup did not begin");
     renderer::ProviderStartup firstStart;
-    install(0);
+    install(0, firstStart);
     Require(coordinator.BeginStop() && phase.PrepareStop() == Preparation::prepared,
             "could not stop between factory and Direct2D entry hooks");
     for (unsigned int slot = 1; slot < 4; ++slot)
-        install(slot);
+        install(slot, firstStart);
     Require(phase.CompleteStartup(true, firstStart) && phase.AbortStop() &&
             !phase.BeginStartup(true) && coordinator.AbortStop() && phase.BeginStartup(true),
             "factory success must not hide an interrupted Direct2D installation");
     renderer::ProviderStartup resumed;
     for (unsigned int slot = 0; slot < 4; ++slot)
-        install(slot);
+        install(slot, resumed);
     Require(!phase.CompleteStartup(true, resumed) && phase.Active() && !phase.BeginStartup(true),
             "a completed retry must not trigger another start");
     for (auto count : installed)

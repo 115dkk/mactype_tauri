@@ -806,7 +806,7 @@ bool AttachUnityRenderer(
 	renderer_raii::UniqueModuleReference module,
 	const renderer::unity::ResolvedAdapter& adapter,
 	std::shared_ptr<const renderer::unity::FontFileRedirectTable> redirects,
-	renderer::ProviderStartup const& startup) noexcept
+	renderer::ProviderStartup& startup) noexcept
 {
 	std::uintptr_t const base = reinterpret_cast<std::uintptr_t>(module.get());
 	bool const substitutionRequired = redirects && !redirects->empty();
@@ -829,10 +829,10 @@ bool AttachUnityRenderer(
 		hooks, renderer::unity::IsExecutableMemoryRange))
 		return false;
 	auto const target = base + adapter.targetRva;
-	LONG const status = lifecycle.targets.Attach<renderer_raii::DetourTransaction>();
+	LONG const status = lifecycle.targets.Attach<renderer_raii::DetourTransaction>(&startup);
 	if (status != NOERROR)
 	{
-		if (startup.Interrupted())
+		if (startup.cancelled)
 			return false;
 		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
 			target, true, renderer::CapabilityReason::transactionFailed, status);
@@ -974,6 +974,11 @@ void StartUnityFontHookLifecycle(bool resumeInterrupted)
 	std::scoped_lock lock(lifecycle.mutex);
 	if (!lifecycle.BeginStartup(resumeInterrupted))
 		return;
+	if (lifecycle.targets.attached())
+	{
+		lifecycle.CompleteStartup(true);
+		return;
+	}
 	if (GetModuleHandleW(L"UnityPlayer.dll") == nullptr)
 	{
 		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,

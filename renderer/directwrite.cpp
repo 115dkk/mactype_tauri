@@ -1780,7 +1780,7 @@ static bool HookDWriteFactoryEntry(FARPROC factoryProcedure, renderer::ProviderS
 		if (renderer::ProcessHookCoordinator().InstallDemand(
 				renderer::HookCapability::directWrite,
 				reinterpret_cast<void*>(factoryProcedure),
-				hook_demand_DWriteCreateFactory) != NOERROR ||
+				hook_demand_DWriteCreateFactory, true, 0, startup) != NOERROR ||
 			!ISHOOKED(DWriteCreateFactory))
 			return false;
 	}
@@ -2340,13 +2340,13 @@ static bool InitializeDirectWriteLifecycle(renderer::ProviderStartup& startup)
 	bool const directWriteHooked = HookDWriteFactoryEntry(DWFactory, &startup);
 	renderer::ProcessHookCoordinator().InstallDemand(
 		renderer::HookCapability::direct2D, D2D1Factory,
-		hook_demand_D2D1CreateFactory);
+		hook_demand_D2D1CreateFactory, true, 0, &startup);
 	renderer::ProcessHookCoordinator().InstallDemand(
 		renderer::HookCapability::direct2D, D2D1Device,
-		hook_demand_D2D1CreateDevice);
+		hook_demand_D2D1CreateDevice, true, 0, &startup);
 	renderer::ProcessHookCoordinator().InstallDemand(
 		renderer::HookCapability::direct2D, D2D1Context,
-		hook_demand_D2D1CreateDeviceContext);
+		hook_demand_D2D1CreateDeviceContext, true, 0, &startup);
 	// A factory can pre-exist only when DirectWrite was mapped before injection;
 	// eager creation in every process exhausted field memory.
 	if (DWFactory != nullptr &&

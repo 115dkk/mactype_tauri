@@ -850,6 +850,30 @@ int wmain(int argc, WCHAR** argv)
                 DWRITE_E_FILEFORMAT,
             "a weight advertisement without OS/2 must fail closed");
 
+    auto const shared = [&source](UINT16 extra) {
+        std::size_t const directory = 12 + Read16(source, 4) * std::size_t{16};
+        std::size_t const grown = extra * std::size_t{16};
+        std::vector<BYTE> result = source;
+        for (std::size_t record = 12; record < directory; record += 16)
+            sfnt::WriteU32(result, record + 8, static_cast<UINT32>(Read32(source, record + 8) + grown));
+        result.insert(result.begin() + directory, grown, 0);
+        for (UINT16 index = 0; index < extra; ++index) {
+            std::size_t const record = directory + index * std::size_t{16};
+            sfnt::WriteU32(result, record, 0x7A000000U + index);
+            sfnt::WriteU32(result, record + 8, static_cast<UINT32>(directory + grown));
+            sfnt::WriteU32(result, record + 12, static_cast<UINT32>(source.size() - directory));
+        }
+        sfnt::WriteU16(result, 4, static_cast<UINT16>(Read16(source, 4) + extra));
+        return result;
+    };
+    Require(SUCCEEDED(font::BuildAliasedSfnt(
+                shared(1), 0, L"Alias", font::AliasOptions(), plain, identity)),
+            "two tables that share their bytes must still build");
+    Require(font::BuildAliasedSfnt(
+                shared(64), 0, L"Alias", font::AliasOptions(), plain, identity) ==
+                DWRITE_E_FILEFORMAT,
+            "a directory that repeats one span must not multiply the copy");
+
     std::vector<BYTE> const variableSource = VariableSfnt();
     font::AliasOptions pinned;
     pinned.axisValues = {

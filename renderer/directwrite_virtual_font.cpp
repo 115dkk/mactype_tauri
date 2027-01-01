@@ -646,6 +646,8 @@ HRESULT BuildAliasedSfnt(
 	std::vector<SfntTable> tables;
 	tables.reserve(face->TableCount());
 	bool rewroteVariable = false;
+	// EBDT/bdat and EBLC/bloc may share bytes, so a face copies each byte twice at most.
+	size_t copyBudget = source.size() * 2;
 	for (size_t index = 0; index < face->TableCount(); ++index)
 	{
 		auto const table = face->TableAt(index);
@@ -653,6 +655,9 @@ HRESULT BuildAliasedSfnt(
 			return DWRITE_E_FILEFORMAT;
 		if (table->tag == kTagDsig)
 			continue;
+		if (table->bytes.size() > copyBudget)
+			return DWRITE_E_FILEFORMAT;
+		copyBudget -= table->bytes.size();
 		tables.push_back({*table, {}});
 		if (table->tag != sfnt::kFvar || options.axisValues.empty())
 			continue;

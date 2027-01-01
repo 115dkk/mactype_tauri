@@ -25,10 +25,10 @@ jobs:
       - working-directory: control-center
         run: pnpm install --frozen-lockfile
       - working-directory: control-center
-        run: pnpm generate:settings
-      - name: Generate the native preview contract
+        run: pnpm generate:settings --check
+      - name: Check the native preview contract
         working-directory: control-center
-        run: pnpm generate:native-preview
+        run: pnpm generate:native-preview --check
       - working-directory: control-center
         run: pnpm test:i18n
       - run: node scripts/ci/Test-EventCatalog.mjs
@@ -38,8 +38,6 @@ jobs:
         run: pnpm test:settings
       - working-directory: control-center
         run: pnpm test:unity-catalog
-      - name: Verify generated settings sources are committed
-        run: git diff --exit-code -- control-center/src/generated/settings.ts control-center/src/generated/nativePreview.ts control-center/src-tauri/src/generated_settings.rs preview-helper/include/generated_settings.h preview-helper/include/generated_native_preview.h
       - name: Verify the preview helper protocol contract
         run: node scripts/ci/Test-PreviewProtocolDrift.mjs
       - working-directory: control-center

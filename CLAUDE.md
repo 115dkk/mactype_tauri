@@ -355,9 +355,10 @@ The skill folder is fork-only like this file: it never reaches
   which the rules above forbid. Never "fix" this by removing or reordering
   the `upstream` remote; pass the flag.
 - `pnpm` is not on PATH; use corepack (`corepack pnpm …`) or the shim dir.
-- `pnpm generate:settings`/`pnpm build` rewrite three generated files with
-  line-ending-only noise (`generated_settings.rs`, `generated/settings.ts`,
-  `generated_settings.h`) — `git checkout --` them before committing.
+- After changing `shared/settings-schema.json` or
+  `shared/native-preview-contract.json`, run `pnpm generate:settings` and
+  `pnpm generate:native-preview` and commit what they write; CI runs both with
+  `--check`.
 - i18n gate: every non-ASCII char in `ko.json` must exist in
   `control-center/src/assets/fonts/ko-glyphs.txt`; reword Korean strings to
   covered glyphs or regenerate the subset via

@@ -69,7 +69,7 @@ export function ConsoleOverview() {
           footer={<>
             <button className="button secondary" onClick={() => shell.operations.editInTuner()} type="button">{t("files.editInTuner")}</button>
             <span className="console-spacer" />
-            <SystemInjectionButton model={execution} />
+            <SystemInjectionButton inline model={execution} />
           </>}
           scroll={false}
           title={t("nav.execution")}

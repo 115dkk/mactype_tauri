@@ -169,12 +169,12 @@ export function ServicePackageNotice({ model }: PartProps) {
   );
 }
 
-export function SystemInjectionButton({ model }: PartProps) {
+export function SystemInjectionButton({ model, inline = false }: PartProps & { inline?: boolean }) {
   const { t } = useI18n();
   const { systemInjectionAction, runSystemInjectionAction } = model.service;
   return (
     <button
-      className={`button ${systemInjectionAction.intent === "stop" ? "secondary" : "primary"} system-injection-action`}
+      className={`button ${systemInjectionAction.intent === "stop" ? "secondary" : "primary"}${inline ? "" : " system-injection-action"}`}
       disabled={!systemInjectionAction.enabled}
       onClick={runSystemInjectionAction}
       type="button"

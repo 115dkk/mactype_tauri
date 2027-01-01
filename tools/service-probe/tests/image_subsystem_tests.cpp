@@ -111,6 +111,15 @@ int main()
         }
     };
     check(bytes.size(), true, "AMD64");
+    constexpr std::size_t distantPe = 0x12000;
+    bytes.insert(bytes.begin() + pe, distantPe - pe, 0);
+    Store<LONG>(bytes, 0x3c, distantPe);
+    check(bytes.size(), true, "AMD64 with PE header beyond 64 KiB");
+    Require(renderer::image_subsystem::Classify(image.c_str()) == ImageSubsystem::unavailable,
+            "subsystem admission must stay within the first 64 KiB");
+    check(bytes.size() - 1, false, "short distant optional header");
+    bytes.erase(bytes.begin() + pe, bytes.begin() + distantPe);
+    Store<LONG>(bytes, 0x3c, pe);
     check(0x3f, false, "short DOS header");
     check(pe + 6, false, "truncated after AMD64 machine");
     check(bytes.size() - 1, false, "short optional header");

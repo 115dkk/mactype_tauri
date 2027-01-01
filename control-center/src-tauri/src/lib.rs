@@ -12,6 +12,8 @@ fn gallery_cases() -> serde_json::Value {
 mod execution;
 mod fonts;
 mod generated_settings;
+#[cfg(test)]
+mod ipc_contract;
 mod machine_integration;
 mod preview;
 mod preview_studio;

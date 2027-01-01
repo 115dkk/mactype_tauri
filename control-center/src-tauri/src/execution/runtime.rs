@@ -22,6 +22,7 @@ pub(super) struct ActiveRuntime {
     pub(super) source_profile: PathBuf,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppliedProfile {

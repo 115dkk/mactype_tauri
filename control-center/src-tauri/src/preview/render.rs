@@ -48,6 +48,7 @@ struct RenderMetadata {
     engine: PreviewEngine,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PreviewResult {

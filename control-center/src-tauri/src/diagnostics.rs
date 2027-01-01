@@ -196,6 +196,7 @@ pub(crate) fn diagnostic_report(state: State<'_, PreviewState>) -> Result<String
     Ok(report)
 }
 
+#[cfg_attr(test, derive(Serialize))]
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct EventFilter {
@@ -204,6 +205,7 @@ pub(crate) struct EventFilter {
     since_unix_ms: Option<u64>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct EventSourceStatus {
@@ -217,6 +219,7 @@ pub(crate) struct EventSourceStatus {
     bytes: u64,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct EventLogSummary {

@@ -2,6 +2,7 @@ use super::helper::PreviewManager;
 use crate::installation_root;
 use serde::Serialize;
 
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[derive(Serialize)]
 pub(crate) struct Finding {
     pub(crate) label: String,
@@ -9,6 +10,7 @@ pub(crate) struct Finding {
     pub(crate) ok: bool,
 }
 
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InstallationStatus {

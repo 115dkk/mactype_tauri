@@ -64,6 +64,7 @@ pub enum TextEncoding {
     Windows1252,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BomKind {
@@ -73,6 +74,7 @@ pub enum BomKind {
     Utf16Be,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LineEnding {
@@ -144,6 +146,7 @@ struct ProfileDocument {
 #[derive(Default)]
 pub(crate) struct ProfileState(Mutex<Option<ProfileDocument>>);
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProfileEntry {
@@ -152,6 +155,7 @@ pub(crate) struct ProfileEntry {
     display_path: String,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProfileLocation {
@@ -160,6 +164,7 @@ pub enum ProfileLocation {
     External,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LegacyProfileCandidate {
@@ -168,6 +173,7 @@ pub(crate) struct LegacyProfileCandidate {
     source: String,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileSnapshot {
@@ -196,6 +202,7 @@ pub struct IndividualSetting {
     pub values: Vec<Option<i32>>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileLists {

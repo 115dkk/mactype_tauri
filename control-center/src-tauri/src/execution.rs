@@ -26,6 +26,7 @@ use session::{
     remove_session_target_impl,
 };
 
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RunProfilePublication {
@@ -34,6 +35,7 @@ pub enum RunProfilePublication {
     Unknown,
 }
 
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionStatus {
@@ -54,6 +56,7 @@ pub struct ExecutionStatus {
     pub session_targets: Vec<SessionTarget>,
 }
 
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepublishOutcome {

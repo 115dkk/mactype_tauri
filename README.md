@@ -4,6 +4,23 @@ MacType
 
 Better font rendering for Windows.
 
+About this branch
+------------------
+
+This is `codex/alpha-plus-dll`, a personal-use prerelease branch of the
+[115dkk/mactype_tauri](https://github.com/115dkk/mactype_tauri) fork. It adds
+the MacType Control Center, a Tauri desktop app, and an open-source service that
+loads MacType into new processes, and it changes the renderer itself. Nothing
+here is an official MacType release.
+
+- Download: [fork releases](https://github.com/115dkk/mactype_tauri/releases), the ones whose tag starts with `alpha-`
+- Build: [HOWTOBUILD.md](./HOWTOBUILD.md)
+- Terms and structure: [CONTEXT.md](./CONTEXT.md)
+- Report a problem with this branch in the fork, not upstream
+
+Everything below is the upstream project's README. Its download and build links
+lead to upstream MacType.
+
 Latest build
 ------------------
 

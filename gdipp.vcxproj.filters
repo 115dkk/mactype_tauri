@@ -328,9 +328,6 @@
     <ClInclude Include="renderer\EventLogging.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="renderer\wow64ext.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="renderer\crc32.h">
       <Filter>Header Files</Filter>
     </ClInclude>

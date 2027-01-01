@@ -5,7 +5,6 @@
 #include "child_process_relay.h"
 #include "ft.h"
 #include "fteng.h"
-#include "supinfo.h"
 #include "undocAPI.h"
 #include "freetype_raii.h"
 #include "engine_font.h"

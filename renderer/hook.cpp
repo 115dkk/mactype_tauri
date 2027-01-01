@@ -42,9 +42,6 @@ void WaitForDirectWriteHooksSettled(DWORD timeoutMs);
 #pragma comment(lib, "psapi.lib")
 #endif
 
-#ifndef _WIN64
-#include "wow64ext.h"
-#endif
 #ifdef INFINALITY
 #include <freetype/ftenv.h>
 #endif
@@ -665,9 +662,6 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 			if (!IsUnload) hook_initinternal();	//不加载的模块就不做任何事莵E
 			const bool processExcluded = IsProcessExcluded();
 			if (!processExcluded && !IsUnload) {
-#ifndef _WIN64
-				InitWow64ext();
-#endif
 				if (!FontLInit()) {
 					DebugOut(L"FreeType failed to initialize, exiting");
 					return FALSE;

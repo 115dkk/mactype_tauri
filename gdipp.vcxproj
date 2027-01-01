@@ -385,7 +385,6 @@
     <ClInclude Include="renderer\unity_font_hook_core.h" />
     <ClInclude Include="renderer\unity_font_selection_context.h" />
     <ClInclude Include="renderer\undocAPI.h" />
-    <ClInclude Include="renderer\wow64ext.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="renderer\gdidll.rc" />

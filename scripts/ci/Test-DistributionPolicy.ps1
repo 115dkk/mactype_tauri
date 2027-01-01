@@ -71,17 +71,8 @@ function Test-DistributionPolicy {
         $failures.Add('Installer does not contain the independent x86/x64 core set.')
     }
 
-    foreach ($machinePayloadToken in @(
-        '{#ServiceRuntimeRoot}',
-        '{app}\service-runtime',
-        'mactype-service-setup.exe',
-        'payload\manifest.json',
-        'payload\files\mactype-service.exe',
-        'payload\files\mactype-injector32.exe',
-        'payload\files\mactype-injector64.exe',
-        'payload\files\MacType.dll',
-        'payload\files\MacType64.dll'
-    )) {
+    $installerContract = Get-Content -LiteralPath (Join-Path $root 'shared\installer-contract.json') -Raw | ConvertFrom-Json
+    foreach ($machinePayloadToken in @('{#ServiceRuntimeRoot}', '{app}\service-runtime') + $installerContract.payload) {
         if (-not $installer.Contains($machinePayloadToken)) {
             $failures.Add("Installer does not stage the fixed open-service payload token: $machinePayloadToken")
         }

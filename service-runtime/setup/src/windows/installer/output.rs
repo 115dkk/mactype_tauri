@@ -53,3 +53,57 @@ impl crate::BootstrapBlocker {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::BootstrapBlocker::*;
+    use serde_json::{Value, from_str};
+
+    #[test]
+    fn installer_results_use_the_shared_outcomes_and_blockers() {
+        let contract: Value = from_str(include_str!(
+            "../../../../../shared/installer-contract.json"
+        ))
+        .unwrap();
+        let bootstrap = |outcome: BootstrapOutcome| {
+            from_str::<Value>(&outcome.to_json("bootstrap-install")).unwrap()
+        };
+        let uninstall = |outcome: UninstallOutcome| from_str::<Value>(&outcome.to_json()).unwrap();
+        let applied = bootstrap(BootstrapOutcome::Applied {
+            active_profile_digest: None,
+            preserved_existing_profile: false,
+            service_started: false,
+        });
+        assert_eq!(applied["ok"], true);
+        assert_eq!(applied["outcome"], contract["outcomes"][0]);
+        assert_eq!(
+            uninstall(UninstallOutcome::Removed)["outcome"],
+            contract["outcomes"][2]
+        );
+        assert_eq!(
+            uninstall(UninstallOutcome::AlreadyAbsent)["outcome"],
+            contract["outcomes"][3]
+        );
+        for reason in [
+            LegacyService,
+            LegacyTrayMode,
+            AppInit,
+            ForeignOpenService,
+            UnknownMachineState,
+            InconsistentOwnedState,
+        ] {
+            let token = &contract["reasons"][format!("{reason:?}")];
+            for output in [
+                bootstrap(BootstrapOutcome::SkippedBlocked {
+                    reason: reason.clone(),
+                }),
+                uninstall(UninstallOutcome::SkippedBlocked { reason }),
+            ] {
+                assert_eq!(output["ok"], true);
+                assert_eq!(output["outcome"], contract["outcomes"][1]);
+                assert_eq!(&output["reason"], token);
+            }
+        }
+    }
+}

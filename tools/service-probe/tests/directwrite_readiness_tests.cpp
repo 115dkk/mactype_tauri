@@ -1,4 +1,5 @@
 #include "../../../renderer/directwrite_readiness.h"
+#include "../../../renderer/directwrite_system_fonts.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -582,8 +583,60 @@ void TestModernCollectionCallsArePerThread()
         "another thread's count showed this thread's modern call");
 }
 
+void TestSystemFontAnswers()
+{
+    using namespace directwrite_system_fonts;
+    CComPtr<IDWriteFactory3> factory;
+    Require(SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED,
+        __uuidof(IDWriteFactory3), reinterpret_cast<IUnknown**>(&factory))), "isolated factory");
+    CComPtr<IDWriteFontSet> stock;
+    Require(SUCCEEDED(factory->GetSystemFontSet(&stock)), "native system font set");
+    CComPtr<IDWriteFontSetBuilder> builder;
+    CComPtr<IDWriteFontSet> empty;
+    Require(SUCCEEDED(factory->CreateFontSetBuilder(&builder)) &&
+        SUCCEEDED(builder->CreateFontSet(&empty)), "empty alias set");
+    void** const methods = *reinterpret_cast<void***>(factory.p);
+    auto original = std::bit_cast<HRESULT (WINAPI*)(IDWriteFactory3*, IDWriteFontSet**)>(
+        methods[Slots[Set3].index]);
+    int requests = 0;
+    auto resolve = [&](IDWriteFontSet* native, IDWriteFontSet** out) -> std::optional<HRESULT> {
+        Require(native->GetFontCount() == stock->GetFontCount(), "wrong native slot");
+        if (++requests == 1)
+            return std::nullopt;
+        return empty.CopyTo(out);
+    };
+    auto get = [&](IDWriteFontSet** out) {
+        return Answer(out, [&] { return original; },
+            [&](auto call, auto result) { return call(factory, result); }, resolve);
+    };
+    Require(get(nullptr) == E_POINTER && requests == 0, "null output reached resolver");
+    CComPtr<IDWriteFontSet> result;
+    Require(SUCCEEDED(get(&result)) && result && result->GetFontCount() == stock->GetFontCount(),
+        "unavailable alias lost native answer");
+    result.Release();
+    Require(SUCCEEDED(get(&result)) && result == empty && requests == 2, "alias not returned");
+
+    std::array<void*, 57> table{};
+    std::copy_n(methods, 40, table.begin());
+    auto const before = table;
+    Registry registry;
+    std::array<void*, Slots.size()> replacements{};
+    replacements.fill(&registry);
+    Require(registry.Patch({table.data(), table.data(), nullptr, nullptr}, replacements),
+        "optional factory interfaces were required");
+    Require(!registry.Patch({table.data(), table.data(), table.data(), nullptr}, replacements),
+        "missing factory6 target accepted");
+    Require(table[3] == &registry && table[35] == &registry && table[38] == &registry,
+        "rollback removed existing slots");
+    Require(registry.Restore(replacements) && table == before, "restore lost originals");
+    table[38] = nullptr;
+    Require(!registry.Patch({table.data(), table.data(), nullptr, nullptr}, replacements) &&
+        table[3] == before[3] && table[35] == before[35], "partial patch not rolled back");
+}
+
 int main()
 {
+    TestSystemFontAnswers();
     TestFailureRetrySchedule();
     TestFailedBuildRetryPolicy();
     TestNewestMatchingEntry();

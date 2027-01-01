@@ -201,6 +201,7 @@ add_renderer_test(directwrite-alias-policy-tests
 add_renderer_test(directwrite-readiness-tests
   tests/directwrite_readiness_tests.cpp
 )
+target_link_libraries(directwrite-readiness-tests PRIVATE dwrite)
 
 add_renderer_test(arrival-evidence-tests
   tests/arrival_evidence_tests.cpp

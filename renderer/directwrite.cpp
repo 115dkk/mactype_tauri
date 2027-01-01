@@ -3,6 +3,7 @@
 #include "directwrite_alias.h"
 #include "directwrite_fallback.h"
 #include "directwrite_readiness.h"
+#include "directwrite_system_fonts.h"
 #include "directwrite_virtual_font.h"
 #include "dynCodeHelper.h"
 #include "hookCounter.h"
@@ -1172,258 +1173,32 @@ void WINAPI IMPL_D2D1DeviceContext_SetTextRenderingParams(
 	ORIG_D2D1DeviceContext_SetTextRenderingParams(This, GetD2DRenderingParams(textRenderingParams));
 }
 
-HRESULT WINAPI IMPL_CreateDeviceContext(
-	ID2D1Device* This,
-	D2D1_DEVICE_CONTEXT_OPTIONS options,
-	ID2D1DeviceContext** deviceContext
-	) {
-	HRESULT hr = ORIG_CreateDeviceContext(
-		This,
-		options,
-		deviceContext
-		);
-	if (SUCCEEDED(hr)) {
-		HookRenderTarget(*deviceContext, D2D1_DEVICE_CONTEXT_CATEGORY);
-	}
-	MyDebug(L"IMPL_CreateDeviceContext hooked");
-	return hr;
+#define D2D_CREATION_ENTRIES(version, factory, device, contextMethod, context) \
+HRESULT WINAPI IMPL_CreateDevice##version(factory* self, IDXGIDevice* dxgi, device** out) \
+{ \
+	HRESULT const hr = ORIG_CreateDevice##version(self, dxgi, out); \
+	if (SUCCEEDED(hr)) \
+		HookDevice(*out); \
+	MyDebug(L"IMPL_CreateDevice" #version L" hooked"); \
+	return hr; \
+} \
+HRESULT WINAPI IMPL_##contextMethod(device* self, D2D1_DEVICE_CONTEXT_OPTIONS options, context** out) \
+{ \
+	HRESULT const hr = ORIG_##contextMethod(self, options, out); \
+	if (SUCCEEDED(hr)) \
+		HookRenderTarget(*out, D2D1_DEVICE_CONTEXT_CATEGORY); \
+	MyDebug(L"IMPL_" #contextMethod L" hooked"); \
+	return hr; \
 }
 
-HRESULT WINAPI IMPL_CreateDeviceContext2(
-	ID2D1Device1* This,
-	D2D1_DEVICE_CONTEXT_OPTIONS options,
-	ID2D1DeviceContext1** deviceContext1
-	) {
-	HRESULT hr = ORIG_CreateDeviceContext2(
-		This,
-		options,
-		deviceContext1
-		);
-	if (SUCCEEDED(hr)) {
-		HookRenderTarget(*deviceContext1, D2D1_DEVICE_CONTEXT_CATEGORY);
-	}
-	MyDebug(L"IMPL_CreateDeviceContext2 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDeviceContext3(
-	ID2D1Device2* This,
-	D2D1_DEVICE_CONTEXT_OPTIONS options,
-	ID2D1DeviceContext2** deviceContext2
-	) {
-	HRESULT hr = ORIG_CreateDeviceContext3(
-		This,
-		options,
-		deviceContext2
-		);
-	if (SUCCEEDED(hr)) {
-		HookRenderTarget(*deviceContext2, D2D1_DEVICE_CONTEXT_CATEGORY);
-	}
-	MyDebug(L"IMPL_CreateDeviceContext3 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDeviceContext4(
-	ID2D1Device3* This,
-	D2D1_DEVICE_CONTEXT_OPTIONS options,
-	ID2D1DeviceContext3** deviceContext2
-	) {
-	HRESULT hr = ORIG_CreateDeviceContext4(
-		This,
-		options,
-		deviceContext2
-		);
-	if (SUCCEEDED(hr)) {
-		HookRenderTarget(*deviceContext2, D2D1_DEVICE_CONTEXT_CATEGORY);
-	}
-	MyDebug(L"IMPL_CreateDeviceContext4 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDeviceContext5(
-	ID2D1Device4* This,
-	D2D1_DEVICE_CONTEXT_OPTIONS options,
-	ID2D1DeviceContext4** deviceContext
-	) {
-	HRESULT hr = ORIG_CreateDeviceContext5(
-		This,
-		options,
-		deviceContext
-		);
-	if (SUCCEEDED(hr)) {
-		HookRenderTarget(*deviceContext, D2D1_DEVICE_CONTEXT_CATEGORY);
-	}
-	MyDebug(L"IMPL_CreateDeviceContext5 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDeviceContext6(
-	ID2D1Device5* This,
-	D2D1_DEVICE_CONTEXT_OPTIONS options,
-	ID2D1DeviceContext5** deviceContext
-	) {
-	HRESULT hr = ORIG_CreateDeviceContext6(
-		This,
-		options,
-		deviceContext
-		);
-	if (SUCCEEDED(hr)) {
-		HookRenderTarget(*deviceContext, D2D1_DEVICE_CONTEXT_CATEGORY);
-	}
-	MyDebug(L"IMPL_CreateDeviceContext6 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDeviceContext7(
-	ID2D1Device6* This,
-	D2D1_DEVICE_CONTEXT_OPTIONS options,
-	ID2D1DeviceContext6** deviceContext
-	) {
-	HRESULT hr = ORIG_CreateDeviceContext7(
-		This,
-		options,
-		deviceContext
-		);
-	if (SUCCEEDED(hr)) {
-		HookRenderTarget(*deviceContext, D2D1_DEVICE_CONTEXT_CATEGORY);
-	}
-	MyDebug(L"IMPL_CreateDeviceContext7 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDevice1(
-	ID2D1Factory1* This,
-	IDXGIDevice* dxgiDevice,
-	ID2D1Device** d2dDevice
-	) {
-	HRESULT hr = ORIG_CreateDevice1(
-		This,
-		dxgiDevice,
-		d2dDevice
-		);
-	if (SUCCEEDED(hr)) {
-		HookDevice(*d2dDevice);
-	}
-	MyDebug(L"IMPL_CreateDevice1 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDevice2(
-	ID2D1Factory2* This,
-	IDXGIDevice* dxgiDevice,
-	ID2D1Device1** d2dDevice1
-	){
-	HRESULT hr = ORIG_CreateDevice2(
-		This,
-		dxgiDevice,
-		d2dDevice1
-		);
-	if (SUCCEEDED(hr)) {
-		HookDevice(*d2dDevice1);
-	}
-	MyDebug(L"IMPL_CreateDevice2 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDevice3(
-	ID2D1Factory3* This,
-	IDXGIDevice* dxgiDevice,
-	ID2D1Device2** d2dDevice2
-	){
-	HRESULT hr = ORIG_CreateDevice3(
-		This,
-		dxgiDevice,
-		d2dDevice2
-		);
-	if (SUCCEEDED(hr)) {
-		HookDevice(*d2dDevice2);
-	}
-	MyDebug(L"IMPL_CreateDevice3 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDevice4(
-	ID2D1Factory4* This,
-	IDXGIDevice* dxgiDevice,
-	ID2D1Device3** d2dDevice3
-	){
-	HRESULT hr = ORIG_CreateDevice4(
-		This,
-		dxgiDevice,
-		d2dDevice3
-		);
-	if (SUCCEEDED(hr)) {
-		HookDevice(*d2dDevice3);
-	}
-	MyDebug(L"IMPL_CreateDevice4 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDevice5(
-	ID2D1Factory5* This,
-	IDXGIDevice* dxgiDevice,
-	ID2D1Device4** d2dDevice4
-	){
-	HRESULT hr = ORIG_CreateDevice5(
-		This,
-		dxgiDevice,
-		d2dDevice4
-		);
-	if (SUCCEEDED(hr)) {
-		HookDevice(*d2dDevice4);
-	}
-	MyDebug(L"IMPL_CreateDevice5 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDevice6(
-	ID2D1Factory6* This,
-	IDXGIDevice* dxgiDevice,
-	ID2D1Device5** d2dDevice5
-	){
-	HRESULT hr = ORIG_CreateDevice6(
-		This,
-		dxgiDevice,
-		d2dDevice5
-		);
-	if (SUCCEEDED(hr)) {
-		HookDevice(*d2dDevice5);
-	}
-	MyDebug(L"IMPL_CreateDevice6 hooked");
-	return hr;
-}
-
-HRESULT WINAPI IMPL_CreateDevice7(
-	ID2D1Factory7* This,
-	IDXGIDevice* dxgiDevice,
-	ID2D1Device6** d2dDevice6
-	){
-	HRESULT hr = ORIG_CreateDevice7(
-		This,
-		dxgiDevice,
-		d2dDevice6
-		);
-	if (SUCCEEDED(hr)) {
-		HookDevice(*d2dDevice6);
-	}
-	MyDebug(L"IMPL_CreateDevice7 hooked");
-	return hr;
-}
-
-using FactoryGetSystemFontCollectionMethod = HRESULT (WINAPI *)(
-	IDWriteFactory*, IDWriteFontCollection**, BOOL);
-using Factory3GetSystemFontSetMethod = HRESULT (WINAPI *)(
-	IDWriteFactory3*, IDWriteFontSet**);
-using Factory3GetSystemFontCollectionMethod = HRESULT (WINAPI *)(
-	IDWriteFactory3*, BOOL, IDWriteFontCollection1**, BOOL);
-using Factory6GetSystemFontSetMethod = HRESULT (WINAPI *)(
-	IDWriteFactory6*, BOOL, IDWriteFontSet1**);
-using Factory6GetSystemFontCollectionMethod = HRESULT (WINAPI *)(
-	IDWriteFactory6*, BOOL, DWRITE_FONT_FAMILY_MODEL, IDWriteFontCollection2**);
-using Factory7GetSystemFontSetMethod = HRESULT (WINAPI *)(
-	IDWriteFactory7Compat*, BOOL, IDWriteFontSet2Compat**);
-using Factory7GetSystemFontCollectionMethod = HRESULT (WINAPI *)(
-	IDWriteFactory7Compat*, BOOL, DWRITE_FONT_FAMILY_MODEL, IDWriteFontCollection3Compat**);
+D2D_CREATION_ENTRIES(1, ID2D1Factory1, ID2D1Device, CreateDeviceContext, ID2D1DeviceContext)
+D2D_CREATION_ENTRIES(2, ID2D1Factory2, ID2D1Device1, CreateDeviceContext2, ID2D1DeviceContext1)
+D2D_CREATION_ENTRIES(3, ID2D1Factory3, ID2D1Device2, CreateDeviceContext3, ID2D1DeviceContext2)
+D2D_CREATION_ENTRIES(4, ID2D1Factory4, ID2D1Device3, CreateDeviceContext4, ID2D1DeviceContext3)
+D2D_CREATION_ENTRIES(5, ID2D1Factory5, ID2D1Device4, CreateDeviceContext5, ID2D1DeviceContext4)
+D2D_CREATION_ENTRIES(6, ID2D1Factory6, ID2D1Device5, CreateDeviceContext6, ID2D1DeviceContext5)
+D2D_CREATION_ENTRIES(7, ID2D1Factory7, ID2D1Device6, CreateDeviceContext7, ID2D1DeviceContext6)
+#undef D2D_CREATION_ENTRIES
 
 HRESULT WINAPI IMPL_Factory_GetSystemFontCollection(
 	IDWriteFactory*, IDWriteFontCollection**, BOOL);
@@ -1442,34 +1217,15 @@ HRESULT WINAPI IMPL_Factory7_GetSystemFontCollection(
 
 namespace {
 
-// IUnknown occupies slots 0-2; Factory, Factory1, Factory2, Factory3,
-// Factory4, Factory5, Factory6, and Factory7 end at 23, 25, 30, 39, 42,
-// 47, 54, and 56 respectively in dwrite_3.h.
-constexpr size_t kFactoryGetSystemFontCollectionSlot = 3;
-constexpr size_t kFactory3GetSystemFontSetSlot = 35;
-constexpr size_t kFactory3GetSystemFontCollectionSlot = 38;
-constexpr size_t kFactory6GetSystemFontSetSlot = 50;
-constexpr size_t kFactory6GetSystemFontCollectionSlot = 51;
-constexpr size_t kFactory7GetSystemFontSetSlot = 55;
-constexpr size_t kFactory7GetSystemFontCollectionSlot = 56;
-
-struct FactoryAliasVtableHooks
-{
-	void** vtable = nullptr;
-	FactoryGetSystemFontCollectionMethod getSystemFontCollection = nullptr;
-	Factory3GetSystemFontSetMethod getSystemFontSet = nullptr;
-	Factory3GetSystemFontCollectionMethod getModernSystemFontCollection = nullptr;
-	Factory6GetSystemFontSetMethod getSystemFontSet1 = nullptr;
-	Factory6GetSystemFontCollectionMethod getSystemFontCollection2 = nullptr;
-	Factory7GetSystemFontSetMethod getSystemFontSet2 = nullptr;
-	Factory7GetSystemFontCollectionMethod getSystemFontCollection3 = nullptr;
-	bool getSystemFontCollectionPatched = false;
-	bool getSystemFontSetPatched = false;
-	bool getModernSystemFontCollectionPatched = false;
-	bool getSystemFontSet1Patched = false;
-	bool getSystemFontCollection2Patched = false;
-	bool getSystemFontSet2Patched = false;
-	bool getSystemFontCollection3Patched = false;
+namespace fonts = directwrite_system_fonts;
+const fonts::Methods factoryEntries{
+	std::bit_cast<void*>(&IMPL_Factory_GetSystemFontCollection),
+	std::bit_cast<void*>(&IMPL_Factory3_GetSystemFontSet),
+	std::bit_cast<void*>(&IMPL_Factory3_GetSystemFontCollection),
+	std::bit_cast<void*>(&IMPL_Factory6_GetSystemFontSet),
+	std::bit_cast<void*>(&IMPL_Factory6_GetSystemFontCollection),
+	std::bit_cast<void*>(&IMPL_Factory7_GetSystemFontSet),
+	std::bit_cast<void*>(&IMPL_Factory7_GetSystemFontCollection)
 };
 
 struct FactoryAliasSource
@@ -1491,10 +1247,9 @@ std::mutex& GetFactoryAliasVtableMutex()
 	return *mutex;
 }
 
-std::vector<FactoryAliasVtableHooks>& GetFactoryAliasVtableRegistry()
+fonts::Registry& GetFactoryAliasVtableRegistry()
 {
-	static std::vector<FactoryAliasVtableHooks>* registry =
-		new std::vector<FactoryAliasVtableHooks>;
+	static auto* registry = new fonts::Registry;
 	return *registry;
 }
 
@@ -1637,96 +1392,6 @@ void RefreshFactoryAliasSource(
 			factory, systemSet, publishedRevision);
 }
 
-FactoryAliasVtableHooks& GetOrAddFactoryAliasVtable(void** vtable)
-{
-	auto& registry = GetFactoryAliasVtableRegistry();
-	for (FactoryAliasVtableHooks& hooks : registry)
-	{
-		if (hooks.vtable == vtable)
-			return hooks;
-	}
-	registry.emplace_back();
-	registry.back().vtable = vtable;
-	return registry.back();
-}
-
-template <typename Method>
-void* MethodAddress(Method method) noexcept
-{
-	void* address = nullptr;
-	SetPointerValue(address, method);
-	return address;
-}
-
-template <typename Method>
-bool PatchFactoryVtableMethod(
-	FactoryAliasVtableHooks& hooks,
-	size_t slot,
-	Method replacement,
-	Method& original,
-	bool& patched)
-{
-	if (hooks.vtable == nullptr)
-		return false;
-	void** const entry = hooks.vtable + slot;
-	void* const replacementAddress = MethodAddress(replacement);
-	if (patched)
-		return *entry == replacementAddress;
-
-	void* const originalAddress = *entry;
-	if (originalAddress == nullptr || originalAddress == replacementAddress)
-		return false;
-	SetPointerValue(original, originalAddress);
-
-	auto protection = renderer_raii::PageProtection::TrySet(
-		entry, sizeof(*entry), PAGE_READWRITE);
-	if (!protection)
-	{
-		original = nullptr;
-		return false;
-	}
-	InterlockedExchangePointer(
-		reinterpret_cast<PVOID*>(entry), replacementAddress);
-	if (!protection.restore())
-	{
-		InterlockedExchangePointer(
-			reinterpret_cast<PVOID*>(entry), originalAddress);
-		original = nullptr;
-		return false;
-	}
-	patched = true;
-	return true;
-}
-
-template <typename Method>
-void RestoreFactoryVtableMethod(
-	FactoryAliasVtableHooks& hooks,
-	size_t slot,
-	Method replacement,
-	Method original,
-	bool& patched) noexcept
-{
-	if (!patched || hooks.vtable == nullptr || original == nullptr)
-		return;
-	void** const entry = hooks.vtable + slot;
-	void* const replacementAddress = MethodAddress(replacement);
-	void* const originalAddress = MethodAddress(original);
-	if (*entry != replacementAddress)
-	{
-		patched = false;
-		return;
-	}
-
-	auto protection = renderer_raii::PageProtection::TrySet(
-		entry, sizeof(*entry), PAGE_READWRITE);
-	if (!protection)
-		return;
-	InterlockedExchangePointer(
-		reinterpret_cast<PVOID*>(entry), originalAddress);
-	if (protection.restore())
-		patched = false;
-}
-
 bool PatchFactoryAliasVtables(
 	IDWriteFactory* factory,
 	IDWriteFactory3* factory3)
@@ -1752,226 +1417,17 @@ bool PatchFactoryAliasVtables(
 	auto installation = renderer::ProcessHookCoordinator().TryAdmitInstallation();
 	if (!installation)
 		return false;
-	GetOrAddFactoryAliasVtable(factoryVtable);
-	GetOrAddFactoryAliasVtable(factory3Vtable);
-	if (factory6Vtable != nullptr)
-		GetOrAddFactoryAliasVtable(factory6Vtable);
-	if (factory7Vtable != nullptr)
-		GetOrAddFactoryAliasVtable(factory7Vtable);
-	FactoryAliasVtableHooks& factoryHooks =
-		GetOrAddFactoryAliasVtable(factoryVtable);
-	FactoryAliasVtableHooks& factory3Hooks =
-		GetOrAddFactoryAliasVtable(factory3Vtable);
-	FactoryAliasVtableHooks* const factory6Hooks = factory6Vtable == nullptr ?
-		nullptr : &GetOrAddFactoryAliasVtable(factory6Vtable);
-	FactoryAliasVtableHooks* const factory7Hooks = factory7Vtable == nullptr ?
-		nullptr : &GetOrAddFactoryAliasVtable(factory7Vtable);
-	bool const baseWasPatched = factoryHooks.getSystemFontCollectionPatched;
-	bool const setWasPatched = factory3Hooks.getSystemFontSetPatched;
-	bool const modernWasPatched =
-		factory3Hooks.getModernSystemFontCollectionPatched;
-	bool const set1WasPatched = factory6Hooks != nullptr &&
-		factory6Hooks->getSystemFontSet1Patched;
-	bool const collection2WasPatched = factory6Hooks != nullptr &&
-		factory6Hooks->getSystemFontCollection2Patched;
-	bool const set2WasPatched = factory7Hooks != nullptr &&
-		factory7Hooks->getSystemFontSet2Patched;
-	bool const collection3WasPatched = factory7Hooks != nullptr &&
-		factory7Hooks->getSystemFontCollection3Patched;
-	bool const patched = PatchFactoryVtableMethod(
-			factoryHooks,
-			kFactoryGetSystemFontCollectionSlot,
-			&IMPL_Factory_GetSystemFontCollection,
-			factoryHooks.getSystemFontCollection,
-			factoryHooks.getSystemFontCollectionPatched) &&
-		PatchFactoryVtableMethod(
-			factory3Hooks,
-			kFactory3GetSystemFontSetSlot,
-			&IMPL_Factory3_GetSystemFontSet,
-			factory3Hooks.getSystemFontSet,
-			factory3Hooks.getSystemFontSetPatched) &&
-		PatchFactoryVtableMethod(
-			factory3Hooks,
-			kFactory3GetSystemFontCollectionSlot,
-			&IMPL_Factory3_GetSystemFontCollection,
-			factory3Hooks.getModernSystemFontCollection,
-			factory3Hooks.getModernSystemFontCollectionPatched) &&
-		(factory6Hooks == nullptr ||
-			(PatchFactoryVtableMethod(
-				*factory6Hooks,
-				kFactory6GetSystemFontSetSlot,
-				&IMPL_Factory6_GetSystemFontSet,
-				factory6Hooks->getSystemFontSet1,
-				factory6Hooks->getSystemFontSet1Patched) &&
-			PatchFactoryVtableMethod(
-				*factory6Hooks,
-				kFactory6GetSystemFontCollectionSlot,
-				&IMPL_Factory6_GetSystemFontCollection,
-				factory6Hooks->getSystemFontCollection2,
-				factory6Hooks->getSystemFontCollection2Patched))) &&
-		(factory7Hooks == nullptr ||
-			(PatchFactoryVtableMethod(
-				*factory7Hooks,
-				kFactory7GetSystemFontSetSlot,
-				&IMPL_Factory7_GetSystemFontSet,
-				factory7Hooks->getSystemFontSet2,
-				factory7Hooks->getSystemFontSet2Patched) &&
-			PatchFactoryVtableMethod(
-				*factory7Hooks,
-				kFactory7GetSystemFontCollectionSlot,
-				&IMPL_Factory7_GetSystemFontCollection,
-				factory7Hooks->getSystemFontCollection3,
-				factory7Hooks->getSystemFontCollection3Patched)));
-	if (patched)
-		return true;
-
-	if (factory7Hooks != nullptr && !collection3WasPatched)
-		RestoreFactoryVtableMethod(
-			*factory7Hooks,
-			kFactory7GetSystemFontCollectionSlot,
-			&IMPL_Factory7_GetSystemFontCollection,
-			factory7Hooks->getSystemFontCollection3,
-			factory7Hooks->getSystemFontCollection3Patched);
-	if (factory7Hooks != nullptr && !set2WasPatched)
-		RestoreFactoryVtableMethod(
-			*factory7Hooks,
-			kFactory7GetSystemFontSetSlot,
-			&IMPL_Factory7_GetSystemFontSet,
-			factory7Hooks->getSystemFontSet2,
-			factory7Hooks->getSystemFontSet2Patched);
-	if (factory6Hooks != nullptr && !collection2WasPatched)
-		RestoreFactoryVtableMethod(
-			*factory6Hooks,
-			kFactory6GetSystemFontCollectionSlot,
-			&IMPL_Factory6_GetSystemFontCollection,
-			factory6Hooks->getSystemFontCollection2,
-			factory6Hooks->getSystemFontCollection2Patched);
-	if (factory6Hooks != nullptr && !set1WasPatched)
-		RestoreFactoryVtableMethod(
-			*factory6Hooks,
-			kFactory6GetSystemFontSetSlot,
-			&IMPL_Factory6_GetSystemFontSet,
-			factory6Hooks->getSystemFontSet1,
-			factory6Hooks->getSystemFontSet1Patched);
-	if (!modernWasPatched)
-		RestoreFactoryVtableMethod(
-			factory3Hooks,
-			kFactory3GetSystemFontCollectionSlot,
-			&IMPL_Factory3_GetSystemFontCollection,
-			factory3Hooks.getModernSystemFontCollection,
-			factory3Hooks.getModernSystemFontCollectionPatched);
-	if (!setWasPatched)
-		RestoreFactoryVtableMethod(
-			factory3Hooks,
-			kFactory3GetSystemFontSetSlot,
-			&IMPL_Factory3_GetSystemFontSet,
-			factory3Hooks.getSystemFontSet,
-			factory3Hooks.getSystemFontSetPatched);
-	if (!baseWasPatched)
-		RestoreFactoryVtableMethod(
-			factoryHooks,
-			kFactoryGetSystemFontCollectionSlot,
-			&IMPL_Factory_GetSystemFontCollection,
-			factoryHooks.getSystemFontCollection,
-			factoryHooks.getSystemFontCollectionPatched);
-	return false;
+	return GetFactoryAliasVtableRegistry().Patch(
+		{factoryVtable, factory3Vtable, factory6Vtable, factory7Vtable}, factoryEntries);
 }
 
-FactoryGetSystemFontCollectionMethod GetOriginalSystemFontCollection(
-	IDWriteFactory* factory)
+template<class Method>
+Method OriginalFactoryMethod(void* factory, fonts::MethodId id, Method)
 {
 	void** const vtable = factory == nullptr ? nullptr :
 		*reinterpret_cast<void***>(factory);
 	std::scoped_lock lock(GetFactoryAliasVtableMutex());
-	for (FactoryAliasVtableHooks const& hooks : GetFactoryAliasVtableRegistry())
-	{
-		if (hooks.vtable == vtable)
-			return hooks.getSystemFontCollection;
-	}
-	return nullptr;
-}
-
-Factory3GetSystemFontSetMethod GetOriginalSystemFontSet(IDWriteFactory3* factory)
-{
-	void** const vtable = factory == nullptr ? nullptr :
-		*reinterpret_cast<void***>(factory);
-	std::scoped_lock lock(GetFactoryAliasVtableMutex());
-	for (FactoryAliasVtableHooks const& hooks : GetFactoryAliasVtableRegistry())
-	{
-		if (hooks.vtable == vtable)
-			return hooks.getSystemFontSet;
-	}
-	return nullptr;
-}
-
-Factory3GetSystemFontCollectionMethod GetOriginalModernSystemFontCollection(
-	IDWriteFactory3* factory)
-{
-	void** const vtable = factory == nullptr ? nullptr :
-		*reinterpret_cast<void***>(factory);
-	std::scoped_lock lock(GetFactoryAliasVtableMutex());
-	for (FactoryAliasVtableHooks const& hooks : GetFactoryAliasVtableRegistry())
-	{
-		if (hooks.vtable == vtable)
-			return hooks.getModernSystemFontCollection;
-	}
-	return nullptr;
-}
-
-Factory6GetSystemFontSetMethod GetOriginalFactory6SystemFontSet(
-	IDWriteFactory6* factory)
-{
-	void** const vtable = factory == nullptr ? nullptr :
-		*reinterpret_cast<void***>(factory);
-	std::scoped_lock lock(GetFactoryAliasVtableMutex());
-	for (FactoryAliasVtableHooks const& hooks : GetFactoryAliasVtableRegistry())
-	{
-		if (hooks.vtable == vtable)
-			return hooks.getSystemFontSet1;
-	}
-	return nullptr;
-}
-
-Factory6GetSystemFontCollectionMethod GetOriginalFactory6SystemFontCollection(
-	IDWriteFactory6* factory)
-{
-	void** const vtable = factory == nullptr ? nullptr :
-		*reinterpret_cast<void***>(factory);
-	std::scoped_lock lock(GetFactoryAliasVtableMutex());
-	for (FactoryAliasVtableHooks const& hooks : GetFactoryAliasVtableRegistry())
-	{
-		if (hooks.vtable == vtable)
-			return hooks.getSystemFontCollection2;
-	}
-	return nullptr;
-}
-
-Factory7GetSystemFontSetMethod GetOriginalFactory7SystemFontSet(
-	IDWriteFactory7Compat* factory)
-{
-	void** const vtable = factory == nullptr ? nullptr :
-		*reinterpret_cast<void***>(factory);
-	std::scoped_lock lock(GetFactoryAliasVtableMutex());
-	for (FactoryAliasVtableHooks const& hooks : GetFactoryAliasVtableRegistry())
-	{
-		if (hooks.vtable == vtable)
-			return hooks.getSystemFontSet2;
-	}
-	return nullptr;
-}
-
-Factory7GetSystemFontCollectionMethod GetOriginalFactory7SystemFontCollection(
-	IDWriteFactory7Compat* factory)
-{
-	void** const vtable = factory == nullptr ? nullptr :
-		*reinterpret_cast<void***>(factory);
-	std::scoped_lock lock(GetFactoryAliasVtableMutex());
-	for (FactoryAliasVtableHooks const& hooks : GetFactoryAliasVtableRegistry())
-	{
-		if (hooks.vtable == vtable)
-			return hooks.getSystemFontCollection3;
-	}
-	return nullptr;
+	return std::bit_cast<Method>(GetFactoryAliasVtableRegistry().Original(vtable, id));
 }
 
 CComPtr<IDWriteFontSet> EstablishFactoryAliasSource(
@@ -1988,8 +1444,7 @@ CComPtr<IDWriteFontSet> EstablishFactoryAliasSource(
 			return GetFactoryAliasSource(owner);
 		},
 		[factory3](IDWriteFactory*, CComPtr<IDWriteFontSet>& acquired) {
-			Factory3GetSystemFontSetMethod const original =
-				GetOriginalSystemFontSet(factory3);
+			auto const original = OriginalFactoryMethod(factory3, fonts::Set3, &IMPL_Factory3_GetSystemFontSet);
 			return original != nullptr &&
 				SUCCEEDED(original(factory3, &acquired)) && acquired != nullptr;
 		},
@@ -2029,8 +1484,7 @@ directwrite_alias::BuildStatus GetCanonicalFactoryAliases(
 	CComPtr<IDWriteFontCollection> systemCollection = suppliedCollection;
 	if (systemCollection == nullptr)
 	{
-		FactoryGetSystemFontCollectionMethod const original =
-			GetOriginalSystemFontCollection(factory);
+		auto const original = OriginalFactoryMethod(factory.p, fonts::Collection, &IMPL_Factory_GetSystemFontCollection);
 		if (original != nullptr)
 			original(factory, &systemCollection, FALSE);
 	}
@@ -2046,8 +1500,7 @@ bool CaptureFactoryAliasSource(IDWriteFactory* factory)
 	if (factory == nullptr)
 		return false;
 	CComPtr<IDWriteFontCollection> systemCollection;
-	FactoryGetSystemFontCollectionMethod const original =
-		GetOriginalSystemFontCollection(factory);
+	auto const original = OriginalFactoryMethod(factory, fonts::Collection, &IMPL_Factory_GetSystemFontCollection);
 	HRESULT const result = original == nullptr ?
 		factory->GetSystemFontCollection(&systemCollection, FALSE) :
 		original(factory, &systemCollection, FALSE);
@@ -2074,66 +1527,7 @@ bool CaptureFactoryAliasSource(IDWriteFactory* factory)
 bool RestoreFactoryAliasVtables() noexcept
 {
 	std::scoped_lock lock(GetFactoryAliasVtableMutex());
-	std::vector<FactoryAliasVtableHooks>& registry =
-		GetFactoryAliasVtableRegistry();
-	for (FactoryAliasVtableHooks& hooks : registry)
-		RestoreFactoryVtableMethod(
-			hooks,
-			kFactory7GetSystemFontCollectionSlot,
-			&IMPL_Factory7_GetSystemFontCollection,
-			hooks.getSystemFontCollection3,
-			hooks.getSystemFontCollection3Patched);
-	for (FactoryAliasVtableHooks& hooks : registry)
-		RestoreFactoryVtableMethod(
-			hooks,
-			kFactory7GetSystemFontSetSlot,
-			&IMPL_Factory7_GetSystemFontSet,
-			hooks.getSystemFontSet2,
-			hooks.getSystemFontSet2Patched);
-	for (FactoryAliasVtableHooks& hooks : registry)
-		RestoreFactoryVtableMethod(
-			hooks,
-			kFactory6GetSystemFontCollectionSlot,
-			&IMPL_Factory6_GetSystemFontCollection,
-			hooks.getSystemFontCollection2,
-			hooks.getSystemFontCollection2Patched);
-	for (FactoryAliasVtableHooks& hooks : registry)
-		RestoreFactoryVtableMethod(
-			hooks,
-			kFactory6GetSystemFontSetSlot,
-			&IMPL_Factory6_GetSystemFontSet,
-			hooks.getSystemFontSet1,
-			hooks.getSystemFontSet1Patched);
-	for (FactoryAliasVtableHooks& hooks : registry)
-		RestoreFactoryVtableMethod(
-			hooks,
-			kFactory3GetSystemFontCollectionSlot,
-			&IMPL_Factory3_GetSystemFontCollection,
-			hooks.getModernSystemFontCollection,
-			hooks.getModernSystemFontCollectionPatched);
-	for (FactoryAliasVtableHooks& hooks : registry)
-		RestoreFactoryVtableMethod(
-			hooks,
-			kFactory3GetSystemFontSetSlot,
-			&IMPL_Factory3_GetSystemFontSet,
-			hooks.getSystemFontSet,
-			hooks.getSystemFontSetPatched);
-	for (FactoryAliasVtableHooks& hooks : registry)
-		RestoreFactoryVtableMethod(
-			hooks,
-			kFactoryGetSystemFontCollectionSlot,
-			&IMPL_Factory_GetSystemFontCollection,
-			hooks.getSystemFontCollection,
-			hooks.getSystemFontCollectionPatched);
-	for (auto const& hooks : registry)
-	{
-		if (hooks.getSystemFontCollectionPatched || hooks.getSystemFontSetPatched ||
-			hooks.getModernSystemFontCollectionPatched || hooks.getSystemFontSet1Patched ||
-			hooks.getSystemFontCollection2Patched || hooks.getSystemFontSet2Patched ||
-			hooks.getSystemFontCollection3Patched)
-			return false;
-	}
-	return true;
+	return GetFactoryAliasVtableRegistry().Restore(factoryEntries);
 }
 
 void ClearFactoryAliasSources() noexcept
@@ -3062,105 +2456,142 @@ static void SignalTypographicCollectionResult(
 	}
 }
 
-HRESULT WINAPI IMPL_Factory_GetSystemFontCollection(
-	IDWriteFactory* self,
-	IDWriteFontCollection** fontCollection,
-	BOOL checkForUpdates)
+template<class Factory, class Output, class Method>
+HRESULT SystemFontAnswer(Factory* self, Output** out, fonts::MethodId id, Method hook,
+	WCHAR const* called, WCHAR const* returned, BOOL downloadable, BOOL updates = FALSE,
+	DWRITE_FONT_FAMILY_MODEL model = DWRITE_FONT_FAMILY_MODEL_WEIGHT_STRETCH_STYLE)
 {
 	HCounter counter;
-	SignalDirectWriteDiagnostic(L"legacy-system-collection-called");
-	if (fontCollection == nullptr)
-		return E_POINTER;
-	*fontCollection = nullptr;
-
-	FactoryGetSystemFontCollectionMethod const original =
-		GetOriginalSystemFontCollection(self);
-	if (original == nullptr)
-		return E_UNEXPECTED;
-	std::uint64_t const sourceRevision = checkForUpdates ?
-		GetFactoryAliasSourceRevision(self) : kNoFactoryAliasSource;
-	std::uint64_t const modernCalls =
-		directwrite_readiness::ModernCollectionCalls();
-	CComPtr<IDWriteFontCollection> systemCollection;
-	HRESULT const result = original(self, &systemCollection, checkForUpdates);
-	if (FAILED(result) || systemCollection == nullptr)
-		return result;
-
-	CComPtr<IDWriteFontCollection1> systemCollection1;
-	CComPtr<IDWriteFontSet> systemSet;
-	if (FAILED(systemCollection->QueryInterface(&systemCollection1)) ||
-		systemCollection1 == nullptr ||
-		FAILED(systemCollection1->GetFontSet(&systemSet)) ||
-		systemSet == nullptr)
-	{
+	SignalDirectWriteDiagnostic(called);
+	constexpr bool legacy = std::is_same_v<Output, IDWriteFontCollection>;
+	constexpr bool collection = std::is_base_of_v<IDWriteFontCollection, Output>;
+	std::uint64_t revision = kNoFactoryAliasSource;
+	std::uint64_t modernCalls = 0;
+	auto native = [&](Method original, Output** result) {
+		if constexpr (collection && !legacy)
+			++directwrite_readiness::ModernCollectionCalls();
+		if (updates)
+			revision = GetFactoryAliasSourceRevision(self);
+		if constexpr (legacy)
+		{
+			modernCalls = directwrite_readiness::ModernCollectionCalls();
+			return original(self, result, updates);
+		}
+		else if constexpr (std::is_same_v<Output, IDWriteFontCollection1>)
+			return original(self, downloadable, result, updates);
+		else if constexpr (collection)
+			return original(self, downloadable, model, result);
+		else if constexpr (std::is_same_v<Output, IDWriteFontSet>)
+			return original(self, result);
+		else
+			return original(self, downloadable, result);
+	};
+	auto resolve = [&](Output* stock, Output** result) -> std::optional<HRESULT> {
+		CComPtr<IDWriteFactory3> queried;
+		IDWriteFactory3* factory;
+		IDWriteFontCollection* supplied = nullptr;
+		CComPtr<IDWriteFontSet> candidate;
+		CComPtr<IDWriteFontCollection1> modern;
+		if constexpr (collection)
+			supplied = stock;
+		if constexpr (legacy)
+		{
+			if (FAILED(stock->QueryInterface(&modern)) || !modern ||
+				FAILED(modern->GetFontSet(&candidate)) || !candidate)
+			{
+				SignalDirectWriteDiagnostic(directwrite_alias::StatusName(
+					directwrite_alias::BuildStatus::systemSetUnavailable));
+				return std::nullopt;
+			}
+			// A nested modern hook already checked the stock collection and may have returned an alias.
+			if (updates && directwrite_readiness::ModernCollectionCalls() == modernCalls)
+				RefreshFactoryAliasSource(self, revision, stock, false);
+			if (FAILED(self->QueryInterface(&queried)) || !queried)
+				return std::nullopt;
+			factory = queried;
+		}
+		else
+		{
+			if (updates)
+				RefreshFactoryAliasSource(self, revision, supplied, downloadable != FALSE);
+			factory = self;
+		}
+		directwrite_alias::AliasFontSet aliases;
+		auto const status = GetCanonicalFactoryAliases(factory, aliases, candidate, supplied);
+		SignalAliasCollectionResult(status, aliases);
+		if (!IsAliasCollectionApplied(status))
+			return std::nullopt;
+		auto& selected = downloadable ? aliases.downloadableCollection : aliases.collection;
+		auto& set = downloadable ? aliases.downloadableFontSet : aliases.fontSet;
+		HRESULT hr = E_UNEXPECTED;
+		if constexpr (legacy)
+		{
+			CComPtr<IDWriteFontCollection> alias;
+			hr = selected->QueryInterface(&alias);
+			if (SUCCEEDED(hr))
+				*result = alias.Detach();
+			if (*result)
+				SignalDirectWriteDiagnostic(returned);
+			return hr;
+		}
+		else if constexpr (std::is_same_v<Factory, IDWriteFactory3>)
+		{
+			SignalDirectWriteDiagnostic(returned);
+			if constexpr (collection)
+				return selected.CopyTo(result);
+			else
+				return set.CopyTo(result);
+		}
+		else if constexpr (collection)
+		{
+			CComPtr<IDWriteFontCollection2> alias;
+			if (model == DWRITE_FONT_FAMILY_MODEL_WEIGHT_STRETCH_STYLE)
+				hr = selected ? selected->QueryInterface(&alias) : E_UNEXPECTED;
+			else if (model == DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC)
+			{
+				auto pin = directwrite_alias::TypographicCollectionStatus::pinned;
+				hr = directwrite_alias::GetOrCreateTypographicCollection(
+					self, aliases, downloadable != FALSE, &alias, &pin);
+				if (SUCCEEDED(hr))
+					SignalTypographicCollectionResult(pin);
+			}
+			else
+				return std::nullopt;
+			if (SUCCEEDED(hr) && alias)
+			{
+				if constexpr (std::is_same_v<Output, IDWriteFontCollection2>)
+					*result = alias.Detach();
+				else
+					hr = alias->QueryInterface(result);
+			}
+		}
+		else if (set)
+			hr = set->QueryInterface(result);
+		if (SUCCEEDED(hr) && *result)
+		{
+			SignalDirectWriteDiagnostic(returned);
+			return hr;
+		}
 		SignalDirectWriteDiagnostic(directwrite_alias::StatusName(
-			directwrite_alias::BuildStatus::systemSetUnavailable));
-		*fontCollection = systemCollection.Detach();
-		return result;
-	}
-	// When the modern hook answered this call it already checked the stock
-	// collection, and what came back here may be an alias collection.
-	if (checkForUpdates &&
-		directwrite_readiness::ModernCollectionCalls() == modernCalls)
-		RefreshFactoryAliasSource(
-			self, sourceRevision, systemCollection, false);
-	CComPtr<IDWriteFactory3> factory3;
-	if (FAILED(self->QueryInterface(&factory3)) || factory3 == nullptr)
-	{
-		*fontCollection = systemCollection.Detach();
-		return result;
-	}
+			directwrite_alias::BuildStatus::unsupportedFactory));
+		return std::nullopt;
+	};
+	return fonts::Answer(out, [&] { return OriginalFactoryMethod(self, id, hook); }, native, resolve);
+}
 
-	directwrite_alias::AliasFontSet aliases;
-	directwrite_alias::BuildStatus const status = GetCanonicalFactoryAliases(
-		factory3, aliases, systemSet, systemCollection);
-	SignalAliasCollectionResult(status, aliases);
-	if (IsAliasCollectionApplied(status))
-	{
-		CComPtr<IDWriteFontCollection> aliasCollection;
-		HRESULT const aliasResult = aliases.collection->QueryInterface(
-			&aliasCollection);
-		if (SUCCEEDED(aliasResult))
-			*fontCollection = aliasCollection.Detach();
-		if (*fontCollection != nullptr)
-			SignalDirectWriteDiagnostic(
-				L"legacy-system-collection-alias-returned");
-		return aliasResult;
-	}
-	*fontCollection = systemCollection.Detach();
-	return result;
+HRESULT WINAPI IMPL_Factory_GetSystemFontCollection(
+	IDWriteFactory* self, IDWriteFontCollection** out, BOOL updates)
+{
+	return SystemFontAnswer(self, out, fonts::Collection, &IMPL_Factory_GetSystemFontCollection,
+		L"legacy-system-collection-called", L"legacy-system-collection-alias-returned", FALSE, updates);
 }
 
 HRESULT WINAPI IMPL_Factory3_GetSystemFontSet(
 	IDWriteFactory3* self,
 	IDWriteFontSet** fontSet)
 {
-	HCounter counter;
-	SignalDirectWriteDiagnostic(L"system-font-set-called");
-	if (fontSet == nullptr)
-		return E_POINTER;
-	*fontSet = nullptr;
-
-	Factory3GetSystemFontSetMethod const original =
-		GetOriginalSystemFontSet(self);
-	if (original == nullptr)
-		return E_UNEXPECTED;
-	CComPtr<IDWriteFontSet> systemSet;
-	HRESULT const result = original(self, &systemSet);
-	if (FAILED(result) || systemSet == nullptr)
-		return result;
-
-	directwrite_alias::AliasFontSet aliases;
-	directwrite_alias::BuildStatus const status =
-		GetCanonicalFactoryAliases(self, aliases);
-	SignalAliasCollectionResult(status, aliases);
-	if (IsAliasCollectionApplied(status))
-	{
-		SignalDirectWriteDiagnostic(L"system-font-set-alias-returned");
-		return aliases.downloadableFontSet.CopyTo(fontSet);
-	}
-	*fontSet = systemSet.Detach();
-	return result;
+	return SystemFontAnswer(self, fontSet, fonts::Set3, &IMPL_Factory3_GetSystemFontSet,
+		L"system-font-set-called", L"system-font-set-alias-returned", TRUE);
 }
 
 HRESULT WINAPI IMPL_Factory3_GetSystemFontCollection(
@@ -3169,40 +2600,9 @@ HRESULT WINAPI IMPL_Factory3_GetSystemFontCollection(
 	IDWriteFontCollection1** fontCollection,
 	BOOL checkForUpdates)
 {
-	HCounter counter;
-	SignalDirectWriteDiagnostic(L"modern-system-collection-called");
-	if (fontCollection == nullptr)
-		return E_POINTER;
-	*fontCollection = nullptr;
-
-	Factory3GetSystemFontCollectionMethod const original =
-		GetOriginalModernSystemFontCollection(self);
-	if (original == nullptr)
-		return E_UNEXPECTED;
-	++directwrite_readiness::ModernCollectionCalls();
-	std::uint64_t const sourceRevision = checkForUpdates ?
-		GetFactoryAliasSourceRevision(self) : kNoFactoryAliasSource;
-	CComPtr<IDWriteFontCollection1> systemCollection;
-	HRESULT const result = original(
-		self, includeDownloadableFonts, &systemCollection, checkForUpdates);
-	if (FAILED(result) || systemCollection == nullptr)
-		return result;
-	if (checkForUpdates)
-		RefreshFactoryAliasSource(self, sourceRevision, systemCollection,
-			includeDownloadableFonts != FALSE);
-
-	directwrite_alias::AliasFontSet aliases;
-	directwrite_alias::BuildStatus const status =
-		GetCanonicalFactoryAliases(self, aliases, nullptr, systemCollection);
-	SignalAliasCollectionResult(status, aliases);
-	if (IsAliasCollectionApplied(status))
-	{
-		SignalDirectWriteDiagnostic(L"modern-system-collection-alias-returned");
-		return (includeDownloadableFonts ?
-			aliases.downloadableCollection : aliases.collection).CopyTo(fontCollection);
-	}
-	*fontCollection = systemCollection.Detach();
-	return result;
+	return SystemFontAnswer(self, fontCollection, fonts::Collection3, &IMPL_Factory3_GetSystemFontCollection,
+		L"modern-system-collection-called", L"modern-system-collection-alias-returned",
+		includeDownloadableFonts, checkForUpdates);
 }
 
 HRESULT WINAPI IMPL_Factory6_GetSystemFontSet(
@@ -3210,42 +2610,8 @@ HRESULT WINAPI IMPL_Factory6_GetSystemFontSet(
 	BOOL includeDownloadableFonts,
 	IDWriteFontSet1** fontSet)
 {
-	HCounter counter;
-	SignalDirectWriteDiagnostic(L"factory6-system-font-set-called");
-	if (fontSet == nullptr)
-		return E_POINTER;
-	*fontSet = nullptr;
-
-	Factory6GetSystemFontSetMethod const original =
-		GetOriginalFactory6SystemFontSet(self);
-	if (original == nullptr)
-		return E_UNEXPECTED;
-	CComPtr<IDWriteFontSet1> systemSet;
-	HRESULT const result = original(self, includeDownloadableFonts, &systemSet);
-	if (FAILED(result) || systemSet == nullptr)
-		return result;
-
-	directwrite_alias::AliasFontSet aliases;
-	directwrite_alias::BuildStatus const status =
-		GetCanonicalFactoryAliases(self, aliases);
-	SignalAliasCollectionResult(status, aliases);
-	if (IsAliasCollectionApplied(status))
-	{
-		CComPtr<IDWriteFontSet> const aliasSet = includeDownloadableFonts ?
-			aliases.downloadableFontSet : aliases.fontSet;
-		HRESULT const aliasResult = aliasSet == nullptr ? E_UNEXPECTED :
-			aliasSet->QueryInterface(fontSet);
-		if (SUCCEEDED(aliasResult) && *fontSet != nullptr)
-		{
-			SignalDirectWriteDiagnostic(
-				L"factory6-system-font-set-alias-returned");
-			return aliasResult;
-		}
-		SignalDirectWriteDiagnostic(directwrite_alias::StatusName(
-			directwrite_alias::BuildStatus::unsupportedFactory));
-	}
-	*fontSet = systemSet.Detach();
-	return result;
+	return SystemFontAnswer(self, fontSet, fonts::Set6, &IMPL_Factory6_GetSystemFontSet,
+		L"factory6-system-font-set-called", L"factory6-system-font-set-alias-returned", includeDownloadableFonts);
 }
 
 HRESULT WINAPI IMPL_Factory6_GetSystemFontCollection(
@@ -3254,63 +2620,9 @@ HRESULT WINAPI IMPL_Factory6_GetSystemFontCollection(
 	DWRITE_FONT_FAMILY_MODEL fontFamilyModel,
 	IDWriteFontCollection2** fontCollection)
 {
-	HCounter counter;
-	SignalDirectWriteDiagnostic(L"factory6-system-collection-called");
-	if (fontCollection == nullptr)
-		return E_POINTER;
-	*fontCollection = nullptr;
-
-	Factory6GetSystemFontCollectionMethod const original =
-		GetOriginalFactory6SystemFontCollection(self);
-	if (original == nullptr)
-		return E_UNEXPECTED;
-	++directwrite_readiness::ModernCollectionCalls();
-	CComPtr<IDWriteFontCollection2> systemCollection;
-	HRESULT const result = original(
-		self, includeDownloadableFonts, fontFamilyModel, &systemCollection);
-	if (FAILED(result) || systemCollection == nullptr)
-		return result;
-
-	directwrite_alias::AliasFontSet aliases;
-	directwrite_alias::BuildStatus const status =
-		GetCanonicalFactoryAliases(self, aliases, nullptr, systemCollection);
-	SignalAliasCollectionResult(status, aliases);
-	if (IsAliasCollectionApplied(status))
-	{
-		HRESULT aliasResult = E_INVALIDARG;
-		if (fontFamilyModel == DWRITE_FONT_FAMILY_MODEL_WEIGHT_STRETCH_STYLE)
-		{
-			CComPtr<IDWriteFontCollection1> const aliasCollection =
-				includeDownloadableFonts ?
-					aliases.downloadableCollection : aliases.collection;
-			aliasResult = aliasCollection == nullptr ? E_UNEXPECTED :
-				aliasCollection->QueryInterface(fontCollection);
-		}
-		else if (fontFamilyModel == DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC)
-		{
-			directwrite_alias::TypographicCollectionStatus typographicStatus =
-				directwrite_alias::TypographicCollectionStatus::pinned;
-			aliasResult = directwrite_alias::GetOrCreateTypographicCollection(
-				self, aliases, includeDownloadableFonts != FALSE, fontCollection,
-				&typographicStatus);
-			if (SUCCEEDED(aliasResult))
-				SignalTypographicCollectionResult(typographicStatus);
-		}
-		if (SUCCEEDED(aliasResult) && *fontCollection != nullptr)
-		{
-			SignalDirectWriteDiagnostic(
-				L"factory6-system-collection-alias-returned");
-			return aliasResult;
-		}
-		if (fontFamilyModel == DWRITE_FONT_FAMILY_MODEL_WEIGHT_STRETCH_STYLE ||
-			fontFamilyModel == DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC)
-		{
-			SignalDirectWriteDiagnostic(directwrite_alias::StatusName(
-				directwrite_alias::BuildStatus::unsupportedFactory));
-		}
-	}
-	*fontCollection = systemCollection.Detach();
-	return result;
+	return SystemFontAnswer(self, fontCollection, fonts::Collection6, &IMPL_Factory6_GetSystemFontCollection,
+		L"factory6-system-collection-called", L"factory6-system-collection-alias-returned",
+		includeDownloadableFonts, FALSE, fontFamilyModel);
 }
 
 HRESULT WINAPI IMPL_Factory7_GetSystemFontSet(
@@ -3318,42 +2630,8 @@ HRESULT WINAPI IMPL_Factory7_GetSystemFontSet(
 	BOOL includeDownloadableFonts,
 	IDWriteFontSet2Compat** fontSet)
 {
-	HCounter counter;
-	SignalDirectWriteDiagnostic(L"factory7-system-font-set-called");
-	if (fontSet == nullptr)
-		return E_POINTER;
-	*fontSet = nullptr;
-
-	Factory7GetSystemFontSetMethod const original =
-		GetOriginalFactory7SystemFontSet(self);
-	if (original == nullptr)
-		return E_UNEXPECTED;
-	CComPtr<IDWriteFontSet2Compat> systemSet;
-	HRESULT const result = original(self, includeDownloadableFonts, &systemSet);
-	if (FAILED(result) || systemSet == nullptr)
-		return result;
-
-	directwrite_alias::AliasFontSet aliases;
-	directwrite_alias::BuildStatus const status =
-		GetCanonicalFactoryAliases(self, aliases);
-	SignalAliasCollectionResult(status, aliases);
-	if (IsAliasCollectionApplied(status))
-	{
-		CComPtr<IDWriteFontSet> const aliasSet = includeDownloadableFonts ?
-			aliases.downloadableFontSet : aliases.fontSet;
-		HRESULT const aliasResult = aliasSet == nullptr ? E_UNEXPECTED :
-			aliasSet->QueryInterface(fontSet);
-		if (SUCCEEDED(aliasResult) && *fontSet != nullptr)
-		{
-			SignalDirectWriteDiagnostic(
-				L"factory7-system-font-set-alias-returned");
-			return aliasResult;
-		}
-		SignalDirectWriteDiagnostic(directwrite_alias::StatusName(
-			directwrite_alias::BuildStatus::unsupportedFactory));
-	}
-	*fontSet = systemSet.Detach();
-	return result;
+	return SystemFontAnswer(self, fontSet, fonts::Set7, &IMPL_Factory7_GetSystemFontSet,
+		L"factory7-system-font-set-called", L"factory7-system-font-set-alias-returned", includeDownloadableFonts);
 }
 
 HRESULT WINAPI IMPL_Factory7_GetSystemFontCollection(
@@ -3362,66 +2640,9 @@ HRESULT WINAPI IMPL_Factory7_GetSystemFontCollection(
 	DWRITE_FONT_FAMILY_MODEL fontFamilyModel,
 	IDWriteFontCollection3Compat** fontCollection)
 {
-	HCounter counter;
-	SignalDirectWriteDiagnostic(L"factory7-system-collection-called");
-	if (fontCollection == nullptr)
-		return E_POINTER;
-	*fontCollection = nullptr;
-
-	Factory7GetSystemFontCollectionMethod const original =
-		GetOriginalFactory7SystemFontCollection(self);
-	if (original == nullptr)
-		return E_UNEXPECTED;
-	++directwrite_readiness::ModernCollectionCalls();
-	CComPtr<IDWriteFontCollection3Compat> systemCollection;
-	HRESULT const result = original(
-		self, includeDownloadableFonts, fontFamilyModel, &systemCollection);
-	if (FAILED(result) || systemCollection == nullptr)
-		return result;
-
-	directwrite_alias::AliasFontSet aliases;
-	directwrite_alias::BuildStatus const status =
-		GetCanonicalFactoryAliases(self, aliases, nullptr, systemCollection);
-	SignalAliasCollectionResult(status, aliases);
-	if (IsAliasCollectionApplied(status))
-	{
-		CComPtr<IDWriteFontCollection2> aliasCollection;
-		HRESULT aliasResult = E_INVALIDARG;
-		if (fontFamilyModel == DWRITE_FONT_FAMILY_MODEL_WEIGHT_STRETCH_STYLE)
-		{
-			CComPtr<IDWriteFontCollection1> const collection1 =
-				includeDownloadableFonts ?
-					aliases.downloadableCollection : aliases.collection;
-			aliasResult = collection1 == nullptr ? E_UNEXPECTED :
-				collection1->QueryInterface(&aliasCollection);
-		}
-		else if (fontFamilyModel == DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC)
-		{
-			directwrite_alias::TypographicCollectionStatus typographicStatus =
-				directwrite_alias::TypographicCollectionStatus::pinned;
-			aliasResult = directwrite_alias::GetOrCreateTypographicCollection(
-				self, aliases, includeDownloadableFonts != FALSE, &aliasCollection,
-				&typographicStatus);
-			if (SUCCEEDED(aliasResult))
-				SignalTypographicCollectionResult(typographicStatus);
-		}
-		if (SUCCEEDED(aliasResult) && aliasCollection != nullptr)
-			aliasResult = aliasCollection->QueryInterface(fontCollection);
-		if (SUCCEEDED(aliasResult) && *fontCollection != nullptr)
-		{
-			SignalDirectWriteDiagnostic(
-				L"factory7-system-collection-alias-returned");
-			return aliasResult;
-		}
-		if (fontFamilyModel == DWRITE_FONT_FAMILY_MODEL_WEIGHT_STRETCH_STYLE ||
-			fontFamilyModel == DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC)
-		{
-			SignalDirectWriteDiagnostic(directwrite_alias::StatusName(
-				directwrite_alias::BuildStatus::unsupportedFactory));
-		}
-	}
-	*fontCollection = systemCollection.Detach();
-	return result;
+	return SystemFontAnswer(self, fontCollection, fonts::Collection7, &IMPL_Factory7_GetSystemFontCollection,
+		L"factory7-system-collection-called", L"factory7-system-collection-alias-returned",
+		includeDownloadableFonts, FALSE, fontFamilyModel);
 }
 
 struct FactoryFamilyTranslation
@@ -3718,6 +2939,21 @@ LONG WINAPI IMPL_LdrLoadDll(
 	return status;
 }
 
+template<class Target, class Method, class... Args>
+void DrawWithGridFit(Target* target, Method& draw, Args... args)
+{
+	if (GetDWParams()->GridFitMode != DWRITE_GRID_FIT_MODE_DISABLED)
+		return draw(target, args...);
+	D2D1_MATRIX_3X2_F prev;
+	target->GetTransform(&prev);
+	auto rotate = prev;
+	rotate.m12 += 1.0f / 0xFFFF;
+	rotate.m21 += 1.0f / 0xFFFF;
+	target->SetTransform(&rotate);
+	draw(target, args...);
+	target->SetTransform(&prev);
+}
+
 void WINAPI IMPL_D2D1RenderTarget_DrawGlyphRun1(
 	ID2D1DeviceContext *This,
 	D2D1_POINT_2F baselineOrigin,
@@ -3726,34 +2962,8 @@ void WINAPI IMPL_D2D1RenderTarget_DrawGlyphRun1(
 	ID2D1Brush *foregroundBrush,
 	DWRITE_MEASURING_MODE measuringMode
 	) {
-	Params* dwParams = GetDWParams();
-	if (dwParams->GridFitMode == DWRITE_GRID_FIT_MODE_DISABLED) {
-		D2D1_MATRIX_3X2_F prev;
-		This->GetTransform(&prev);
-		D2D1_MATRIX_3X2_F rotate = prev;
-		rotate.m12 += 1.0f / 0xFFFF;
-		rotate.m21 += 1.0f / 0xFFFF;
-		This->SetTransform(&rotate);
-		ORIG_D2D1RenderTarget_DrawGlyphRun1(
-			This,
-			baselineOrigin,
-			glyphRun,
-			glyphRunDescription,
-			foregroundBrush,
-			measuringMode
-			);
-		This->SetTransform(&prev);
-	}
-	else {
-		ORIG_D2D1RenderTarget_DrawGlyphRun1(
-			This,
-			baselineOrigin,
-			glyphRun,
-			glyphRunDescription,
-			foregroundBrush,
-			measuringMode
-			);
-	}
+	DrawWithGridFit(This, ORIG_D2D1RenderTarget_DrawGlyphRun1,
+		baselineOrigin, glyphRun, glyphRunDescription, foregroundBrush, measuringMode);
 }
 
 void WINAPI IMPL_D2D1RenderTarget1_DrawGlyphRun1(
@@ -3764,34 +2974,8 @@ void WINAPI IMPL_D2D1RenderTarget1_DrawGlyphRun1(
 	ID2D1Brush *foregroundBrush,
 	DWRITE_MEASURING_MODE measuringMode
 	) {
-	Params* dwParams = GetDWParams();
-	if (dwParams->GridFitMode == DWRITE_GRID_FIT_MODE_DISABLED) {
-		D2D1_MATRIX_3X2_F prev;
-		This->GetTransform(&prev);
-		D2D1_MATRIX_3X2_F rotate = prev;
-		rotate.m12 += 1.0f / 0xFFFF;
-		rotate.m21 += 1.0f / 0xFFFF;
-		This->SetTransform(&rotate);
-		ORIG_D2D1RenderTarget1_DrawGlyphRun1(
-			This,
-			baselineOrigin,
-			glyphRun,
-			glyphRunDescription,
-			foregroundBrush,
-			measuringMode
-			);
-		This->SetTransform(&prev);
-	}
-	else {
-		ORIG_D2D1RenderTarget1_DrawGlyphRun1(
-			This,
-			baselineOrigin,
-			glyphRun,
-			glyphRunDescription,
-			foregroundBrush,
-			measuringMode
-			);
-	}
+	DrawWithGridFit(This, ORIG_D2D1RenderTarget1_DrawGlyphRun1,
+		baselineOrigin, glyphRun, glyphRunDescription, foregroundBrush, measuringMode);
 }
 
 void WINAPI IMPL_D2D1DeviceContext_DrawGlyphRun1(
@@ -3802,34 +2986,8 @@ void WINAPI IMPL_D2D1DeviceContext_DrawGlyphRun1(
 	ID2D1Brush *foregroundBrush,
 	DWRITE_MEASURING_MODE measuringMode
 	) {
-	Params* dwParams = GetDWParams();
-	if (dwParams->GridFitMode == DWRITE_GRID_FIT_MODE_DISABLED) {
-		D2D1_MATRIX_3X2_F prev;
-		This->GetTransform(&prev);
-		D2D1_MATRIX_3X2_F rotate = prev;
-		rotate.m12 += 1.0f / 0xFFFF;
-		rotate.m21 += 1.0f / 0xFFFF;
-		This->SetTransform(&rotate);
-		ORIG_D2D1DeviceContext_DrawGlyphRun1(
-			This,
-			baselineOrigin,
-			glyphRun,
-			glyphRunDescription,
-			foregroundBrush,
-			measuringMode
-			);
-		This->SetTransform(&prev);
-	}
-	else {
-		ORIG_D2D1DeviceContext_DrawGlyphRun1(
-			This,
-			baselineOrigin,
-			glyphRun,
-			glyphRunDescription,
-			foregroundBrush,
-			measuringMode
-			);
-	}
+	DrawWithGridFit(This, ORIG_D2D1DeviceContext_DrawGlyphRun1,
+		baselineOrigin, glyphRun, glyphRunDescription, foregroundBrush, measuringMode);
 }
 
 void WINAPI IMPL_D2D1RenderTarget_DrawGlyphRun(
@@ -3839,32 +2997,8 @@ void WINAPI IMPL_D2D1RenderTarget_DrawGlyphRun(
 	ID2D1Brush *foregroundBrush,
 	DWRITE_MEASURING_MODE measuringMode
 	) {
-	Params* dwParams = GetDWParams();
-	if (dwParams->GridFitMode == DWRITE_GRID_FIT_MODE_DISABLED) {
-		D2D1_MATRIX_3X2_F prev;
-		This->GetTransform(&prev);
-		D2D1_MATRIX_3X2_F rotate = prev;
-		rotate.m12 += 1.0f / 0xFFFF;
-		rotate.m21 += 1.0f / 0xFFFF;
-		This->SetTransform(&rotate);
-		ORIG_D2D1RenderTarget_DrawGlyphRun(
-			This,
-			baselineOrigin,
-			glyphRun,
-			foregroundBrush,
-			measuringMode
-			);
-		This->SetTransform(&prev);
-	}
-	else {
-		ORIG_D2D1RenderTarget_DrawGlyphRun(
-			This,
-			baselineOrigin,
-			glyphRun,
-			foregroundBrush,
-			measuringMode
-			);
-	}
+	DrawWithGridFit(This, ORIG_D2D1RenderTarget_DrawGlyphRun,
+		baselineOrigin, glyphRun, foregroundBrush, measuringMode);
 }
 
 void WINAPI IMPL_D2D1RenderTarget1_DrawGlyphRun(
@@ -3874,32 +3008,8 @@ void WINAPI IMPL_D2D1RenderTarget1_DrawGlyphRun(
 	ID2D1Brush *foregroundBrush,
 	DWRITE_MEASURING_MODE measuringMode
 	) {
-	Params* dwParams = GetDWParams();
-	if (dwParams->GridFitMode == DWRITE_GRID_FIT_MODE_DISABLED) {
-		D2D1_MATRIX_3X2_F prev;
-		This->GetTransform(&prev);
-		D2D1_MATRIX_3X2_F rotate = prev;
-		rotate.m12 += 1.0f / 0xFFFF;
-		rotate.m21 += 1.0f / 0xFFFF;
-		This->SetTransform(&rotate);
-		ORIG_D2D1RenderTarget1_DrawGlyphRun(
-			This,
-			baselineOrigin,
-			glyphRun,
-			foregroundBrush,
-			measuringMode
-			);
-		This->SetTransform(&prev);
-	}
-	else {
-		ORIG_D2D1RenderTarget1_DrawGlyphRun(
-			This,
-			baselineOrigin,
-			glyphRun,
-			foregroundBrush,
-			measuringMode
-			);
-	}
+	DrawWithGridFit(This, ORIG_D2D1RenderTarget1_DrawGlyphRun,
+		baselineOrigin, glyphRun, foregroundBrush, measuringMode);
 }
 
 void WINAPI IMPL_D2D1DeviceContext_DrawGlyphRun(
@@ -3909,32 +3019,8 @@ void WINAPI IMPL_D2D1DeviceContext_DrawGlyphRun(
 	ID2D1Brush *foregroundBrush,
 	DWRITE_MEASURING_MODE measuringMode
 	) {
-	Params* dwParams = GetDWParams();
-	if (dwParams->GridFitMode == DWRITE_GRID_FIT_MODE_DISABLED) {
-		D2D1_MATRIX_3X2_F prev;
-		This->GetTransform(&prev);
-		D2D1_MATRIX_3X2_F rotate = prev;
-		rotate.m12 += 1.0f / 0xFFFF;
-		rotate.m21 += 1.0f / 0xFFFF;
-		This->SetTransform(&rotate);
-		ORIG_D2D1DeviceContext_DrawGlyphRun(
-			This,
-			baselineOrigin,
-			glyphRun,
-			foregroundBrush,
-			measuringMode
-			);
-		This->SetTransform(&prev);
-	}
-	else {
-		ORIG_D2D1DeviceContext_DrawGlyphRun(
-			This,
-			baselineOrigin,
-			glyphRun,
-			foregroundBrush,
-			measuringMode
-			);
-	}
+	DrawWithGridFit(This, ORIG_D2D1DeviceContext_DrawGlyphRun,
+		baselineOrigin, glyphRun, foregroundBrush, measuringMode);
 }
 
 HRESULT WINAPI IMPL_BitmapRenderTarget_DrawGlyphRun(
@@ -4017,38 +3103,8 @@ void WINAPI IMPL_D2D1RenderTarget_DrawText(
 	D2D1_DRAW_TEXT_OPTIONS options,
 	DWRITE_MEASURING_MODE measuringMode
 	) {
-	Params* dwParams = GetDWParams();
-	if (dwParams->GridFitMode == DWRITE_GRID_FIT_MODE_DISABLED) {
-		D2D1_MATRIX_3X2_F prev;
-		This->GetTransform(&prev);
-		D2D1_MATRIX_3X2_F rotate = prev;
-		rotate.m12 += 1.0f / 0xFFFF;
-		rotate.m21 += 1.0f / 0xFFFF;
-		This->SetTransform(&rotate);
-		ORIG_D2D1RenderTarget_DrawText(
-			This,
-			string,
-			stringLength,
-			textFormat,
-			layoutRect,
-			defaultForegroundBrush,
-			options,
-			measuringMode
-			);
-		This->SetTransform(&prev);
-	}
-	else {
-		ORIG_D2D1RenderTarget_DrawText(
-			This,
-			string,
-			stringLength,
-			textFormat,
-			layoutRect,
-			defaultForegroundBrush,
-			options,
-			measuringMode
-			);
-	}
+	DrawWithGridFit(This, ORIG_D2D1RenderTarget_DrawText, string, stringLength, textFormat,
+		layoutRect, defaultForegroundBrush, options, measuringMode);
 }
 
 void WINAPI IMPL_D2D1DeviceContext_DrawText(
@@ -4061,38 +3117,8 @@ void WINAPI IMPL_D2D1DeviceContext_DrawText(
 	D2D1_DRAW_TEXT_OPTIONS options,
 	DWRITE_MEASURING_MODE measuringMode
 	) {
-	Params* dwParams = GetDWParams();
-	if (dwParams->GridFitMode == DWRITE_GRID_FIT_MODE_DISABLED) {
-		D2D1_MATRIX_3X2_F prev;
-		This->GetTransform(&prev);
-		D2D1_MATRIX_3X2_F rotate = prev;
-		rotate.m12 += 1.0f / 0xFFFF;
-		rotate.m21 += 1.0f / 0xFFFF;
-		This->SetTransform(&rotate);
-		ORIG_D2D1DeviceContext_DrawText(
-			This,
-			string,
-			stringLength,
-			textFormat,
-			layoutRect,
-			defaultForegroundBrush,
-			options,
-			measuringMode
-			);
-		This->SetTransform(&prev);
-	}
-	else {
-		ORIG_D2D1DeviceContext_DrawText(
-			This,
-			string,
-			stringLength,
-			textFormat,
-			layoutRect,
-			defaultForegroundBrush,
-			options,
-			measuringMode
-			);
-	}
+	DrawWithGridFit(This, ORIG_D2D1DeviceContext_DrawText, string, stringLength, textFormat,
+		layoutRect, defaultForegroundBrush, options, measuringMode);
 }
 
 void WINAPI IMPL_D2D1RenderTarget_DrawTextLayout(
@@ -4102,30 +3128,6 @@ void WINAPI IMPL_D2D1RenderTarget_DrawTextLayout(
 	ID2D1Brush *defaultForegroundBrush,
 	D2D1_DRAW_TEXT_OPTIONS options
 	) {
-	Params* dwParams = GetDWParams();
-	if (dwParams->GridFitMode == DWRITE_GRID_FIT_MODE_DISABLED) {
-		D2D1_MATRIX_3X2_F prev;
-		This->GetTransform(&prev);
-		D2D1_MATRIX_3X2_F rotate = prev;
-		rotate.m12 += 1.0f / 0xFFFF;
-		rotate.m21 += 1.0f / 0xFFFF;
-		This->SetTransform(&rotate);
-		ORIG_D2D1RenderTarget_DrawTextLayout(
-			This,
-			origin,
-			textLayout,
-			defaultForegroundBrush,
-			options
-			);
-		This->SetTransform(&prev);
-	}
-	else {
-		ORIG_D2D1RenderTarget_DrawTextLayout(
-			This,
-			origin,
-			textLayout,
-			defaultForegroundBrush,
-			options
-			);
-	}
+	DrawWithGridFit(This, ORIG_D2D1RenderTarget_DrawTextLayout,
+		origin, textLayout, defaultForegroundBrush, options);
 }

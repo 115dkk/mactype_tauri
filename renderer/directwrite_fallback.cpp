@@ -5,7 +5,7 @@
 #include "font_substitution.h"
 #include "hookCounter.h"
 #include "hook_lifecycle.h"
-#include "renderer_raii.h"
+#include "directwrite_system_fonts.h"
 
 #include <algorithm>
 #include <array>
@@ -99,20 +99,8 @@ void SignalFallbackDiagnostic(wchar_t const* stage) noexcept
 		sink(stage);
 }
 
-template <typename Target, typename Source>
-void SetPointer(Target& target, Source source) noexcept
-{
-	static_assert(sizeof(Target) == sizeof(Source), "hook pointer size mismatch");
-	memcpy(&target, &source, sizeof(target));
-}
-
-template <typename Method>
-void* MethodAddress(Method method) noexcept
-{
-	void* address = nullptr;
-	SetPointer(address, method);
-	return address;
-}
+using directwrite_system_fonts::PatchMethod;
+using directwrite_system_fonts::RestoreMethod;
 
 CComPtr<IUnknown> Identity(IUnknown* object)
 {
@@ -132,69 +120,6 @@ FallbackVtableHooks& GetOrAddVtable(void** vtable)
 	VtableRegistry().emplace_back();
 	VtableRegistry().back().vtable = vtable;
 	return VtableRegistry().back();
-}
-
-template <typename Method>
-bool PatchMethod(
-	FallbackVtableHooks& hooks,
-	size_t slot,
-	Method replacement,
-	Method& original,
-	bool& patched)
-{
-	if (hooks.vtable == nullptr)
-		return false;
-	void** const entry = hooks.vtable + slot;
-	void* const replacementAddress = MethodAddress(replacement);
-	if (patched)
-		return *entry == replacementAddress;
-	void* const originalAddress = *entry;
-	if (originalAddress == nullptr || originalAddress == replacementAddress)
-		return false;
-	SetPointer(original, originalAddress);
-	auto protection = renderer_raii::PageProtection::TrySet(
-		entry, sizeof(*entry), PAGE_READWRITE);
-	if (!protection)
-	{
-		original = nullptr;
-		return false;
-	}
-	InterlockedExchangePointer(reinterpret_cast<PVOID*>(entry), replacementAddress);
-	if (!protection.restore())
-	{
-		InterlockedExchangePointer(reinterpret_cast<PVOID*>(entry), originalAddress);
-		original = nullptr;
-		return false;
-	}
-	patched = true;
-	return true;
-}
-
-template <typename Method>
-void RestoreMethod(
-	FallbackVtableHooks& hooks,
-	size_t slot,
-	Method replacement,
-	Method original,
-	bool& patched) noexcept
-{
-	if (!patched || hooks.vtable == nullptr || original == nullptr)
-		return;
-	void** const entry = hooks.vtable + slot;
-	void* const replacementAddress = MethodAddress(replacement);
-	if (*entry != replacementAddress)
-	{
-		patched = false;
-		return;
-	}
-	auto protection = renderer_raii::PageProtection::TrySet(
-		entry, sizeof(*entry), PAGE_READWRITE);
-	if (!protection)
-		return;
-	InterlockedExchangePointer(
-		reinterpret_cast<PVOID*>(entry), MethodAddress(original));
-	if (protection.restore())
-		patched = false;
 }
 
 FallbackMapCharactersMethod OriginalMapCharacters(IDWriteFontFallback* fallback)

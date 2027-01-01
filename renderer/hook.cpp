@@ -14,6 +14,7 @@
 #include "activation_repaint.h"
 #include "arrival_evidence.h"
 #include "child_process_relay.h"
+#include "directwrite.h"
 #include "ft.h"
 #include "fteng.h"
 #include <locale.h>
@@ -30,12 +31,7 @@
 #include "unity_font_hook.h"
 #include <vector>
 
-bool RestoreDirectWriteVtableHooks(DWORD timeoutMilliseconds = 3000);
-void WaitForDirectWriteHooksSettled(DWORD timeoutMs);
-
 #pragma comment(lib, "delayimp")
-
-HINSTANCE g_dllInstance;
 
 namespace {
 
@@ -242,7 +238,7 @@ static LONG hook_init()
 
 #define HOOK_DEFINE(rettype, name, argtype, arglist);
 #define HOOK_MANUALLY(rettype, name, argtype, arglist) \
-	LONG hook_demand_##name(bool bForce = false){ \
+	LONG hook_demand_##name(bool bForce){ \
 	DetourRestoreAfterWith(); \
 	renderer_raii::DetourTransaction transaction; \
 	const bool shouldAttach = &ORIG_##name && (bForce || !IsHooked_##name); \
@@ -426,7 +422,6 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 		{
 			if (reason == DLL_PROCESS_ATTACH)
 			{
-				g_dllInstance = instance;
 				g_hinstDLL = instance;
 				DisableThreadLibraryCalls(instance);
 			}
@@ -443,11 +438,9 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 			RuntimeStartGuard runtimeStart;
 			if (!runtimeStart.owns_start())
 				return FALSE;
-			g_dllInstance = instance;
+			g_hinstDLL = instance;
 			_CrtSetDbgFlag(_CrtSetDbgFlag(_CRTDBG_REPORT_FLAG) | _CRTDBG_LEAK_CHECK_DF);
 			_CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_DEBUG | _CRTDBG_MODE_WNDW);
-			g_hinstDLL = instance;
-
 			CCriticalSectionLock::Init();
 			COwnedCriticalSectionLock::Init();
 			if (!g_TLInfo.ProcessInit()) {

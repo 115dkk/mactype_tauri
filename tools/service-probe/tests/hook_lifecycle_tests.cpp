@@ -1,20 +1,12 @@
 #include "../../../renderer/hook_lifecycle.h"
 
 #include <atomic>
-#include <cstdlib>
+#include "test_support.h"
 #include <iostream>
 #include <thread>
 #include <vector>
 
 namespace {
-
-void Require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 } // namespace
 

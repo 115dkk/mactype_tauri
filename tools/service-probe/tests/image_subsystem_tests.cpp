@@ -1,6 +1,6 @@
 #include "../../../renderer/image_subsystem.h"
 
-#include <cstdlib>
+#include "test_support.h"
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -12,15 +12,6 @@
 #include <windows.h>
 
 namespace {
-
-void Require(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 std::filesystem::path Expand(const wchar_t* value)
 {

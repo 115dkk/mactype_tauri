@@ -956,12 +956,11 @@ public:
 	{
 		CCriticalSectionLock writerLock(CCriticalSectionLock::CS_SETTING);
 		CGdippSettings* pSettings = CGdippSettings::GetInstance();
-		extern HINSTANCE g_dllInstance;
 		pSettings->m_arrIndividual.RemoveAll();
 		pSettings->m_FontSubstitutesInfoForDW.RemoveAll();
 		pSettings->m_FontSubstitutesInfo.RemoveAll();
 		pSettings->m_fontlinkinfo.clear();
-		if (!pSettings->LoadSettings(g_dllInstance))
+		if (!pSettings->LoadSettings(GetDLLInstance()))
 			return;
 		pSettings->m_bDelayedInit = false;
 		pSettings = CGdippSettings::GetInstance();

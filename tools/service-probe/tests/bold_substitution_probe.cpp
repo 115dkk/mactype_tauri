@@ -4,9 +4,9 @@
 
 #include "../probe_common.h"
 #include "../process_observation.h"
+#include "../render_support.h"
 #include "../win32_support.h"
 
-#include <bcrypt.h>
 #include <dwrite_3.h>
 #include <windows.h>
 #include <wrl/client.h>
@@ -27,6 +27,12 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 using mactype::service_probe::EscapeJson;
+using mactype::service_probe::ParseUnsigned;
+using mactype::service_probe::internal::HashBytes;
+using mactype::service_probe::internal::ScopedFontTable;
+using mactype::service_probe::internal::Sha256;
+using mactype::service_probe::internal::UniqueDc;
+using mactype::service_probe::internal::UniqueGdiObject;
 
 constexpr int kRenderWidth = 480;
 constexpr int kRenderHeight = 64;
@@ -49,19 +55,6 @@ void PrintUsage() {
                 L"[--core <MacType64.dll|MacType.dll>] [--source <family>] "
                 L"[--replacement <family>] [--pair <family>] "
                 L"[--text <sample>] [--wait-ms <milliseconds>]\n";
-}
-
-bool ParseUnsigned(const wchar_t* text, DWORD& value) {
-  if (text == nullptr || *text == L'\0') {
-    return false;
-  }
-  wchar_t* end = nullptr;
-  const unsigned long parsed = wcstoul(text, &end, 10);
-  if (end == text || *end != L'\0' || parsed > MAXDWORD) {
-    return false;
-  }
-  value = static_cast<DWORD>(parsed);
-  return true;
 }
 
 bool ParseArguments(const int argc, wchar_t** argv, Arguments& result,
@@ -114,88 +107,6 @@ std::wstring LastErrorText(const wchar_t* operation) {
   std::wostringstream text;
   text << operation << L" failed: error " << code;
   return text.str();
-}
-
-class Sha256 final {
- public:
-  Sha256() {
-    if (BCryptOpenAlgorithmProvider(&algorithm_, BCRYPT_SHA256_ALGORITHM,
-                                    nullptr, 0) < 0) {
-      algorithm_ = nullptr;
-      return;
-    }
-    DWORD object_size = 0;
-    DWORD returned = 0;
-    if (BCryptGetProperty(algorithm_, BCRYPT_OBJECT_LENGTH,
-                          reinterpret_cast<PUCHAR>(&object_size),
-                          sizeof(object_size), &returned, 0) < 0) {
-      return;
-    }
-    object_.resize(object_size);
-    if (BCryptCreateHash(algorithm_, &hash_, object_.data(), object_size,
-                         nullptr, 0, 0) < 0) {
-      hash_ = nullptr;
-      return;
-    }
-    ok_ = true;
-  }
-
-  ~Sha256() {
-    if (hash_ != nullptr) {
-      BCryptDestroyHash(hash_);
-    }
-    if (algorithm_ != nullptr) {
-      BCryptCloseAlgorithmProvider(algorithm_, 0);
-    }
-  }
-
-  Sha256(const Sha256&) = delete;
-  Sha256& operator=(const Sha256&) = delete;
-
-  void Update(const void* data, std::size_t size) {
-    const auto* bytes = static_cast<const UCHAR*>(data);
-    while (ok_ && size != 0) {
-      const ULONG chunk = static_cast<ULONG>(
-          size > 0x40000000U ? 0x40000000U : size);
-      if (BCryptHashData(hash_, const_cast<PUCHAR>(bytes), chunk, 0) < 0) {
-        ok_ = false;
-        return;
-      }
-      bytes += chunk;
-      size -= chunk;
-    }
-  }
-
-  std::string Finish() {
-    if (!ok_) {
-      return {};
-    }
-    std::array<UCHAR, 32> digest{};
-    if (BCryptFinishHash(hash_, digest.data(),
-                         static_cast<ULONG>(digest.size()), 0) < 0) {
-      ok_ = false;
-      return {};
-    }
-    ok_ = false;
-    std::ostringstream output;
-    output << "sha256:" << std::hex << std::setfill('0');
-    for (const UCHAR value : digest) {
-      output << std::setw(2) << static_cast<unsigned int>(value);
-    }
-    return output.str();
-  }
-
- private:
-  BCRYPT_ALG_HANDLE algorithm_ = nullptr;
-  BCRYPT_HASH_HANDLE hash_ = nullptr;
-  std::vector<UCHAR> object_;
-  bool ok_ = false;
-};
-
-std::string HashBytes(const void* data, const std::size_t size) {
-  Sha256 hash;
-  hash.Update(data, size);
-  return hash.Finish();
 }
 
 std::string HashFile(const std::wstring& path) {
@@ -324,25 +235,6 @@ class JsonWriter final {
   std::vector<bool> first_;
   bool after_key_ = false;
 };
-
-struct DcDeleter {
-  void operator()(HDC dc) const noexcept {
-    if (dc != nullptr) {
-      DeleteDC(dc);
-    }
-  }
-};
-using UniqueDc = std::unique_ptr<std::remove_pointer_t<HDC>, DcDeleter>;
-
-struct GdiObjectDeleter {
-  void operator()(HGDIOBJ object) const noexcept {
-    if (object != nullptr) {
-      DeleteObject(object);
-    }
-  }
-};
-using UniqueGdiObject =
-    std::unique_ptr<std::remove_pointer_t<HGDIOBJ>, GdiObjectDeleter>;
 
 class WindowDcLease final {
  public:
@@ -754,25 +646,6 @@ std::string TagText(const UINT32 tag) {
   text[3] = static_cast<char>((tag >> 24U) & 0xFFU);
   return text;
 }
-
-class ScopedFontTable final {
- public:
-  ScopedFontTable(IDWriteFontFace* face, void* context,
-                  const bool acquired) noexcept
-      : face_(face), context_(context), acquired_(acquired) {}
-  ~ScopedFontTable() noexcept {
-    if (face_ != nullptr && acquired_) {
-      face_->ReleaseFontTable(context_);
-    }
-  }
-  ScopedFontTable(const ScopedFontTable&) = delete;
-  ScopedFontTable& operator=(const ScopedFontTable&) = delete;
-
- private:
-  IDWriteFontFace* face_;
-  void* context_;
-  bool acquired_;
-};
 
 FaceRecord DescribeFace(IDWriteFontFace* face) {
   FaceRecord record;

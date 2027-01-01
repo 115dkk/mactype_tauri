@@ -1,6 +1,6 @@
 #include "../../../renderer/dll.h"
 
-#include <cstdlib>
+#include "test_support.h"
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -11,14 +11,6 @@ namespace {
 constexpr std::size_t kNtOffset = 0x80;
 constexpr std::size_t kRawSectionOffset = 0x200;
 constexpr DWORD kSectionRva = 0x1000;
-
-void Require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 template <typename T>
 void Write(std::vector<unsigned char>& image, std::size_t offset, const T& value)

@@ -340,6 +340,7 @@
     <ClInclude Include="renderer\directwrite_virtual_font.h" />
     <ClInclude Include="renderer\virtual_font_cache.h" />
     <ClInclude Include="renderer\dll.h" />
+    <ClInclude Include="renderer\memory_checks.h" />
     <ClInclude Include="renderer\dynCodeHelper.h" />
     <ClInclude Include="renderer\engine_font.h" />
     <ClInclude Include="renderer\EventLogging.h" />

@@ -1,18 +1,9 @@
 #include "../../../renderer/arrival_evidence.h"
 
-#include <cstdlib>
+#include "test_support.h"
 #include <iostream>
 
 namespace {
-
-void Require(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 std::uint32_t FirstGdiObjects() noexcept
 {

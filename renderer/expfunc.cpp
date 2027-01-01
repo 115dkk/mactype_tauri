@@ -132,7 +132,6 @@ EXTERN_C void WINAPI ReloadConfig()
 	CControlCenter::ReloadConfig();
 }
 
-extern HINSTANCE g_dllInstance;
 EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 {
 	renderer::UnloadAttemptGate& unloadGate =
@@ -195,7 +194,7 @@ EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 
 	HMODULE const rendererLease = renderer::TakeProcessRendererLease();
 	FreeLibraryAndExitThread(
-		rendererLease != nullptr ? rendererLease : g_dllInstance,
+		rendererLease != nullptr ? rendererLease : GetDLLInstance(),
 		ERROR_SUCCESS);
 	return ERROR_SUCCESS;
 }

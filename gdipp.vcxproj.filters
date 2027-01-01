@@ -181,6 +181,9 @@
     <ClInclude Include="renderer\dll.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="renderer\memory_checks.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="renderer\ft.h">
       <Filter>Header Files</Filter>
     </ClInclude>

@@ -427,6 +427,4 @@ public:
 #endif
 
 
-void StartDirectWriteLifecycle();
-bool HookD2D1();
 std::wstring MakeUniqueFontName(const std::wstring& strFullName, const std::wstring& strFamilyName, const std::wstring& strStyleName);

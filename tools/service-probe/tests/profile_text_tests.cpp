@@ -5,21 +5,12 @@
 #endif
 #include <windows.h>
 
-#include <cstdlib>
+#include "test_support.h"
 #include <iostream>
 #include <string>
 #include <vector>
 
 namespace {
-
-void Require(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 std::vector<unsigned char> Bytes(std::initializer_list<unsigned char> prefix, const std::string& body)
 {

@@ -29,6 +29,7 @@ add_library(service-probe-common STATIC
   probe_io.cpp
   render_probe.cpp
   render_probe.h
+  render_support.h
   snapshot_json.cpp
   snapshot_json.h
   win32_support.cpp

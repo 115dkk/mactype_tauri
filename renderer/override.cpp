@@ -53,7 +53,6 @@ CDCHwndCache DCHwndCache;
 CDCRefCache DCRef; // HDC reference count
 //CPaintBufferCache PaintBufferCache;
 std::wstring nullstring;
-extern HINSTANCE g_dllInstance;
 BOOL g_ccbRender = true;
 BOOL g_ccbCache = true;
 HFONT g_alterGUIFont = nullptr;
@@ -106,7 +105,7 @@ renderer::RendererOwnership ProcessRendererOwnership()
 	}
 	owner.resize(length);
 	return renderer::ClassifyRendererOwnership(
-		owner, renderer::path_text::ModulePath(g_dllInstance).value_or(std::wstring()));
+		owner, renderer::path_text::ModulePath(GetDLLInstance()).value_or(std::wstring()));
 }
 } // namespace
 

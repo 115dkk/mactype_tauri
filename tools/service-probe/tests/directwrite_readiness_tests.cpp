@@ -2,7 +2,7 @@
 
 #include <chrono>
 #include <condition_variable>
-#include <cstdlib>
+#include "test_support.h"
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -12,15 +12,6 @@
 namespace {
 
 using namespace std::chrono_literals;
-
-void Require(bool condition, char const* message)
-{
-    if (!condition)
-    {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 struct FakeEntry
 {

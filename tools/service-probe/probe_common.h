@@ -28,6 +28,7 @@ struct CommonArguments {
   bool show_help = false;
 };
 
+bool ParseUnsigned(const wchar_t* text, DWORD& value);
 bool ParseCommonArguments(int argc, wchar_t** argv, CommonArguments& result,
                           std::wstring& error);
 int ObserveAndWrite(const ProbeOptions& options, bool pump_window_messages,

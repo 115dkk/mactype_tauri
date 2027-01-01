@@ -1,18 +1,10 @@
 #include "../../../renderer/activation_repaint.h"
 #include "../../../renderer/arrival_evidence.h"
 
-#include <cstdlib>
+#include "test_support.h"
 #include <iostream>
 
 namespace {
-
-void Require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {

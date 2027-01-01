@@ -1,6 +1,6 @@
 #include "../../../renderer/freetype_runtime.h"
 
-#include <cstdlib>
+#include "test_support.h"
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -35,14 +35,6 @@ struct StreamBackingProbe
     renderer::freetype::StreamBackingOwnership ownership;
     int* destructionCount;
 };
-
-void Require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << message << '\n';
-        std::exit(1);
-    }
-}
 
 } // namespace
 

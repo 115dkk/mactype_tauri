@@ -5,8 +5,8 @@
 #define NTDDI_VERSION NTDDI_WIN10_NI
 
 #include "win32_support.h"
+#include "render_support.h"
 
-#include <bcrypt.h>
 #include <dwrite_3.h>
 #include <windows.h>
 
@@ -24,26 +24,6 @@
 namespace mactype::service_probe::internal {
 namespace {
 
-struct GdiObjectDeleter {
-  void operator()(HGDIOBJ object) const noexcept {
-    if (object != nullptr) {
-      DeleteObject(object);
-    }
-  }
-};
-
-struct DcDeleter {
-  void operator()(HDC dc) const noexcept {
-    if (dc != nullptr) {
-      DeleteDC(dc);
-    }
-  }
-};
-
-using UniqueGdiObject =
-    std::unique_ptr<std::remove_pointer_t<HGDIOBJ>, GdiObjectDeleter>;
-using UniqueDc = std::unique_ptr<std::remove_pointer_t<HDC>, DcDeleter>;
-
 template <typename Interface>
 struct ComReleaser {
   void operator()(Interface* value) const noexcept {
@@ -55,27 +35,6 @@ struct ComReleaser {
 
 template <typename Interface>
 using UniqueCom = std::unique_ptr<Interface, ComReleaser<Interface>>;
-
-class ScopedFontTable final {
- public:
-  ScopedFontTable(IDWriteFontFace* face, void* context,
-                  const bool acquired) noexcept
-      : face_(face), context_(context), acquired_(acquired) {}
-
-  ~ScopedFontTable() noexcept {
-    if (face_ != nullptr && acquired_) {
-      face_->ReleaseFontTable(context_);
-    }
-  }
-
-  ScopedFontTable(const ScopedFontTable&) = delete;
-  ScopedFontTable& operator=(const ScopedFontTable&) = delete;
-
- private:
-  IDWriteFontFace* face_;
-  void* context_;
-  bool acquired_;
-};
 
 enum class FontTableComparison {
   unavailable,
@@ -272,51 +231,6 @@ class FontSubstitutionSwitch final {
   bool existed_ = false;
   std::wstring previous_;
 };
-
-bool HashSha256(const std::byte* bytes, const std::size_t size,
-                std::string& result) {
-  BCRYPT_ALG_HANDLE algorithm = nullptr;
-  if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr,
-                                  0) < 0) {
-    return false;
-  }
-  DWORD object_size = 0;
-  DWORD returned = 0;
-  if (BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH,
-                        reinterpret_cast<PUCHAR>(&object_size),
-                        sizeof(object_size), &returned, 0) < 0) {
-    BCryptCloseAlgorithmProvider(algorithm, 0);
-    return false;
-  }
-  std::vector<UCHAR> object(object_size);
-  BCRYPT_HASH_HANDLE hash = nullptr;
-  if (BCryptCreateHash(algorithm, &hash, object.data(), object_size, nullptr, 0,
-                       0) < 0) {
-    BCryptCloseAlgorithmProvider(algorithm, 0);
-    return false;
-  }
-  const NTSTATUS update = BCryptHashData(
-      hash, reinterpret_cast<PUCHAR>(const_cast<std::byte*>(bytes)),
-      static_cast<ULONG>(size), 0);
-  std::array<UCHAR, 32> digest{};
-  const NTSTATUS finish = update < 0
-                              ? update
-                              : BCryptFinishHash(
-                                    hash, digest.data(),
-                                    static_cast<ULONG>(digest.size()), 0);
-  BCryptDestroyHash(hash);
-  BCryptCloseAlgorithmProvider(algorithm, 0);
-  if (finish < 0) {
-    return false;
-  }
-  std::ostringstream output;
-  output << "sha256:" << std::hex << std::setfill('0');
-  for (const UCHAR value : digest) {
-    output << std::setw(2) << static_cast<unsigned int>(value);
-  }
-  result = output.str();
-  return true;
-}
 
 enum class SystemCollectionMode {
   legacy,
@@ -1546,10 +1460,10 @@ std::string RenderFingerprint(const std::wstring_view family,
             &text_rectangle, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
   GdiFlush();
 
-  std::string digest;
   const auto pixel_size = static_cast<std::size_t>(width) *
                           static_cast<std::size_t>(height) * 4U;
-  if (!HashSha256(static_cast<const std::byte*>(pixels), pixel_size, digest)) {
+  auto digest = HashBytes(pixels, pixel_size);
+  if (digest.empty()) {
     error = L"BCrypt SHA-256 calculation failed";
   }
   if (old_font != nullptr && old_font != HGDI_ERROR) {

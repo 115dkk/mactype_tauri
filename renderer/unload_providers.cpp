@@ -49,9 +49,9 @@ void AbortUnity(void*) noexcept
 	AbortUnityFontHookLifecycleStop();
 }
 
-bool CommitUnity(void*, DWORD) noexcept
+bool CommitUnity(void*, DWORD timeout) noexcept
 {
-	return CommitUnityFontHookLifecycleStop();
+	return CommitUnityFontHookLifecycleStop(timeout);
 }
 
 } // namespace

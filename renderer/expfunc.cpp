@@ -3,6 +3,7 @@
 #include "override.h"
 #include "directwrite.h"
 #include "hook_lifecycle.h"
+#include "hookCounter.h"
 #include "path_text.h"
 #include "unload_lifecycle.h"
 #include <tlhelp32.h>
@@ -32,12 +33,14 @@
 
 EXTERN_C LRESULT CALLBACK GetMsgProc(int code, WPARAM wParam, LPARAM lParam)
 {
+	HCounter exportLease;
 	//何もしない
 	return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
 EXTERN_C HRESULT WINAPI GdippDllGetVersion(DLLVERSIONINFO* pdvi)
 {
+	HCounter exportLease;
 	if (!pdvi || pdvi->cbSize < sizeof(DLLVERSIONINFO)) {
 		return E_INVALIDARG;
 	}
@@ -85,7 +88,6 @@ EXTERN_C HRESULT WINAPI GdippDllGetVersion(DLLVERSIONINFO* pdvi)
 
 #endif	//!_GDIPP_EXE
 
-extern LONG interlock;
 extern LONG g_bHookEnabled;
 #include "gdiPlusFlat2.h"
 
@@ -98,7 +100,7 @@ extern LONG g_bHookEnabled;
 #define HOOK_DEFINE(rettype, name, argtype, arglist) \
 	if (IsHooked_##name) transaction.Detach( \
 		reinterpret_cast<PVOID*>(&ORIG_##name), reinterpret_cast<PVOID>(REF_##name));
-LONG hook_term()
+LONG renderer::DetachProcessHooks()
 {
 	renderer_raii::DetourTransaction transaction;
 
@@ -111,7 +113,7 @@ LONG hook_term()
 	LONG error = transaction.Commit();
 
 	if (error != NOERROR) {
-		TRACE(_T("hook_term error: %#x\n"), error);
+		TRACE(_T("DetachProcessHooks error: %#x\n"), error);
 	} else {
 #define HOOK_MANUALLY HOOK_DEFINE
 #undef HOOK_DEFINE
@@ -131,7 +133,7 @@ LONG hook_term()
 #define HOOK_DEFINE(rettype, name, argtype, arglist) \
 	ORIG_##name = name;
 #pragma optimize("s", on)
-static LONG hook_term()
+LONG renderer::DetachProcessHooks()
 {
 #include "hooklist.h"
 	LhUninstallAllHooks();
@@ -152,7 +154,7 @@ HMODULE GetSelfModuleHandle()
 
 EXTERN_C void WINAPI CreateControlCenter(IControlCenter** ret)
 {
-	CThreadCounter exportLease;
+	HCounter exportLease;
 	if (ret == nullptr)
 		return;
 	*ret = nullptr;
@@ -164,7 +166,7 @@ EXTERN_C void WINAPI CreateControlCenter(IControlCenter** ret)
 
 EXTERN_C void WINAPI ReloadConfig()
 {
-	CThreadCounter exportLease;
+	HCounter exportLease;
 	if (renderer::ProcessHookCoordinator().phase() !=
 		renderer::RuntimePhase::active)
 		return;
@@ -188,10 +190,9 @@ EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 		unloadGate.EndForRetry();
 		return ERROR_BUSY;
 	}
-	while (CThreadCounter::Count())
-		Sleep(0);
 	{
-		CCriticalSectionLock lock;
+		// Leased GDI calls need CS_LIBRARY to finish. The unload gate already
+		// serializes attempts without holding a renderer lock across a wait.
 		BOOL const last = InterlockedExchange(&g_bHookEnabled, FALSE);
 		renderer::RendererProviderDrainTransaction providerDrain =
 			renderer::MakeProcessRendererProviderDrainTransaction();
@@ -204,14 +205,16 @@ EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 			unloadGate.EndForRetry();
 			return ERROR_BUSY;
 		}
-		if (last && hook_term()!=NOERROR)
+		LONG const status = last ?
+			renderer::DetachAfterRelays(renderer::DetachProcessHooks) : NOERROR;
+		if (status != NOERROR)
 		{
 			providerDrain.Abort();
 			InterlockedExchange(&g_bHookEnabled, last);
 			if (coordinatorStopStarted)
 				hookCoordinator.AbortStop();
 			unloadGate.EndForRetry();
-			return ERROR_ACCESS_DENIED;
+			return status == ERROR_BUSY ? ERROR_BUSY : ERROR_ACCESS_DENIED;
 		}
 		if (!providerDrain.Commit())
 		{
@@ -225,13 +228,6 @@ EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 			return ERROR_BUSY;
 		}
 	}
-	while (CThreadCounter::Count())
-		Sleep(10);
-	Sleep(0);
-	do
-	{
-		Sleep(10);
-	} while (CThreadCounter::Count());	//double check for xp
 	if (!renderer::DrainProcessRendererResourcesOutsideLoaderLock())
 	{
 		unloadGate.EndForRetry();

@@ -1,14 +1,43 @@
 #include "unload_lifecycle.h"
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
 
 namespace renderer {
 
 namespace {
 
 std::atomic<HMODULE> g_rendererLease{nullptr};
+std::mutex g_relayMutex;
+std::condition_variable g_relaysIdle;
+unsigned int g_activeRelays = 0;
 
 } // namespace
+
+RelayTrampolineLease::RelayTrampolineLease() noexcept
+{
+	std::lock_guard lock(g_relayMutex);
+	++g_activeRelays;
+}
+
+RelayTrampolineLease::~RelayTrampolineLease()
+{
+	std::lock_guard lock(g_relayMutex);
+	if (--g_activeRelays == 0)
+		g_relaysIdle.notify_all();
+}
+
+LONG DetachAfterRelays(LONG (*detach)(), DWORD timeoutMilliseconds)
+{
+	std::unique_lock lock(g_relayMutex);
+	if (!g_relaysIdle.wait_for(lock, std::chrono::milliseconds(timeoutMilliseconds),
+		[] { return g_activeRelays == 0; }))
+		return ERROR_BUSY;
+	// Keep new relays from copying the old trampoline until Detours replaces it.
+	return detach();
+}
 
 RendererProviderDrainTransaction::RendererProviderDrainTransaction(
 	const UnloadProviderAdapter* providers,
@@ -106,12 +135,18 @@ bool RendererProviderDrainTransaction::Commit(
 {
 	if (!valid_ || settled_)
 		return false;
+	const ULONGLONG start = GetTickCount64();
+	auto remaining = [=]() noexcept -> DWORD {
+		const ULONGLONG elapsed = GetTickCount64() - start;
+		return elapsed < timeoutMilliseconds ?
+			timeoutMilliseconds - static_cast<DWORD>(elapsed) : 0;
+	};
 	for (std::size_t index = 0; index < count_; ++index)
 	{
 		if (!prepared_[index])
 			continue;
 		if (!providers_[index].commit(
-			providers_[index].context, timeoutMilliseconds))
+			providers_[index].context, remaining()))
 		{
 			// A provider commit may have detached part of its state. Leave that
 			// provider in its retryable stop phase, but roll back providers that
@@ -132,7 +167,8 @@ bool RendererProviderDrainTransaction::Commit(
 		prepared_[index] = false;
 	}
 	settled_ = true;
-	return true;
+	// Dormant providers and retries still have to drain process-wide leases.
+	return HCounter::wait(remaining());
 }
 
 bool UnloadAttemptGate::TryBegin() noexcept

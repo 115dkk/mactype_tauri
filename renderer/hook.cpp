@@ -278,34 +278,6 @@ static LONG hook_init()
 #undef HOOK_MANUALLY
 #undef HOOK_DEFINE
 
-//
-#define HOOK_MANUALLY HOOK_DEFINE
-#define HOOK_DEFINE(rettype, name, argtype, arglist) \
-	if (IsHooked_##name) transaction.Detach(reinterpret_cast<PVOID*>(&ORIG_##name), reinterpret_cast<PVOID>(REF_##name));
-static void hook_term()
-{
-	renderer_raii::DetourTransaction transaction;
-
-#include "hooklist.h"
-#undef HOOK_DEFINE
-#undef HOOK_MANUALLY
-
-	LONG error = transaction.Commit();
-
-	if (error != NOERROR) {
-		TRACE(_T("hook_term error: %#x\n"), error);
-	} else {
-		#define HOOK_MANUALLY HOOK_DEFINE
-		#define HOOK_DEFINE(rettype, name, argtype, arglist) IsHooked_##name = false;
-		#include "hooklist.h"
-		#undef HOOK_DEFINE
-		#undef HOOK_MANUALLY
-	}
-	HCounter::wait(3000);
-}
-#undef HOOK_DEFINE
-#undef HOOK_MANUALLY
-
 #else
 #include "easyhook.h"
 #ifdef STATIC_LIB
@@ -396,16 +368,6 @@ ERROR_ABORT:
 #undef HOOK_MANUALLY
 #undef HOOK_DEFINE
 
-#define HOOK_MANUALLY(rettype, name, argtype, arglist) ;
-#define HOOK_DEFINE(rettype, name, argtype, arglist) \
-	ORIG_##name = name;
-#pragma optimize("s", on)
-static LONG hook_term()
-{
-	#include "hooklist.h"
-	LhUninstallAllHooks();
-	return LhWaitForPendingRemovals();
-}
 #endif
 #pragma optimize("", on)
 #undef HOOK_DEFINE
@@ -671,7 +633,6 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 
 			CCriticalSectionLock::Init();
 			COwnedCriticalSectionLock::Init();
-			CThreadCounter::Init();
 			if (!g_TLInfo.ProcessInit()) {
 				DebugOut(L"Can't initialize process, exiting");
 				return FALSE;
@@ -855,8 +816,9 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 				// This is best-effort containment for an unsupported unmatched
 				// FreeLibrary; heavyweight owners are never destroyed here.
 				renderer::ProcessHookCoordinator().BeginStop();
-				RestoreDirectWriteVtableHooks();
-				hook_term();
+				RestoreDirectWriteVtableHooks(3000);
+				renderer::DetachProcessHooks();
+				HCounter::wait(3000);
 				if (renderer::ProcessHookCoordinator().phase() ==
 					renderer::RuntimePhase::stopping)
 					renderer::ProcessHookCoordinator().CompleteStop();

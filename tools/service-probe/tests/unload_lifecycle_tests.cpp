@@ -1,4 +1,5 @@
 #include "../../../renderer/unload_lifecycle.h"
+#include "../../../renderer/hookCounter.h"
 
 #include <atomic>
 #include <cstdlib>
@@ -94,6 +95,32 @@ int main()
     }
     Require(abandonedFirst.aborts == 1 && abandonedSecond.aborts == 1,
         "an abandoned prepared drain did not roll back every provider");
+
+    FakeProvider dormant;
+    dormant.preparation = renderer::UnloadProviderPreparation::alreadyStopped;
+    auto const provider = Adapter(dormant);
+    auto const detach = []() -> LONG { return NOERROR; };
+    {
+        HCounter gdiLease;
+        renderer::RendererProviderDrainTransaction drain(&provider, 1);
+        Require(drain.Prepare(), "a dormant provider must allow preparation");
+        {
+            renderer::RelayTrampolineLease relayLease;
+            Require(renderer::DetachAfterRelays(detach, 0) == ERROR_BUSY,
+                "detach must protect a relay's copied trampoline");
+        }
+        Require(renderer::DetachAfterRelays(detach, 0) == NOERROR,
+            "an ordinary drawing lease must not block hook detach");
+        constexpr DWORD timeout = 32;
+        auto const start = GetTickCount64();
+        Require(!drain.Commit(timeout),
+            "a GDI-only drain must remain retryable while a hook lease is held");
+        Require(GetTickCount64() - start >= timeout,
+            "the drain returned before the lease deadline");
+    }
+    renderer::RendererProviderDrainTransaction retry(&provider, 1);
+    Require(retry.Prepare() && retry.Commit(0),
+        "a retry must complete immediately after the last hook lease exits");
 
     renderer::UnloadAttemptGate gate;
     Require(gate.TryBegin(), "the first unload attempt must acquire admission");

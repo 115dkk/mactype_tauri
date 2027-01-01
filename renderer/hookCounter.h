@@ -1,13 +1,12 @@
 #pragma once
 #include <atomic>
-#include <thread>
-#include <chrono>
+#include <windows.h>
 
 class HCounter {
 	static std::atomic<int> ref;
 
 public:
-	HCounter() {
+	HCounter() noexcept {
 		++this->ref;
 	}
 
@@ -15,10 +14,8 @@ public:
 		--this->ref;
 	}
 
-	static bool wait(int nCount) {
-		while (--nCount && HCounter::ref.load()) {
-			std::this_thread::sleep_for(std::chrono::milliseconds(1));
-		}
-		return !HCounter::ref;
-	}
+	HCounter(const HCounter&) = delete;
+	HCounter& operator=(const HCounter&) = delete;
+
+	static bool wait(DWORD timeoutMilliseconds) noexcept;
 };

@@ -65,7 +65,7 @@ test('the DirectWrite lifecycle owns existing, future, and teardown paths', asyn
   assert.match(unloadProviders, /PrepareDirectWriteLifecycleStop\(timeout\)/);
   assert.match(unloadProviders, /CommitDirectWriteLifecycleStop\(timeout\)/);
   assert.match(unloadProviders, /PrepareUnityFontHookLifecycleStop\(timeout\)/);
-  assert.match(unloadProviders, /CommitUnityFontHookLifecycleStop\(\)/);
+  assert.match(unloadProviders, /CommitUnityFontHookLifecycleStop\(timeout\)/);
   assert.match(
     unloadProviders,
     /PrepareDirectWrite[\s\S]+PrepareUnity[\s\S]+RendererProviderDrainTransaction/,

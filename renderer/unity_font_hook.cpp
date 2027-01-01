@@ -513,7 +513,7 @@ FT_Face ReplaceCharacterLookupFace(
 
 FT_Error HookFaceDone(FT_Face face) noexcept
 {
-	CThreadCounter callbackLease;
+	HCounter callbackLease;
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	FaceDoneFunction const original = lifecycle.faceDone;
 	if (original == nullptr)
@@ -555,7 +555,7 @@ void ClearFaceReplacementCache(UnityLifecycleState& lifecycle) noexcept
 
 void HookFontCatalogLoad(void* entry) noexcept
 {
-	CThreadCounter callbackLease;
+	HCounter callbackLease;
 	FontCatalogLoadFunction const original =
 		ProcessUnityLifecycle().fontCatalogLoad;
 	if (original == nullptr)
@@ -608,7 +608,7 @@ FT_Error __fastcall HookFaceOpen(
 	FT_Face* face,
 	FT_Bool testMacFonts) noexcept
 {
-	CThreadCounter callbackLease;
+	HCounter callbackLease;
 	FaceOpenFunction const original = ProcessUnityLifecycle().faceOpen;
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
@@ -671,7 +671,7 @@ int HookTextCoreFontLoad(
 	int pointSize,
 	int faceIndex) noexcept
 {
-	CThreadCounter callbackLease;
+	HCounter callbackLease;
 	TextCoreFontLoadFunction const original = ProcessUnityLifecycle().fontLoad;
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
@@ -717,7 +717,7 @@ FT_Face HookLegacyCharacterLookup(
 	const void* fallbackFonts,
 	unsigned int character) noexcept
 {
-	CThreadCounter callbackLease;
+	HCounter callbackLease;
 	LegacyCharacterLookupFunction const original =
 		ProcessUnityLifecycle().characterLookup;
 	if (original == nullptr)
@@ -770,7 +770,7 @@ FT_Face HookLegacyOsFaceResolver(
 	void* dynamicFontData,
 	const void* fontRef) noexcept
 {
-	CThreadCounter callbackLease;
+	HCounter callbackLease;
 	LegacyOsFaceResolverFunction const original =
 		ProcessUnityLifecycle().osFaceResolver;
 	if (original == nullptr)
@@ -822,7 +822,7 @@ bool IsKoreanCharacter(FT_ULong character) noexcept
 
 FT_UInt HookFreeTypeCharIndex(FT_Face face, FT_ULong character) noexcept
 {
-	CThreadCounter callbackLease;
+	HCounter callbackLease;
 	FreeTypeCharIndexFunction const original =
 		ProcessUnityLifecycle().freeTypeCharIndex;
 	if (original == nullptr)
@@ -896,7 +896,7 @@ void RecordRenderEvidence(FT_Error result, FT_GlyphSlot slot) noexcept
 
 FT_Error HookPublicRender(FT_GlyphSlot slot, FT_Render_Mode mode) noexcept
 {
-	CThreadCounter callbackLease;
+	HCounter callbackLease;
 	PublicRenderFunction const original = ProcessUnityLifecycle().publicRender;
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
@@ -913,7 +913,7 @@ FT_Error __fastcall HookInternalRender(
 	FT_Render_Mode mode,
 	const FT_Vector* origin) noexcept
 {
-	CThreadCounter callbackLease;
+	HCounter callbackLease;
 	InternalRenderFunction const original = ProcessUnityLifecycle().internalRender;
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
@@ -1449,7 +1449,7 @@ void AbortUnityFontHookLifecycleStop()
 	lifecycle.phaseBeforeStop = UnityLifecyclePhase::dormant;
 }
 
-bool CommitUnityFontHookLifecycleStop()
+bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds)
 {
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	{
@@ -1508,8 +1508,10 @@ bool CommitUnityFontHookLifecycleStop()
 	}
 	if (status != NOERROR)
 		return false;
-	ClearFaceReplacementCache(lifecycle);
 	lifecycle.renderAttached = false;
+	if (!HCounter::wait(timeoutMilliseconds))
+		return false;
+	ClearFaceReplacementCache(lifecycle);
 	lifecycle.faceOpenAttached = false;
 	lifecycle.faceDoneAttached = false;
 	lifecycle.fontLoadAttached = false;

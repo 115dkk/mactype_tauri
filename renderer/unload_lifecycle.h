@@ -6,6 +6,8 @@
 #include <array>
 #include <cstddef>
 
+#include "hookCounter.h"
+
 namespace renderer {
 
 enum class UnloadProviderPreparation : unsigned char
@@ -53,6 +55,19 @@ private:
 };
 
 RendererProviderDrainTransaction MakeProcessRendererProviderDrainTransaction() noexcept;
+LONG DetachProcessHooks();
+
+class RelayTrampolineLease final
+{
+public:
+	RelayTrampolineLease() noexcept;
+	~RelayTrampolineLease();
+
+private:
+	HCounter hookLease_;
+};
+
+LONG DetachAfterRelays(LONG (*detach)(), DWORD timeoutMilliseconds = 3000);
 
 // Serializes the prepare/commit unload protocol while allowing a failed
 // attempt to publish retry admission again.

@@ -135,6 +135,7 @@ target_compile_definitions(pe-export-view-tests PRIVATE UNICODE _UNICODE WIN32_L
 
 add_executable(unload-lifecycle-tests
   tests/unload_lifecycle_tests.cpp
+  ../../renderer/hookCounter.cpp
   ../../renderer/unload_lifecycle.cpp
 )
 target_compile_options(unload-lifecycle-tests PRIVATE ${MACTYPE_RENDERER_CXX_STANDARD})
@@ -152,6 +153,7 @@ target_compile_definitions(renderer-policy-tests PRIVATE UNICODE _UNICODE WIN32_
 add_executable(renderer-activation-tests
   tests/renderer_activation_tests.cpp
   ../../renderer/renderer_activation.cpp
+  ../../renderer/hookCounter.cpp
   ../../renderer/hook_lifecycle.cpp
   ../../renderer/renderer_policy.cpp
   ../../renderer/profile_runtime.cpp

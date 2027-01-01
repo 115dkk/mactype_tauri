@@ -16,4 +16,4 @@ void StartUnityFontHookLifecycle();
 UnityFontHookStopPreparation PrepareUnityFontHookLifecycleStop(
 	DWORD timeoutMilliseconds = 3000);
 void AbortUnityFontHookLifecycleStop();
-bool CommitUnityFontHookLifecycleStop();
+bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds);

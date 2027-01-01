@@ -3774,7 +3774,7 @@ HRESULT WINAPI IMPL_CreateTextFormat(
 
 bool RestoreDirectWriteVtableHooks(DWORD timeoutMilliseconds)
 {
-	if (!HCounter::wait(static_cast<int>(timeoutMilliseconds)))
+	if (!HCounter::wait(timeoutMilliseconds))
 		return false;
 	RestoreDirectWriteFallbackVtableHooks();
 	RestoreFactoryAliasVtables();

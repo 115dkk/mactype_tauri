@@ -37,7 +37,7 @@ test('HookChildProcesses resolves the relay generation before child entry', asyn
   assert.match(relay, /ClassifyTarget/);
   assert.match(relay, /protectionUnavailable/);
   assert.match(relay, /criticalityUnavailable/);
-  assert.match(relay, /CThreadCounter relayLease/);
+  assert.match(relay, /ExecuteVerifiedChildInjection\([\s\S]+RelayTrampolineLease relayLease[\s\S]+createProcess = original/);
   assert.match(relay, /SuspendedChildObligation/);
   assert.match(relay, /ChildRelayDisposition::unsafeToResume/);
   assert.match(

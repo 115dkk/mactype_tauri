@@ -1683,6 +1683,8 @@ struct DirectWriteLifecycleState : renderer::ProviderStopPhase
 	std::mutex dwriteHookMutex;
 	std::mutex dwriteCoreHookMutex;
 	std::atomic<bool> dwriteCoreWorkerScheduled{false};
+	bool existingFactoryLaunching = false;
+	renderer::ProviderStartup startup;
 	// Set once the pre-existing-factory worker has hooked the known
 	// factories; the worker itself stays alive for the DWriteCore watch.
 	std::atomic<bool> existingFactoryHooksSettled{false};
@@ -1871,41 +1873,10 @@ static void ScheduleLoadedDWriteCoreHook()
 			true, std::memory_order_acq_rel))
 		return;
 
-	HMODULE moduleReference = nullptr;
-	if (!GetModuleHandleEx(
-			GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-			reinterpret_cast<LPCTSTR>(&HookLoadedDWriteCoreWorker),
-			&moduleReference))
-	{
+	std::unique_lock lock(lifecycle.stateMutex);
+	if (lifecycle.stopping.load(std::memory_order_acquire) ||
+		lifecycle.LaunchWorker(lock, lifecycle.dwriteCoreWorker, HookLoadedDWriteCoreWorker) != NOERROR)
 		lifecycle.dwriteCoreWorkerScheduled.store(false, std::memory_order_release);
-		return;
-	}
-	renderer_raii::UniqueModuleReference selfReference(moduleReference);
-	{
-		std::scoped_lock lock(lifecycle.stateMutex);
-		if (lifecycle.stopping.load(std::memory_order_acquire))
-		{
-			lifecycle.dwriteCoreWorkerScheduled.store(false, std::memory_order_release);
-			return;
-		}
-		auto thread = renderer_raii::AdoptHandle(CreateThread(
-			nullptr, 0, HookLoadedDWriteCoreWorker, selfReference.get(),
-			CREATE_SUSPENDED, nullptr));
-		if (!thread)
-		{
-			lifecycle.dwriteCoreWorkerScheduled.store(false, std::memory_order_release);
-			return;
-		}
-		HANDLE const rawThread = thread.get();
-		HMODULE const rawSelfReference = selfReference.release();
-		lifecycle.dwriteCoreWorker = std::move(thread);
-		if (ResumeThread(rawThread) == static_cast<DWORD>(-1))
-		{
-			lifecycle.dwriteCoreWorker.reset();
-			FreeLibrary(rawSelfReference);
-			lifecycle.dwriteCoreWorkerScheduled.store(false, std::memory_order_release);
-		}
-	}
 }
 
 static DWORD WINAPI HookExistingDirectWriteFactory(LPVOID moduleReference)
@@ -1950,44 +1921,16 @@ static DWORD WINAPI HookExistingDirectWriteFactory(LPVOID moduleReference)
 static void ScheduleExistingDirectWriteFactoryHook()
 {
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
-	if (lifecycle.stopping.load(std::memory_order_acquire))
+	std::unique_lock lock(lifecycle.stateMutex);
+	if (lifecycle.stopping.load(std::memory_order_acquire) || lifecycle.existingFactoryLaunching ||
+		(lifecycle.existingFactoryWorker &&
+		 WaitForSingleObject(lifecycle.existingFactoryWorker.get(), 0) == WAIT_TIMEOUT))
 		return;
-	{
-		std::scoped_lock lock(lifecycle.stateMutex);
-		if (lifecycle.existingFactoryWorker &&
-			WaitForSingleObject(lifecycle.existingFactoryWorker.get(), 0) == WAIT_TIMEOUT)
-			return;
-		lifecycle.existingFactoryWorker.reset();
-	}
-	HMODULE moduleReference = nullptr;
-	if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-		reinterpret_cast<LPCTSTR>(&HookExistingDirectWriteFactory),
-		&moduleReference))
-		return;
-	renderer_raii::UniqueModuleReference selfReference(moduleReference);
-	{
-		std::scoped_lock lock(lifecycle.stateMutex);
-		if (lifecycle.stopping.load(std::memory_order_acquire) ||
-			(lifecycle.existingFactoryWorker &&
-			 WaitForSingleObject(
-				 lifecycle.existingFactoryWorker.get(), 0) == WAIT_TIMEOUT))
-			return;
-		lifecycle.existingFactoryWorker.reset();
-		lifecycle.existingFactoryHooksSettled.store(false, std::memory_order_release);
-		auto thread = renderer_raii::AdoptHandle(CreateThread(
-			nullptr, 0, HookExistingDirectWriteFactory, selfReference.get(),
-			CREATE_SUSPENDED, nullptr));
-		if (thread) {
-			HANDLE const rawThread = thread.get();
-			HMODULE const rawSelfReference = selfReference.release();
-			lifecycle.existingFactoryWorker = std::move(thread);
-			if (ResumeThread(rawThread) == static_cast<DWORD>(-1))
-			{
-				lifecycle.existingFactoryWorker.reset();
-				FreeLibrary(rawSelfReference);
-			}
-		}
-	}
+	lifecycle.existingFactoryWorker.reset();
+	lifecycle.existingFactoryHooksSettled.store(false, std::memory_order_release);
+	lifecycle.existingFactoryLaunching = true;
+	lifecycle.LaunchWorker(lock, lifecycle.existingFactoryWorker, HookExistingDirectWriteFactory);
+	lifecycle.existingFactoryLaunching = false;
 }
 
 static SRWLOCK g_directWriteDiagnosticLock = SRWLOCK_INIT;
@@ -2130,7 +2073,7 @@ void WaitForDirectWriteHooksSettled(DWORD timeoutMs)
 			// seconds of DWriteCore watching, so wait on the hook flag, not
 			// on the thread.
 			settled = lifecycle.stopping.load(std::memory_order_acquire) ||
-				(!lifecycle.Starting() &&
+				(!lifecycle.Starting() && !lifecycle.existingFactoryLaunching &&
 				 (!lifecycle.existingFactoryWorker ||
 				  lifecycle.existingFactoryHooksSettled.load(
 					  std::memory_order_acquire)));
@@ -2228,14 +2171,15 @@ void FinishDirectWriteLifecycleStop()
 		DirectWriteDiagnosticLock lock;
 		lifecycle.diagnosticEvents.clear();
 	}
+	renderer_raii::UniqueModuleReference d2d1, dwrite, dwriteCore;
 	std::scoped_lock lock(lifecycle.stateMutex);
 	lifecycle.FinishStop();
 	lifecycle.existingFactoryWorker.reset();
 	lifecycle.dwriteCoreWorker.reset();
 	lifecycle.cancelEvent.reset();
-	lifecycle.dwriteCore.reset();
-	lifecycle.dwrite.reset();
-	lifecycle.d2d1.reset();
+	dwriteCore.swap(lifecycle.dwriteCore);
+	dwrite.swap(lifecycle.dwrite);
+	d2d1.swap(lifecycle.d2d1);
 	lifecycle.dwriteCoreWorkerScheduled.store(false, std::memory_order_release);
 }
 
@@ -2251,8 +2195,11 @@ static renderer_raii::BorrowedModule PinOrLoadRendererModule(
 	return renderer_raii::BorrowedModule(pin.get());
 }
 
-static bool InstallDirectWriteEntryBoundaryHooks()
+static LONG PrepareDirectWriteStartup()
 {
+	auto& lifecycle = GetDirectWriteLifecycleState();
+	auto& startup = lifecycle.startup;
+	SetFallbackDiagnosticSink(&SignalDirectWriteFallbackDiagnostic);
 	HMODULE const kernelBase = GetModuleHandleW(L"kernelbase.dll");
 	void* const loadLibraryEx = kernelBase == nullptr ? nullptr :
 		GetProcAddress(kernelBase, "LoadLibraryExW");
@@ -2262,24 +2209,23 @@ static bool InstallDirectWriteEntryBoundaryHooks()
 	HMODULE const ntdll = GetModuleHandleW(L"ntdll.dll");
 	void* const ldrLoadDll = ntdll == nullptr ? nullptr :
 		GetProcAddress(ntdll, "LdrLoadDll");
-	bool succeeded = true;
 	if (!ISHOOKED(LoadLibraryExW))
 	{
-		succeeded = renderer::ProcessHookCoordinator().InstallDemand(
+		renderer::ProcessHookCoordinator().InstallDemand(
 			renderer::HookCapability::directWriteCore, loadLibraryEx,
-			hook_demand_LoadLibraryExW, kernelBase != nullptr) == NOERROR && succeeded;
+			hook_demand_LoadLibraryExW, kernelBase != nullptr, 0, &startup);
 	}
 	if (!ISHOOKED(GetProcAddress))
 	{
-		succeeded = renderer::ProcessHookCoordinator().InstallDemand(
+		renderer::ProcessHookCoordinator().InstallDemand(
 			renderer::HookCapability::directWriteCore, getProcAddress,
-			hook_demand_GetProcAddress, kernel32 != nullptr) == NOERROR && succeeded;
+			hook_demand_GetProcAddress, kernel32 != nullptr, 0, &startup);
 	}
 	if (!ISHOOKED(LdrLoadDll))
 	{
-		succeeded = renderer::ProcessHookCoordinator().InstallDemand(
+		renderer::ProcessHookCoordinator().InstallDemand(
 			renderer::HookCapability::directWriteCore, ldrLoadDll,
-			hook_demand_LdrLoadDll, ntdll != nullptr) == NOERROR && succeeded;
+			hook_demand_LdrLoadDll, ntdll != nullptr, 0, &startup);
 	}
 
 	HMODULE const dwrite = GetModuleHandleW(L"dwrite.dll");
@@ -2288,9 +2234,9 @@ static bool InstallDirectWriteEntryBoundaryHooks()
 		FARPROC const factory = ORIG_GetProcAddress != nullptr
 			? ORIG_GetProcAddress(dwrite, "DWriteCreateFactory")
 			: GetProcAddress(dwrite, "DWriteCreateFactory");
-		succeeded = HookDWriteFactoryEntry(factory) && succeeded;
+		HookDWriteFactoryEntry(factory, &startup);
 	}
-	return succeeded;
+	return NOERROR;
 }
 
 static bool InitializeDirectWriteLifecycle(renderer::ProviderStartup& startup)
@@ -2365,9 +2311,9 @@ static DWORD WINAPI StartDirectWriteLifecycleWorker(LPVOID moduleReference)
 {
 	renderer_raii::UniqueModuleReference selfReference(
 		static_cast<HMODULE>(moduleReference));
-	renderer::ProviderStartup startup;
-	bool const succeeded = InitializeDirectWriteLifecycle(startup);
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
+	auto& startup = lifecycle.startup;
+	bool const succeeded = InitializeDirectWriteLifecycle(startup);
 	bool interrupted;
 	{
 		std::scoped_lock lock(lifecycle.stateMutex);
@@ -2383,18 +2329,17 @@ static DWORD WINAPI StartDirectWriteLifecycleWorker(LPVOID moduleReference)
 void StartDirectWriteLifecycle(bool resumeInterrupted)
 {
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
-	std::scoped_lock lock(lifecycle.stateMutex);
+	std::unique_lock lock(lifecycle.stateMutex);
 	if (!lifecycle.BeginStartup(resumeInterrupted))
 		return;
-	SetFallbackDiagnosticSink(&SignalDirectWriteFallbackDiagnostic);
-	InstallDirectWriteEntryBoundaryHooks();
+	lifecycle.startup = {};
 	if (!lifecycle.cancelEvent)
 		lifecycle.cancelEvent = renderer_raii::AdoptHandle(
 			CreateEventW(nullptr, TRUE, FALSE, nullptr));
 	else
 		ResetEvent(lifecycle.cancelEvent.get());
 	LONG const status = lifecycle.cancelEvent
-		? lifecycle.LaunchStartup(StartDirectWriteLifecycleWorker)
+		? lifecycle.LaunchWorker(lock, lifecycle.startupWorker, StartDirectWriteLifecycleWorker, PrepareDirectWriteStartup)
 		: static_cast<LONG>(GetLastError());
 	if (status != NOERROR)
 	{

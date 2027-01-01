@@ -935,6 +935,11 @@ bool InitializeUnityFontHook(renderer::ProviderStartup& startup)
 }
 
 
+LONG PrepareUnityStartup()
+{
+	return GetModuleHandleW(L"UnityPlayer.dll") ? NOERROR : ERROR_MOD_NOT_FOUND;
+}
+
 DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 {
 	renderer_raii::UniqueModuleReference selfReference(
@@ -971,7 +976,7 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 void StartUnityFontHookLifecycle(bool resumeInterrupted)
 {
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
-	std::scoped_lock lock(lifecycle.mutex);
+	std::unique_lock lock(lifecycle.mutex);
 	if (!lifecycle.BeginStartup(resumeInterrupted))
 		return;
 	if (lifecycle.targets.attached())
@@ -979,15 +984,16 @@ void StartUnityFontHookLifecycle(bool resumeInterrupted)
 		lifecycle.CompleteStartup(true);
 		return;
 	}
-	if (GetModuleHandleW(L"UnityPlayer.dll") == nullptr)
+	lifecycle.operational.store(false, std::memory_order_release);
+	LONG const status = lifecycle.LaunchWorker(lock, lifecycle.startupWorker,
+		StartUnityFontHookWorker, PrepareUnityStartup);
+	if (status == ERROR_MOD_NOT_FOUND)
 	{
 		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
 			0, false, renderer::CapabilityReason::moduleMissing, ERROR_MOD_NOT_FOUND);
 		lifecycle.CompleteStartup(false);
 		return;
 	}
-	lifecycle.operational.store(false, std::memory_order_release);
-	LONG const status = lifecycle.LaunchStartup(StartUnityFontHookWorker);
 	if (status != NOERROR)
 	{
 		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
@@ -1051,11 +1057,12 @@ void FinishUnityFontHookLifecycleStop()
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	ClearFaceReplacementCache(lifecycle);
 
+	renderer_raii::UniqueModuleReference player;
 	std::scoped_lock lock(lifecycle.mutex);
 	lifecycle.FinishStop();
 	lifecycle.evidenceView.reset();
 	lifecycle.evidenceMapping.reset();
-	lifecycle.unityPlayer.reset();
+	player.swap(lifecycle.unityPlayer);
 	lifecycle.targets = {};
 	lifecycle.redirects.store(
 		std::shared_ptr<const renderer::unity::FontFileRedirectTable>{},

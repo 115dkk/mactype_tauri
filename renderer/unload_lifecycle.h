@@ -24,7 +24,8 @@ class ProviderStopPhase
 {
 public:
 	bool BeginStartup(bool resumeInterrupted) noexcept;
-	LONG LaunchStartup(LPTHREAD_START_ROUTINE entry) noexcept;
+	LONG LaunchWorker(std::unique_lock<std::mutex>& lock, renderer_raii::UniqueHandle& worker,
+		LPTHREAD_START_ROUTINE entry, LONG (*prepare)() = nullptr);
 	void CompleteStartup(bool succeeded, bool interrupted = false) noexcept;
 	bool CompleteStartup(bool succeeded, const ProviderStartup& startup) noexcept
 	{
@@ -46,6 +47,7 @@ private:
 	Phase phase_ = Phase::dormant;
 	Phase beforeStop_ = Phase::dormant;
 	bool committing_ = false;
+	unsigned pendingLaunches_ = 0;
 };
 
 struct UnloadProviderAdapter final

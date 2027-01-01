@@ -34,6 +34,21 @@ test('FreeType reads the alpha tables published with its draw policy', async () 
   assert.ok(raster.includes('FTInfo.rendererPolicy->alpha_blend()'));
 });
 
+test('provider retry does not take the loader lock under the provider mutex', async () => {
+  for (const [path, name] of [
+    ['renderer/directwrite.cpp', 'DirectWrite'],
+    ['renderer/unity_font_hook.cpp', 'UnityFontHook'],
+  ]) {
+    const text = await source(path);
+    const start = text.match(new RegExp(`void Start${name}Lifecycle\\(bool [^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}`))[0];
+    const locked = start.slice(start.indexOf('lock(lifecycle.'));
+    assert.equal(/GetModuleHandle|InstallDirectWriteEntryBoundaryHooks\(|LaunchStartup\(/.test(locked),
+      false, `${name} resolves loader dependencies while holding the provider mutex`);
+    assert.ok(locked.includes('LaunchWorker(lock,'));
+    assert.equal(text.includes('FreeLibrary(rawSelfReference)'), false);
+  }
+});
+
 test('provider detachment never waits on another attached provider', async () => {
   const [directWrite, unity] = await Promise.all([
     source('renderer/directwrite.cpp'),
@@ -88,9 +103,10 @@ test('the DirectWrite lifecycle owns existing, future, and teardown paths', asyn
   assert.match(directWriteHeader, /StartDirectWriteLifecycle/);
   assert.match(directWriteHeader, /PrepareDirectWriteLifecycleStop/);
   assert.match(directWriteHeader, /CommitDirectWriteLifecycleStop/);
+  assert.match(directWrite, /LaunchWorker\(lock, lifecycle\.dwriteCoreWorker,/);
   assert.match(
-    directWrite,
-    /CreateThread\([\s\S]+?CREATE_SUSPENDED[\s\S]+?dwriteCoreWorker = std::move\(thread\)[\s\S]+?ResumeThread/,
+    await source('renderer/unload_lifecycle.cpp'),
+    /CreateThread\([\s\S]+?CREATE_SUSPENDED[\s\S]+?worker = std::move\(thread\)[\s\S]+?ResumeThread/,
   );
   assert.doesNotMatch(exportsSource, /PrepareDirectWriteLifecycleStop/);
   assert.match(exportsSource, /MakeProcessRendererProviderDrainTransaction\(\)/);

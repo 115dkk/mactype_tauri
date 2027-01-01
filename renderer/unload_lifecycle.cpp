@@ -94,22 +94,47 @@ bool ProviderStopPhase::BeginStartup(bool resumeInterrupted) noexcept
 	return true;
 }
 
-LONG ProviderStopPhase::LaunchStartup(LPTHREAD_START_ROUTINE entry) noexcept
+LONG ProviderStopPhase::LaunchWorker(std::unique_lock<std::mutex>& lock,
+	renderer_raii::UniqueHandle& worker, LPTHREAD_START_ROUTINE entry, LONG (*prepare)())
 {
+	// A loader callback can reenter the adapter. Stop must not miss an
+	// unpublished worker while its creator has dropped the state lock.
+	struct Reservation
+	{
+		std::unique_lock<std::mutex>& lock;
+		unsigned& pending;
+		~Reservation()
+		{
+			if (!lock.owns_lock())
+				lock.lock();
+			--pending;
+		}
+	} reservation{lock, pendingLaunches_};
+	++pendingLaunches_;
+	lock.unlock();
+	if (prepare)
+	{
+		LONG const status = prepare();
+		if (status != NOERROR)
+			return status;
+	}
 	HMODULE module = nullptr;
 	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
 		reinterpret_cast<LPCWSTR>(entry), &module))
 		return static_cast<LONG>(GetLastError());
 	renderer_raii::UniqueModuleReference reference(module);
-	startupWorker = renderer_raii::AdoptHandle(CreateThread(
+	auto thread = renderer_raii::AdoptHandle(CreateThread(
 		nullptr, 0, entry, reference.get(), CREATE_SUSPENDED, nullptr));
-	if (!startupWorker)
+	if (!thread)
 		return static_cast<LONG>(GetLastError());
+	lock.lock();
+	worker = std::move(thread);
 	reference.release();
-	if (ResumeThread(startupWorker.get()) != static_cast<DWORD>(-1))
+	if (ResumeThread(worker.get()) != static_cast<DWORD>(-1))
 		return NOERROR;
 	LONG const status = static_cast<LONG>(GetLastError());
-	startupWorker.reset();
+	worker.reset();
+	lock.unlock();
 	FreeLibrary(module);
 	return status;
 }
@@ -122,6 +147,8 @@ void ProviderStopPhase::CompleteStartup(bool succeeded, bool interrupted) noexce
 
 UnloadProviderPreparation ProviderStopPhase::PrepareStop() noexcept
 {
+	if (pendingLaunches_)
+		return UnloadProviderPreparation::unsafeToUnload;
 	if (phase_ == Phase::dormant || phase_ == Phase::stopped)
 		return UnloadProviderPreparation::alreadyStopped;
 	if (phase_ != Phase::stopping)

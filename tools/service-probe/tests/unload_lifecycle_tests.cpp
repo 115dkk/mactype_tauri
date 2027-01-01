@@ -89,6 +89,31 @@ int main()
     Require(phase.PrepareStop() == Preparation::alreadyStopped,
             "finished provider cannot rejoin the drain");
 
+    {
+        static renderer::ProviderStopPhase retry;
+        static std::mutex state;
+        std::unique_lock lock(state);
+        Require(retry.BeginStartup(false), "retry setup failed");
+        retry.CompleteStartup(false, true);
+        Require(retry.BeginStartup(true), "interrupted worker failed to reserve a retry");
+        auto prepare = []() -> LONG {
+            bool entered = false;
+            std::thread loader([&] {
+                std::unique_lock initializer(state, std::try_to_lock);
+                entered = initializer.owns_lock() &&
+                    retry.PrepareStop() == Preparation::unsafeToUnload &&
+                    !retry.BeginStartup(true);
+            });
+            loader.join();
+            Require(entered, "loader callback blocked or drain overtook an unpublished worker");
+            return ERROR_MOD_NOT_FOUND;
+        };
+        Require(retry.LaunchWorker(lock, retry.startupWorker, nullptr, prepare) == ERROR_MOD_NOT_FOUND &&
+            lock.owns_lock() && !retry.startupWorker, "failed worker launch leaked its reservation");
+        retry.CompleteStartup(false);
+        Require(retry.PrepareStop() == Preparation::prepared, "failed launch blocked later teardown");
+    }
+
     for (auto nested : {renderer::HookCapability::directWrite, renderer::HookCapability::unityFont}) {
         renderer::ProviderStopPhase outer;
         Require(outer.BeginStartup(false), "outer provider could not start");

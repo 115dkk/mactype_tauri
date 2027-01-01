@@ -6,9 +6,31 @@ Import-Module (Join-Path $PSScriptRoot 'lib\WorkflowModel.psm1') -Force
 
 function Test-ReleaseGatePolicy {
     [CmdletBinding()]
-    param([Parameter(Mandatory)] $Workflow)
+    param(
+        [Parameter(Mandatory)] $Workflow,
+        $Caller
+    )
 
     $failures = [System.Collections.Generic.List[string]]::new()
+
+    if ($Caller) {
+        $callerJob = Get-WorkflowJob -Workflow $Caller -Id 'build-release'
+        $levels = @{ none = 0; read = 1; write = 2 }
+        foreach ($job in $Workflow.Jobs.Values) {
+            if ($job.Permissions -isnot [System.Collections.IDictionary]) { continue }
+            foreach ($scope in $job.Permissions.Keys) {
+                $requested = [string] $job.Permissions[$scope]
+                $granted = 'none'
+                if ($callerJob -and $callerJob.Permissions -is [System.Collections.IDictionary] -and
+                    $callerJob.Permissions.Contains($scope)) {
+                    $granted = [string] $callerJob.Permissions[$scope]
+                }
+                if ($levels[$requested] -gt $levels[$granted]) {
+                    $failures.Add("Release job 'build-release' grants '${scope}: $granted' but '$($job.Id)' requests '${scope}: $requested', so GitHub would refuse to start a tagged release.")
+                }
+            }
+        }
+    }
 
     $requiredRuns = [ordered]@{
         'release-frontend-quality' = @(
@@ -151,7 +173,8 @@ function Test-ReleaseGatePolicy {
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $workflow = Read-GitHubWorkflow -Path (Join-Path $root '.github\workflows\build.yml')
-$failures = @(Test-ReleaseGatePolicy -Workflow $workflow)
+$caller = Read-GitHubWorkflow -Path (Join-Path $root '.github\workflows\release.yml')
+$failures = @(Test-ReleaseGatePolicy -Workflow $workflow -Caller $caller)
 if ($failures.Count -gt 0) {
     $failures | ForEach-Object { Write-Host "ERROR: $_" -ForegroundColor Red }
     throw "Release publication quality-gate policy failed with $($failures.Count) violation(s)."

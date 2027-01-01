@@ -33,6 +33,23 @@ $auditedComposite = @{
     'dtolnay/rust-toolchain' = 'stable'
 }
 
+# GitHub runs the commits recorded in actions.lock only for the workflows it
+# lists. A workflow left out would follow moving tags again without a warning.
+$lockedActions = @{}
+$lockPath = Join-Path $workflowRoot 'actions.lock'
+if (Test-Path -LiteralPath $lockPath -PathType Leaf) {
+    $lockedWorkflow = $null
+    foreach ($line in Get-Content -LiteralPath $lockPath) {
+        if ($line -match '^dependencies:') { break }
+        if ($line -match "^    '\.github/workflows/(?<name>[^']+)':") {
+            $lockedWorkflow = $Matches.name
+            $lockedActions[$lockedWorkflow] = [System.Collections.Generic.HashSet[string]]::new()
+        } elseif ($lockedWorkflow -and $line -match "^        - '(?<reference>[^']+)'") {
+            [void]$lockedActions[$lockedWorkflow].Add($Matches.reference)
+        }
+    }
+}
+
 foreach ($workflow in Get-ChildItem -LiteralPath $workflowRoot -File | Where-Object Extension -in @('.yml', '.yaml')) {
     $text = Get-Content -LiteralPath $workflow.FullName -Raw
     $relative = [System.IO.Path]::GetRelativePath($root, $workflow.FullName)
@@ -67,6 +84,12 @@ foreach ($workflow in Get-ChildItem -LiteralPath $workflowRoot -File | Where-Obj
         if ($separator -lt 1) { continue }
         $action = $reference.Substring(0, $separator)
         $version = $reference.Substring($separator + 1)
+
+        $repository = ($action -split '/')[0..1] -join '/'
+        $locked = $lockedActions[$workflow.Name]
+        if (-not $locked -or -not $locked.Contains("$repository@$version")) {
+            $failures.Add("$relative uses $reference without an entry in actions.lock; run 'gh actions-lock --no-narrow' and commit the lock file.")
+        }
 
         if ($auditedComposite.ContainsKey($action)) {
             if ($version -ne $auditedComposite[$action]) {

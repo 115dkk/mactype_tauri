@@ -65,19 +65,19 @@ fn action_result(
     result.map_err(|failure| failure.user_message())
 }
 
-pub(crate) fn execute(action: MachineAction, profile: Option<&[u8]>) -> Result<(), String> {
-    action_result(execute_machine_action_with(
-        &mut SystemMachineBackend,
-        action,
-        profile,
-    ))
+pub(crate) fn execute(
+    action: MachineAction,
+    profile: Option<&[u8]>,
+) -> Result<(), crate::command_error::CommandError> {
+    execute_machine_action_with(&mut SystemMachineBackend, action, profile).map_err(Into::into)
 }
 
-pub(crate) fn designate_run_profile(profile: &[u8]) -> Result<DesignationEffect, String> {
+pub(crate) fn designate_run_profile(
+    profile: &[u8],
+) -> Result<DesignationEffect, crate::command_error::CommandError> {
     let machine_status = status(Some(profile));
     let plan = designation_plan(&machine_status);
-    execute_designation_plan_with(&mut SystemMachineBackend, profile, plan)
-        .map_err(|failure| failure.user_message())
+    execute_designation_plan_with(&mut SystemMachineBackend, profile, plan).map_err(Into::into)
 }
 
 pub(crate) fn request_legacy_tray_exit(expected: &LegacyTrayExitRequest) -> Result<(), String> {

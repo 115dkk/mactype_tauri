@@ -2,6 +2,7 @@
 
 mod app;
 mod bounded_io;
+mod command_error;
 mod desktop_shell;
 mod diagnostics;
 

@@ -1,3 +1,4 @@
+use crate::command_error::CommandError;
 use codec::OriginalLegacyLines;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -239,7 +240,7 @@ pub struct AdvancedProfile {
 }
 
 #[tauri::command]
-pub(crate) fn list_profiles() -> Result<Vec<ProfileEntry>, String> {
+pub(crate) fn list_profiles() -> Result<Vec<ProfileEntry>, CommandError> {
     commands::list_profiles()
 }
 
@@ -333,7 +334,7 @@ pub(crate) fn duplicate_profile(
 pub(crate) fn delete_profile(
     path: String,
     state: State<'_, ProfileState>,
-) -> Result<Option<ProfileSnapshot>, String> {
+) -> Result<Option<ProfileSnapshot>, CommandError> {
     commands::delete_profile(path, state.inner())
 }
 

@@ -1,23 +1,43 @@
 import type { I18nValue, MessageKey } from "../i18n/i18n";
 
-const INTERNAL_OPERATION_FAILURE_PREFIX = "control-center-internal-operation-failed:";
-const CODED_ERROR_MESSAGES = [
-  ["control-center-installation-required:", "execution.servicePackageNotInstalledDescription"],
-  ["control-center-installation-incomplete:", "execution.servicePackageIncompleteDescription"],
-  ["control-center-installation-untrusted:", "execution.servicePackageUntrustedDescription"],
-  ["control-center-default-profile-missing:", "execution.defaultProfileMissing"],
-  ["control-center-default-profile-invalid:", "execution.defaultProfileInvalid"],
-  ["control-center-run-profile-protected:", "files.deleteRunProfile"],
-  ["control-center-run-profile-unknown:", "files.deleteRunProfileUnknown"],
-] as const satisfies ReadonlyArray<readonly [string, MessageKey]>;
+const messages = {
+  "installation-required": "execution.servicePackageNotInstalledDescription",
+  "installation-incomplete": "execution.servicePackageIncompleteDescription",
+  "installation-untrusted": "execution.servicePackageUntrustedDescription",
+  "default-profile-missing": "execution.defaultProfileMissing",
+  "default-profile-invalid": "execution.defaultProfileInvalid",
+  "run-profile-protected": "files.deleteRunProfile",
+  "run-profile-unknown": "files.deleteRunProfileUnknown",
+} satisfies Record<string, MessageKey>;
+
+export interface CommandError {
+  code: keyof typeof messages | "internal-operation-failed" | "installation-not-found" | "other";
+  detail: string;
+}
+
+export function commandError(code: CommandError["code"], detail: string) {
+  return Object.assign(new Error(detail), { code, detail });
+}
+
+function knownCode(code: unknown): code is keyof typeof messages {
+  return typeof code === "string" && Object.hasOwn(messages, code);
+}
+
+export function commandDetail(caught: unknown): never {
+  if (caught && typeof caught === "object" && "detail" in caught && typeof caught.detail === "string") {
+    throw new Error(caught.detail);
+  }
+  throw caught;
+}
 
 export function operationErrorMessage(
   caught: unknown,
   t: I18nValue["t"],
   internalMessage: MessageKey = "execution.operationFailed",
 ): string {
-  const detail = caught instanceof Error ? caught.message : String(caught);
-  const codedMessage = CODED_ERROR_MESSAGES.find(([prefix]) => detail.startsWith(prefix));
-  if (codedMessage) return t(codedMessage[1]);
-  return detail.startsWith(INTERNAL_OPERATION_FAILURE_PREFIX) ? t(internalMessage) : detail;
+  if (caught && typeof caught === "object" && "code" in caught && "detail" in caught && typeof caught.detail === "string") {
+    if (caught.code === "internal-operation-failed") return t(internalMessage);
+    return knownCode(caught.code) ? t(messages[caught.code]) : caught.detail;
+  }
+  return caught instanceof Error ? caught.message : String(caught);
 }

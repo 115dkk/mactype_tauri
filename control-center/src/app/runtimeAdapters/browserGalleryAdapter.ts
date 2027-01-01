@@ -30,6 +30,7 @@ import {
 } from "./browserGalleryExecution.ts";
 import { createBrowserGalleryProfileState } from "./browserGalleryProfiles.ts";
 
+import { commandError } from "../operationError.ts";
 const galleryProfiles = createBrowserGalleryProfileState();
 let galleryPreviewRequestId = 0;
 let galleryExecutionState: { location: string; status: ExecutionStatus } | null = null;
@@ -188,7 +189,7 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
   manageSystemService(action): Promise<ExecutionStatus> {
     const query = new URLSearchParams(window.location.search);
     if (query.get("service-fail") === action) {
-      return Promise.reject(new Error(`control-center-internal-operation-failed:${action}`));
+      return Promise.reject(commandError("internal-operation-failed", action));
     }
     const current = currentGalleryExecutionStatus();
     const next = transitionGalleryExecutionStatus(current, action);
@@ -235,7 +236,7 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
     const query = new URLSearchParams(window.location.search);
     const failing = query.get("service-fail");
     if (failing === "publish-profile" || failing === "designate-profile") {
-      return Promise.reject(new Error(`control-center-internal-operation-failed:${failing}`));
+      return Promise.reject(commandError("internal-operation-failed", failing));
     }
     const current = currentGalleryExecutionStatus();
     const live = current.systemService.runtime === "running";
@@ -252,7 +253,7 @@ export const browserGalleryAdapter: ControlCenterRuntimeAdapter = {
     const query = new URLSearchParams(window.location.search);
     const current = currentGalleryExecutionStatus();
     if (query.get("service-fail") === "republish-profile" || !current.activeProfile) {
-      return Promise.reject(new Error("control-center-internal-operation-failed:republish-profile"));
+      return Promise.reject(commandError("internal-operation-failed", "republish-profile"));
     }
     const live = current.systemService.runtime === "running";
     const next = transitionGalleryRunProfile(current, current.activeProfile, live);

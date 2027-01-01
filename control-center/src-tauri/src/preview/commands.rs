@@ -6,6 +6,7 @@ use super::{
         set_native_preview as send_native_preview,
     },
 };
+use crate::command_error::CommandError;
 use crate::installation_root;
 use std::collections::BTreeMap;
 use tauri::AppHandle;
@@ -29,23 +30,25 @@ pub(super) fn render_profile_preview(
     sample: PreviewSample,
     engine: PreviewEngine,
     state: &PreviewState,
-) -> Result<PreviewResult, String> {
+) -> Result<PreviewResult, CommandError> {
     let root = installation_root().unwrap_or_default();
     if engine == PreviewEngine::Mactype && root.as_os_str().is_empty() {
-        return Err("MacType installation was not found".to_owned());
+        return Err(CommandError::installation_not_found());
     }
-    state.with_manager(|manager| {
-        manager.attach_app(app.clone());
-        render_preview(
-            &app,
-            manager,
-            &root,
-            &profile_path,
-            &overrides,
-            &sample,
-            engine,
-        )
-    })
+    state
+        .with_manager(|manager| {
+            manager.attach_app(app.clone());
+            render_preview(
+                &app,
+                manager,
+                &root,
+                &profile_path,
+                &overrides,
+                &sample,
+                engine,
+            )
+        })
+        .map_err(Into::into)
 }
 
 pub(super) fn set_native_preview(
@@ -53,13 +56,14 @@ pub(super) fn set_native_preview(
     visible: bool,
     options: Option<NativePreviewOptions>,
     state: &PreviewState,
-) -> Result<NativePreviewState, String> {
-    let root =
-        installation_root().ok_or_else(|| "MacType installation was not found".to_owned())?;
-    state.with_manager(|manager| {
-        manager.attach_app(app);
-        send_native_preview(manager, &root, visible, options)
-    })
+) -> Result<NativePreviewState, CommandError> {
+    let root = installation_root().ok_or_else(CommandError::installation_not_found)?;
+    state
+        .with_manager(|manager| {
+            manager.attach_app(app);
+            send_native_preview(manager, &root, visible, options)
+        })
+        .map_err(Into::into)
 }
 
 pub(super) fn preview_diagnostics(state: &PreviewState) -> Result<Vec<String>, String> {

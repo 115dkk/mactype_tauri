@@ -1,6 +1,8 @@
 import type * as Model from "../src/app/model";
+import type { CommandError } from "../src/app/operationError";
 
 interface Payloads {
+  error: CommandError;
   launch: Model.LaunchContext;
   installation: Model.InstallationStatus;
   republish: Model.RepublishOutcome;
@@ -23,6 +25,7 @@ interface Payloads {
 
 // Rust round-trips the JSON literal between the declaration and `satisfies`.
 export const payloads = {
+  "error": { "code": "installation-not-found", "detail": "MacType installation was not found" },
   "launch": { "view": "execution", "ciSmoke": false, "trayStart": false, "previewStudioSmoke": false },
   "installation": {
     "state": "ready", "root": "MacType", "coreVersion": "1",

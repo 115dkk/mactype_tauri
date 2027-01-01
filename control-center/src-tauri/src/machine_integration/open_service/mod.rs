@@ -15,8 +15,7 @@ use broker::{
 };
 
 use action_failure::{
-    ActionBlocker, ActionFailure, ActionFailureKind, INTERNAL_OPERATION_FAILURE_PREFIX,
-    InstallationPreflightKind, RollbackOutcome,
+    ActionBlocker, ActionFailure, ActionFailureKind, InstallationPreflightKind, RollbackOutcome,
 };
 use broker_result::{
     BROKER_RESULT_HEADER_BYTES, BROKER_RESULT_MAGIC, BROKER_RESULT_VERSION,
@@ -148,10 +147,10 @@ pub(crate) fn run_action(
         ) => Err(failure),
         Err(failure) => {
             record_action_failure(action, profile, &failure);
-            Err(ActionFailure::internal(format!(
-                "{INTERNAL_OPERATION_FAILURE_PREFIX}{}",
-                action.broker_verb()
-            )))
+            Err(ActionFailure {
+                kind: ActionFailureKind::Reported,
+                ..ActionFailure::internal(action.broker_verb())
+            })
         }
     }
 }

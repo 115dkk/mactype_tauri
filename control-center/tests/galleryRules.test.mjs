@@ -29,7 +29,7 @@ test("shared run profile protection", () => {
     const profiles = createBrowserGalleryProfileState();
     const path = profiles.list().find(entry => entry.name === "Recent").path;
     if (allowed) profiles.delete(path, run);
-    else assert.throws(() => profiles.delete(path, run), /run-profile-protected/);
+    else assert.throws(() => profiles.delete(path, run), { code: "run-profile-protected" });
     assert.equal(profiles.list().some(entry => entry.path === path), !allowed);
   }
 });

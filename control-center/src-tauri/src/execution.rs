@@ -1,3 +1,4 @@
+use crate::command_error::{Code, CommandError};
 use crate::{bounded_io::read_bounded_file, installation_root, profile::ProfileState};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -328,13 +329,14 @@ pub(crate) fn list_manual_launch_candidates() -> Result<Vec<ManualLaunchCandidat
 fn execute_machine_action(
     action: crate::machine_integration::MachineAction,
     profile: Option<&[u8]>,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     crate::machine_integration::execute(action, profile)?;
     record_system_injection_choice(!matches!(
         action,
         crate::machine_integration::MachineAction::Stop
             | crate::machine_integration::MachineAction::Remove
     ))
+    .map_err(Into::into)
 }
 
 fn record_successful_activity(
@@ -374,12 +376,11 @@ fn record_successful_activity(
 #[tauri::command]
 pub(crate) fn designate_open_profile(
     state: State<'_, ProfileState>,
-) -> Result<AppliedProfile, String> {
+) -> Result<AppliedProfile, CommandError> {
     use crate::diagnostics::ActivityKind;
     use crate::machine_integration::MachineAction;
 
-    let root =
-        installation_root().ok_or_else(|| "MacType installation was not found".to_owned())?;
+    let root = installation_root().ok_or_else(CommandError::installation_not_found)?;
     let (profile_path, profile_bytes) = state.active_payload()?;
     let mut applied = apply_profile(&root, &profile_path, &profile_bytes)?;
     #[cfg(feature = "ci-smoke")]
@@ -406,10 +407,10 @@ pub(crate) fn designate_open_profile(
 fn republish_run_profile_with(
     root: &Path,
     source: &Path,
-    publish: impl FnOnce(&[u8]) -> Result<DesignationEffect, String>,
+    publish: impl FnOnce(&[u8]) -> Result<DesignationEffect, CommandError>,
     refresh_runtime: impl FnOnce(&Path, &Path, &[u8]) -> Result<(), String>,
     refresh_status: impl FnOnce() -> ExecutionStatus,
-) -> Result<RepublishOutcome, String> {
+) -> Result<RepublishOutcome, CommandError> {
     let (profile_path, profile_bytes) = run_profile_payload(Some(root), Some(source))?;
     let effect = publish(&profile_bytes)?;
     refresh_runtime(root, &profile_path, &profile_bytes)?;
@@ -427,9 +428,8 @@ fn designated_run_profile_source(observation: &ProfileObservation) -> Option<&Pa
 }
 
 #[tauri::command]
-pub(crate) fn republish_run_profile() -> Result<RepublishOutcome, String> {
-    let root =
-        installation_root().ok_or_else(|| "MacType installation was not found".to_owned())?;
+pub(crate) fn republish_run_profile() -> Result<RepublishOutcome, CommandError> {
+    let root = installation_root().ok_or_else(CommandError::installation_not_found)?;
     let observation = observe_profile(Some(&root));
     let source = designated_run_profile_source(&observation)
         .ok_or_else(|| "no run profile is designated".to_owned())?;
@@ -444,12 +444,11 @@ pub(crate) fn republish_run_profile() -> Result<RepublishOutcome, String> {
     )
 }
 
-fn ensure_active_runtime() -> Result<bool, String> {
+fn ensure_active_runtime() -> Result<bool, CommandError> {
     if active_runtime().is_ok() {
         return Ok(false);
     }
-    let root =
-        installation_root().ok_or_else(|| "MacType installation was not found".to_owned())?;
+    let root = installation_root().ok_or_else(CommandError::installation_not_found)?;
     let (path, bytes) = bundled_default_profile_payload(&root)?;
     apply_profile(&root, &path, &bytes)?;
     Ok(true)
@@ -459,23 +458,30 @@ fn ensure_active_runtime() -> Result<bool, String> {
 /// bundled ini\Default.ini, validated. Anything else must be an explicit user
 /// choice (apply or the migrate funnel), so a missing or unreadable
 /// Default.ini fails with a coded error instead of guessing.
-fn bundled_default_profile_payload(installation_root: &Path) -> Result<(PathBuf, Vec<u8>), String> {
+fn bundled_default_profile_payload(
+    installation_root: &Path,
+) -> Result<(PathBuf, Vec<u8>), CommandError> {
     crate::profile::bundled_default_profile_at(installation_root)
         .map_err(|error| {
-            format!(
-                "control-center-default-profile-invalid: no profile is applied and ini\\Default.ini could not be validated: {error}"
+            CommandError::new(
+                Code::DefaultProfileInvalid,
+                format!(
+                    "no profile is applied and ini\\Default.ini could not be validated: {error}"
+                ),
             )
         })?
         .ok_or_else(|| {
-            "control-center-default-profile-missing: no profile is applied and ini\\Default.ini was not found; apply a profile first"
-                .to_owned()
+            CommandError::new(
+                Code::DefaultProfileMissing,
+                "no profile is applied and ini\\Default.ini was not found; apply a profile first",
+            )
         })
 }
 
 fn service_start_profile_at(
     runtime_root: &Path,
     installation_root: &Path,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, CommandError> {
     let active = match runtime::active_runtime_from(runtime_root) {
         Ok(active) => active,
         Err(_) => {
@@ -483,7 +489,7 @@ fn service_start_profile_at(
             runtime::prepare_runtime_at(runtime_root, installation_root, &path, &bytes)?
         }
     };
-    runtime::active_profile_payload_for(&active)
+    runtime::active_profile_payload_for(&active).map_err(Into::into)
 }
 
 pub(crate) fn observe_machine_on_tray_login()
@@ -501,9 +507,10 @@ pub(crate) fn apply_system_injection_from_tray_menu() -> Result<(), String> {
     if system_injection_paused() {
         return Err("system injection is paused".to_owned());
     }
-    ensure_active_runtime()?;
+    ensure_active_runtime().map_err(|error| error.detail)?;
     let profile = active_system_profile_payload()?;
-    let effect = crate::machine_integration::designate_run_profile(&profile)?;
+    let effect = crate::machine_integration::designate_run_profile(&profile)
+        .map_err(|error| error.detail)?;
     record_system_injection_choice(true)?;
     if effect == DesignationEffect::Live {
         let current = status(installation_root().as_deref());
@@ -519,7 +526,7 @@ pub(crate) fn apply_system_injection_from_tray_menu() -> Result<(), String> {
 #[tauri::command]
 pub(crate) fn manage_system_service(
     action: crate::machine_integration::PublicMachineAction,
-) -> Result<ExecutionStatus, String> {
+) -> Result<ExecutionStatus, CommandError> {
     let action = crate::machine_integration::MachineAction::from(action);
     let installation = installation_root();
     let before = status(installation.as_deref());
@@ -527,7 +534,7 @@ pub(crate) fn manage_system_service(
         crate::machine_integration::MachineAction::Start => {
             let root = installation
                 .as_deref()
-                .ok_or_else(|| "MacType installation was not found".to_owned())?;
+                .ok_or_else(CommandError::installation_not_found)?;
             let runtime_root = runtime::runtime_root()?;
             Some(service_start_profile_at(&runtime_root, root)?)
         }
@@ -1097,11 +1104,8 @@ mod tests {
 
         let error = service_start_profile_at(&runtime_root, &installation).unwrap_err();
 
-        assert!(error.contains(r"ini\Default.ini"), "{error}");
-        assert!(
-            error.starts_with("control-center-default-profile-missing:"),
-            "{error}"
-        );
+        assert!(error.detail.contains(r"ini\Default.ini"), "{error}");
+        assert_eq!(serde_json::json!(error)["code"], "default-profile-missing");
         assert!(!runtime_root.exists());
         fs::remove_dir_all(root).unwrap();
     }
@@ -1127,17 +1131,17 @@ mod tests {
         .unwrap();
 
         let missing = bundled_default_profile_payload(&installation).unwrap_err();
-        assert!(
-            missing.starts_with("control-center-default-profile-missing:"),
-            "{missing}"
+        assert_eq!(
+            serde_json::json!(missing)["code"],
+            "default-profile-missing"
         );
 
         let oversized = vec![b';'; mactype_service_contract::MAX_PROFILE_BYTES + 1];
         fs::write(installation.join("ini").join("Default.ini"), &oversized).unwrap();
         let invalid = bundled_default_profile_payload(&installation).unwrap_err();
-        assert!(
-            invalid.starts_with("control-center-default-profile-invalid:"),
-            "{invalid}"
+        assert_eq!(
+            serde_json::json!(invalid)["code"],
+            "default-profile-invalid"
         );
         fs::remove_dir_all(root).unwrap();
     }

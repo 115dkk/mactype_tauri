@@ -23,6 +23,10 @@ fn invoke_payloads_match_typescript() {
         .strip_suffix(" satisfies Payloads;")
         .unwrap();
     let wire: Value = serde_json::from_str(literal).unwrap();
+    assert_eq!(
+        serde_json::json!(crate::command_error::CommandError::installation_not_found()),
+        wire["error"]
+    );
     round_trip::<app::LaunchContext>(&wire["launch"]);
     round_trip::<preview::InstallationStatus>(&wire["installation"]);
     round_trip::<execution::RepublishOutcome>(&wire["republish"]);

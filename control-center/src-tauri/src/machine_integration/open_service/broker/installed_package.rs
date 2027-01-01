@@ -1,9 +1,6 @@
 use super::{
     super::{
-        action_failure::{
-            INSTALLATION_INCOMPLETE_PREFIX, INSTALLATION_REQUIRED_PREFIX,
-            INSTALLATION_UNTRUSTED_PREFIX, InstallationPreflightKind,
-        },
+        action_failure::InstallationPreflightKind,
         file_guard::read_bounded_regular_file,
         runtime::{MAX_BUNDLED_MANIFEST_BYTES, parse_bundled_runtime_manifest},
     },
@@ -79,13 +76,12 @@ fn diagnostics(current_executable: Option<PathBuf>) -> InstallationPreflightDiag
 
 fn failure(
     kind: InstallationPreflightKind,
-    prefix: &str,
     message: &str,
     diagnostics: InstallationPreflightDiagnostics,
 ) -> InstallationPreflightFailure {
     InstallationPreflightFailure {
         kind,
-        error: format!("{prefix} {message}"),
+        error: message.to_owned(),
         diagnostics: Box::new(diagnostics),
     }
 }
@@ -93,7 +89,6 @@ fn failure(
 fn required(diagnostics: InstallationPreflightDiagnostics) -> InstallationPreflightFailure {
     failure(
         InstallationPreflightKind::Required,
-        INSTALLATION_REQUIRED_PREFIX,
         "No complete Control Center service package is available. Keep the complete \
          Integration/Developer bundle together or run the installer.",
         diagnostics,
@@ -103,7 +98,6 @@ fn required(diagnostics: InstallationPreflightDiagnostics) -> InstallationPrefli
 fn incomplete(diagnostics: InstallationPreflightDiagnostics) -> InstallationPreflightFailure {
     failure(
         InstallationPreflightKind::Incomplete,
-        INSTALLATION_INCOMPLETE_PREFIX,
         "The Control Center service package is incomplete or damaged. Restore the complete \
          Integration/Developer bundle, or run the installer, before managing the service.",
         diagnostics,
@@ -116,7 +110,6 @@ fn untrusted(
 ) -> InstallationPreflightFailure {
     failure(
         InstallationPreflightKind::Untrusted,
-        INSTALLATION_UNTRUSTED_PREFIX,
         &format!("The Control Center service package did not pass verification. {detail}"),
         diagnostics,
     )
@@ -456,10 +449,10 @@ fn fallback_to_current_package(
 pub(in crate::machine_integration::open_service) fn resolve_installed_package_for_trusted_layout(
     program_files: &Path,
     install_location: Option<&Path>,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, InstallationPreflightKind> {
     resolve_installed_package(program_files, install_location, None)
         .map(|package| package.control_center)
-        .map_err(|failure| failure.error)
+        .map_err(|failure| failure.kind)
 }
 
 #[cfg(test)]
@@ -467,7 +460,7 @@ pub(in crate::machine_integration::open_service) fn resolve_service_package_for_
     program_files: &Path,
     install_location: Option<&Path>,
     current_executable: &Path,
-) -> Result<ServicePackage, String> {
+) -> Result<ServicePackage, InstallationPreflightKind> {
     fallback_to_current_package(
         resolve_installed_package(
             program_files,
@@ -476,7 +469,7 @@ pub(in crate::machine_integration::open_service) fn resolve_service_package_for_
         ),
         current_executable,
     )
-    .map_err(|failure| failure.error)
+    .map_err(|failure| failure.kind)
 }
 
 #[cfg(test)]

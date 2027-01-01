@@ -185,6 +185,7 @@ EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 			return ERROR_BUSY;
 		}
 	}
+	renderer::WaitForActivationRepaint();
 	if (!renderer::DrainProcessRendererResourcesOutsideLoaderLock())
 	{
 		unloadGate.EndForRetry();

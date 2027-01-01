@@ -125,7 +125,6 @@ HOOK_MANUALLY(LONG, LdrLoadDll, (
 			  __out HANDLE* moduleHandle),
 			  (pathToFile, dllCharacteristics, moduleFileName, moduleHandle))
 
-#ifdef USE_DETOURS
 HOOK_MANUALLY(BOOL, CreateProcessInternalW, (
 	HANDLE token,
 	LPCTSTR applicationName,
@@ -142,7 +141,6 @@ HOOK_MANUALLY(BOOL, CreateProcessInternalW, (
 	(token, applicationName, commandLine, processAttributes, threadAttributes,
 	 inheritHandles, creationFlags, environment, currentDirectory, startupInfo,
 	 processInformation, newToken))
-#endif
 
 HOOK_MANUALLY(HRESULT, D2D1CreateDevice, (
 			  IDXGIDevice* dxgiDevice,
@@ -311,17 +309,6 @@ HOOK_MANUALLY(void, D2D1RenderTarget_SetTextRenderingParams, (
 HOOK_MANUALLY(void, D2D1DeviceContext_SetTextRenderingParams, (
 				  ID2D1DeviceContext* This,
 				  _In_opt_ IDWriteRenderingParams* textRenderingParams), (This, textRenderingParams));
-
-			  /*
-HOOK_MANUALLY(GpStatus, GdipDrawString, (
-			  GpGraphics               *graphics,
-			  GDIPCONST WCHAR          *string,
-			  INT                       length,
-			  GDIPCONST GpFont         *font,
-			  GDIPCONST RectF          *layoutRect,
-			  GDIPCONST GpStringFormat *stringFormat,
-			  GDIPCONST GpBrush        *brush
-			  ))*/
 
 HOOK_MANUALLY(HRESULT, CreateWicBitmapRenderTarget, (
 	ID2D1Factory* This,

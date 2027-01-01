@@ -11,7 +11,6 @@
 #include <dwrite_1.h>
 #include <dwrite_2.h>
 #include <dwrite_3.h>
-#include <locale>
 #include <new>
 #include "crc32.h"
 
@@ -76,9 +75,7 @@ EXTERN_C HRESULT WINAPI GdippDllGetVersion(DLLVERSIONINFO* pdvi)
 #endif	//!_GDIPP_EXE
 
 extern LONG g_bHookEnabled;
-#include "gdiPlusFlat2.h"
 
-#ifdef USE_DETOURS
 //detours
 #include "detours.h"
 #include "detour_transaction.h"
@@ -113,31 +110,6 @@ LONG renderer::DetachProcessHooks()
 }
 #undef HOOK_DEFINE
 #undef HOOK_MANUALLY
-
-#else
-#include "easyhook.h"
-#define HOOK_MANUALLY(rettype, name, argtype, arglist) ;
-#define HOOK_DEFINE(rettype, name, argtype, arglist) \
-	ORIG_##name = name;
-#pragma optimize("s", on)
-LONG renderer::DetachProcessHooks()
-{
-#include "hooklist.h"
-	LhUninstallAllHooks();
-	return LhWaitForPendingRemovals();
-}
-#pragma optimize("", on)
-#undef HOOK_DEFINE
-#undef HOOK_MANUALLY
-#endif
-
-HMODULE GetSelfModuleHandle()
-{
-	MEMORY_BASIC_INFORMATION mbi;
-
-	return ((::VirtualQuery(GetSelfModuleHandle, &mbi, sizeof(mbi)) != 0)
-		? static_cast<HMODULE>(mbi.AllocationBase) : nullptr);
-}
 
 EXTERN_C void WINAPI CreateControlCenter(IControlCenter** ret)
 {
@@ -226,15 +198,6 @@ EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 		rendererLease != nullptr ? rendererLease : g_dllInstance,
 		ERROR_SUCCESS);
 	return ERROR_SUCCESS;
-}
-
-std::string WstringToString(const std::wstring& str)
-{// wstringתstring
-	setlocale(LC_CTYPE, "");
-	std::vector<char> buffer(str.size() * 4 + 1, '\0');
-	wcstombs(buffer.data(), str.c_str(), buffer.size());
-	std::string str1(buffer.data());
-	return str1;
 }
 
 // make a unique name with fullname + crc32_of_fullname + familyname +stylename

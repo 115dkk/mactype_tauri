@@ -186,7 +186,6 @@ BOOL _GetTextExtentPoint32AorW(HDC hdc, _TCHAR* lpString, int cbString, LPSIZE l
 
 
 
-#ifdef USE_DETOURS
 BOOL WINAPI IMPL_CreateProcessInternalW(
 	HANDLE token,
 	LPCTSTR applicationName,
@@ -218,7 +217,6 @@ BOOL WINAPI IMPL_CreateProcessInternalW(
 	return ExecuteVerifiedChildInjection(call, ORIG_CreateProcessInternalW)
 		.ReturnToHookCaller();
 }
-#endif
 
 
 

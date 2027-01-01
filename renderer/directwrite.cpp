@@ -116,11 +116,7 @@ void PublishUnavailableCapability(
 } // namespace
 // To hook a method, add HOOK_MANUALLY() in hooklist.h and use this.
 
-#ifdef EASYHOOK
-#define ISHOOKED(name) (!!HOOK_##name.Link)
-#else
 #define ISHOOKED(name) (IsHooked_##name)
-#endif
 
 #define HOOK(obj, name, index)                                                 \
 	{                                                                          \
@@ -1475,14 +1471,6 @@ HRESULT WINAPI IMPL_CreateDevice7(
 	return hr;
 }
 
-bool hookD2D1() {
-	static bool loaded = [&] {
-		return true;
-	}();
-	return loaded;
-}
-
-#define FAILEXIT { /*CoUninitialize();*/ return false;}
 using FactoryGetSystemFontCollectionMethod = HRESULT (WINAPI *)(
 	IDWriteFactory*, IDWriteFontCollection**, BOOL);
 using Factory3GetSystemFontSetMethod = HRESULT (WINAPI *)(
@@ -2275,16 +2263,6 @@ bool hookDirectWrite(IUnknown** factory)
 		MyDebug(L"DW3 hooked");
 	}
 	return aliasCollectionReady;
-}
-
-#undef FAILEXIT
-#define FAILEXIT {return;}
-void TriggerHook(ID2D1Factory* d2d_factory) {
-	const D2D1_PIXEL_FORMAT format = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
-	const D2D1_RENDER_TARGET_PROPERTIES properties =
-		D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, format, 0.0f, 0.0f, D2D1_RENDER_TARGET_USAGE_NONE);
-	CComPtr<ID2D1DCRenderTarget>target;
-	if (FAILED(d2d_factory->CreateDCRenderTarget(&properties, &target))) FAILEXIT;
 }
 
 // The entry point of DirectWrite hooking

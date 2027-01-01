@@ -4,7 +4,6 @@
 #include "common.h"
 #include "tlsdata.h"
 #include "undocAPI.h"
-#include "gdiPlusFlat2.h"
 
 #include "cache.h"
 #include "settings.h"

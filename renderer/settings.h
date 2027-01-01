@@ -4,7 +4,6 @@
 #include "renderer_policy.h"
 #include "profile_runtime.h"
 #include "control_message.h"
-#include "gdiPlusFlat2.h"
 #include "cache.h"
 #include "hash_list.h"
 #include <VersionHelpers.h>

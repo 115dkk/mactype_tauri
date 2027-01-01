@@ -25,7 +25,6 @@
 #include "EventLogging.h"
 #include "hookCounter.h"
 #include "hook_lifecycle.h"
-#include "path_text.h"
 #include "renderer_activation.h"
 #include "unload_lifecycle.h"
 #include "unity_font_hook.h"
@@ -34,17 +33,6 @@
 bool RestoreDirectWriteVtableHooks(DWORD timeoutMilliseconds = 3000);
 void WaitForDirectWriteHooksSettled(DWORD timeoutMs);
 
-#ifdef STATIC_LIB
-#include <aux_ulib.h>
-#include <psapi.h>
-
-#pragma comment(lib, "aux_ulib.lib")
-#pragma comment(lib, "psapi.lib")
-#endif
-
-#ifdef INFINALITY
-#include <freetype/ftenv.h>
-#endif
 #pragma comment(lib, "delayimp")
 
 HINSTANCE g_dllInstance;
@@ -172,10 +160,6 @@ void CopyHookPointer(Target& target, Source source) noexcept
 //PFNLdrGetProcedureAddress LdrGetProcedureAddress = (PFNLdrGetProcedureAddress)GetProcAddress(LoadLibrary(_T("ntdll.dll")),"LdrGetProcedureAddress");
 //PFNCreateProcessW nCreateProcessW = (PFNCreateProcessW)MyGetProcAddress(LoadLibrary(_T("kernel32.dll")),"CreateProcessW");
 //PFNCreateProcessA nCreateProcessA = (PFNCreateProcessA)MyGetProcAddress(LoadLibrary(_T("kernel32.dll")),"CreateProcessA");
-// HMODULE hGDIPP = GetModuleHandleW(L"gdiplus.dll");
-// PFNGdipCreateFontFamilyFromName GdipCreateFontFamilyFromName = hGDIPP? (PFNGdipCreateFontFamilyFromName)GetProcAddress(hGDIPP, "GdipCreateFontFamilyFromName"):0;
-
-#ifdef USE_DETOURS
 
 #include "detours.h"
 #include "detour_transaction.h"
@@ -274,101 +258,6 @@ static LONG hook_init()
 #include "hooklist.h"
 #undef HOOK_MANUALLY
 #undef HOOK_DEFINE
-
-#else
-#include "easyhook.h"
-#ifdef STATIC_LIB
-#ifdef _M_IX86
-#pragma comment (lib, "easyhk32_s.lib")
-#else
-#pragma comment (lib, "easyhk64_s.lib")
-#endif
-#else
-#ifdef _M_IX86
-#pragma comment (lib, "easyhk32.lib")
-#else
-#pragma comment (lib, "easyhk64.lib")
-#endif
-#endif
-
-#define HOOK_MANUALLY HOOK_DEFINE
-#define HOOK_DEFINE(rettype, name, argtype, arglist) \
-	rettype (WINAPI * ORIG_##name) argtype; \
-	HOOK_TRACE_INFO HOOK_##name = {0};	//建立hook结构
-
-#include "hooklist.h"
-#undef HOOK_DEFINE
-#undef HOOK_MANUALLY
-
-//
-#define HOOK_MANUALLY(rettype, name, argtype, arglist) ;
-#define HOOK_DEFINE(rettype, name, argtype, arglist) \
-	ORIG_##name = name;
-#pragma optimize("s", on)
-static void hook_initinternal()
-{
-#include "hooklist.h"
-}
-#pragma optimize("", on)
-#undef HOOK_DEFINE
-#undef HOOK_MANUALLY
-
-#define FORCE(expr) {if(!SUCCEEDED(NtStatus = (expr))) goto ERROR_ABORT;}
-
-#define HOOK_DEFINE(rettype, name, argtype, arglist) \
-	if (&ORIG_##name) { \
-	FORCE(LhInstallHook(reinterpret_cast<PVOID&>(ORIG_##name), reinterpret_cast<PVOID>(IMPL_##name), nullptr, &HOOK_##name)); \
-	CopyHookPointer(ORIG_##name, HOOK_##name.Link->OldProc); \
-	FORCE(LhSetExclusiveACL(ACLEntries, 0, &HOOK_##name)); }
-#define HOOK_MANUALLY(rettype, name, argtype, arglist) ;
-
-static LONG hook_init()
-{
-	ULONG ACLEntries[1] = {0};
-	NTSTATUS NtStatus;
-
-#include "hooklist.h"
-#undef HOOK_DEFINE
-
-	FORCE(LhSetGlobalExclusiveACL(ACLEntries, 0));
-	return NOERROR;
-
-ERROR_ABORT:
-	TRACE(_T("hook_init error: %#x\n"), NtStatus);
-	return 1;
-}
-#undef HOOK_DEFINE
-#undef HOOK_MANUALLY
-
-#define HOOK_DEFINE(rettype, name, argtype, arglist);
-#define HOOK_MANUALLY(rettype, name, argtype, arglist) \
-	LONG hook_demand_##name(bool bForce = false){ \
-	NTSTATUS NtStatus; \
-	ULONG ACLEntries[1] = { 0 }; \
-	if (bForce) {  \
-		memset(&HOOK_##name, 0, sizeof(HOOK_TRACE_INFO));  \
-	}  \
-	if (&ORIG_##name) {	\
-	FORCE(LhInstallHook(reinterpret_cast<PVOID&>(ORIG_##name), reinterpret_cast<PVOID>(IMPL_##name), nullptr, &HOOK_##name)); \
-	CopyHookPointer(ORIG_##name, HOOK_##name.Link->OldProc); \
-	FORCE(LhSetExclusiveACL(ACLEntries, 0, &HOOK_##name)); } \
-	return NOERROR; \
-	ERROR_ABORT: \
-	TRACE(_T("hook_init error: %#x\n"), NtStatus); \
-	return 1; \
-	}
-
-#include "hooklist.h"
-#undef HOOK_MANUALLY
-
-
-#undef HOOK_MANUALLY
-#undef HOOK_DEFINE
-
-#endif
-#pragma optimize("", on)
-#undef HOOK_DEFINE
-#undef HOOK_MANUALLY
 
 //---
 
@@ -478,35 +367,6 @@ ret:
 	return(fExe);
 }
 
-BOOL AddEasyHookEnv()
-{
-	std::optional<std::wstring> const directory =
-		renderer::path_text::ModuleDirectory(GetDLLInstance());
-	if (!directory)
-		return false;
-
-	std::wstring const directoryEntry = *directory + L';';
-	DWORD const pathLength = GetEnvironmentVariableW(L"path", nullptr, 0);
-	std::wstring path;
-	if (pathLength != 0)
-	{
-		path.resize(pathLength);
-		DWORD const copied = GetEnvironmentVariableW(
-			L"path", path.data(), pathLength);
-		if (copied >= pathLength)
-			return false;
-		path.resize(copied);
-	}
-	if (path.find(directoryEntry) == std::wstring::npos)
-	{
-		if (!path.empty() && path.back() != L';')
-			path.push_back(L';');
-		path += directoryEntry;
-		return SetEnvironmentVariableW(L"path", path.c_str());
-	}
-	return true;
-}
-
 void HookFontCreation(bool enabled) {
 	renderer::arrival_evidence::Record(
 		renderer::arrival_evidence::ProcessSamplers());
@@ -552,42 +412,7 @@ extern HFONT g_alterGUIFont;
 extern void DebugOut(const WCHAR* szFormat, ...);
 
 
-void EZHookMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved) {
-#ifdef STATIC_LIB
-	switch (reason) {
-	case DLL_PROCESS_ATTACH:
-	case DLL_THREAD_ATTACH:
-	case DLL_THREAD_DETACH:
-		EasyHookDllMain(instance, reason, lpReserved);
-	}
-#else
-	switch (reason) {
-	case DLL_PROCESS_ATTACH:
-	{
-		std::optional<std::wstring> dllPath =
-			renderer::path_text::ModuleDirectory(g_dllInstance);
-		if (!dllPath)
-		{
-			DebugOut(L"Failed to read the renderer path, exiting");
-			return;
-		}
-#ifdef _WIN64
-		*dllPath += L"\\easyhk64.dll";
-#else
-		*dllPath += L"\\easyhk32.dll";
-#endif
-		HMODULE hEasyhk = LoadLibraryW(dllPath->c_str());
-		if (!hEasyhk) {
-			DebugOut(L"Failed to load Easyhook, exiting");
-			return;
-		}
-	}
-	}
-#endif
-}
-
 extern COLORCACHE* g_AACache2[MAX_CACHE_SIZE];
-HANDLE hDelayHook = nullptr;
 
 BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 {
@@ -597,7 +422,6 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 		bool bUseUnityFontHook = false;
 		bool bHookChildProcesses = false;
 
-#ifdef USE_DETOURS
 		if (IsChildProcessRelayHelper())
 		{
 			if (reason == DLL_PROCESS_ATTACH)
@@ -608,7 +432,6 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 			}
 			return TRUE;
 		}
-#endif
 
 
 		switch (reason) {
@@ -621,9 +444,6 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 			if (!runtimeStart.owns_start())
 				return FALSE;
 			g_dllInstance = instance;
-#ifdef EASYHOOK
-			EZHookMain(instance, reason, lpReserved);
-#endif
 			_CrtSetDbgFlag(_CrtSetDbgFlag(_CRTDBG_REPORT_FLAG) | _CRTDBG_LEAK_CHECK_DF);
 			_CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_DEBUG | _CRTDBG_MODE_WNDW);
 			g_hinstDLL = instance;
@@ -639,10 +459,6 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 			bDllInited = true;
 
 			{
-#ifdef INFINALITY
-				// enable infinality exclusive features
-				FT_initEnv();
-#endif
 				CGdippSettings* pSettings = CGdippSettings::CreateInstance();
 				if (!pSettings || !pSettings->LoadSettings(instance)) {
 					CGdippSettings::DestroyInstance();
@@ -674,7 +490,6 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 					DebugOut(L"Can't do hooking, exiting");
 					return FALSE;
 				}
-#ifdef USE_DETOURS
 				if (bHookChildProcesses && CreateProcessInternalW != nullptr)
 				{
 					CopyHookPointer(
@@ -703,7 +518,6 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 						CreateProcessInternalW != nullptr,
 						renderer::CapabilityReason::explicitlyDisabled);
 				}
-#endif
 				HookFontCreation(bUseFontSubstitute);
 				if (IsRunAsUser() && bEnableDW)
 				{
@@ -784,16 +598,8 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 			}
 			break;
 		}
-		case DLL_THREAD_ATTACH:
-#ifdef EASYHOOK
-			EZHookMain(instance, reason, lpReserved);
-#endif
-			break;
 		case DLL_THREAD_DETACH:
 			g_TLInfo.ThreadTerm();
-#ifdef EASYHOOK
-			EZHookMain(instance, reason, lpReserved);
-#endif
 			break;
 		case DLL_PROCESS_DETACH:
 			if (!bDllInited)
@@ -824,9 +630,6 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 			g_TLInfo.ProcessTerm();
 			CCriticalSectionLock::Term();
 			COwnedCriticalSectionLock::Term();
-#ifdef EASYHOOK
-			EZHookMain(instance, reason, lpReserved);
-#endif
 			break;
 		}
 		return TRUE;

@@ -23,10 +23,8 @@
 #include <string>
 #include <vector>
 
-#ifdef USE_DETOURS
 #include "detour_transaction.h"
 #include <freetype/freetype.h>
-#endif
 
 extern LONG g_bHookEnabled;
 
@@ -42,7 +40,6 @@ enum class UnityLifecyclePhase : unsigned char
 	stopped,
 };
 
-#ifdef USE_DETOURS
 using PublicRenderFunction = FT_Error (*)(FT_GlyphSlot, FT_Render_Mode);
 using InternalRenderFunction = FT_Error (*)(
 	FT_Library, FT_GlyphSlot, FT_Render_Mode, const FT_Vector*);
@@ -55,17 +52,6 @@ using LegacyCharacterLookupFunction = FT_Face (*)(
 using LegacyOsFaceResolverFunction = FT_Face (*)(void*, const void*);
 using FreeTypeCharIndexFunction = FT_UInt (*)(FT_Face, FT_ULong);
 using FontCatalogLoadFunction = void (*)(void*);
-#else
-using PublicRenderFunction = void*;
-using InternalRenderFunction = void*;
-using FaceOpenFunction = void*;
-using FaceDoneFunction = void*;
-using TextCoreFontLoadFunction = void*;
-using LegacyCharacterLookupFunction = void*;
-using LegacyOsFaceResolverFunction = void*;
-using FreeTypeCharIndexFunction = void*;
-using FontCatalogLoadFunction = void*;
-#endif
 
 struct UnityLifecycleState final
 {
@@ -87,11 +73,9 @@ struct UnityLifecycleState final
 	FreeTypeCharIndexFunction freeTypeCharIndex = nullptr;
 	FontCatalogLoadFunction fontCatalogLoad = nullptr;
 	std::atomic<std::shared_ptr<const renderer::unity::FontFileRedirectTable>> redirects;
-#ifdef USE_DETOURS
 	std::mutex faceReplacementMutex;
 	renderer::unity::FaceReplacementRegistry faceReplacements;
 	std::atomic<FT_Stream_IoFunc> fileStreamRead{nullptr};
-#endif
 	renderer_raii::UniqueHandle evidenceMapping;
 	renderer_raii::UniqueMappedView evidenceView;
 	bool renderAttached = false;
@@ -275,7 +259,6 @@ AntiCheatInspection InspectCurrentInstallationForAntiCheat()
 	return AntiCheatInspection::unavailable;
 }
 
-#ifdef USE_DETOURS
 
 thread_local bool g_skipUnityFaceOpenRedirect = false;
 
@@ -1279,13 +1262,11 @@ bool InitializeUnityFontHook()
 		std::move(redirects));
 }
 
-#endif // USE_DETOURS
 
 DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 {
 	renderer_raii::UniqueModuleReference selfReference(
 		static_cast<HMODULE>(moduleReference));
-#ifdef USE_DETOURS
 	bool succeeded = false;
 	try
 	{
@@ -1297,12 +1278,6 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 			false, renderer::CapabilityReason::initializationFailed,
 			ERROR_UNHANDLED_EXCEPTION, 0, false);
 	}
-#else
-	PublishUnityCapability(
-		false, renderer::CapabilityReason::interfaceUnsupported,
-		ERROR_NOT_SUPPORTED, 0, false);
-	bool const succeeded = false;
-#endif
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	{
 		std::scoped_lock lock(lifecycle.mutex);
@@ -1459,7 +1434,6 @@ bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds)
 				lifecycle.phase == UnityLifecyclePhase::stopped;
 	}
 
-#ifdef USE_DETOURS
 	LONG status = NOERROR;
 	if (lifecycle.renderAttached)
 	{
@@ -1519,7 +1493,6 @@ bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds)
 	lifecycle.osFaceResolverAttached = false;
 	lifecycle.freeTypeCharIndexAttached = false;
 	lifecycle.fontCatalogLoadAttached = false;
-#endif
 
 	std::scoped_lock lock(lifecycle.mutex);
 	lifecycle.startupWorker.reset();

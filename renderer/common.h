@@ -429,6 +429,4 @@ public:
 
 void StartDirectWriteLifecycle();
 bool HookD2D1();
-void HookGdiplus();
 std::wstring MakeUniqueFontName(const std::wstring& strFullName, const std::wstring& strFamilyName, const std::wstring& strStyleName);
-std::string WstringToString(const std::wstring& str);

@@ -51,9 +51,6 @@
     <ClCompile Include="renderer\ftref.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="renderer\gdiPlusFlat2.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="renderer\hash_list.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -227,9 +224,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer\unity_font_selection_context.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="renderer\gdiPlusFlat2.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer\hash_list.h">

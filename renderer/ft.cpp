@@ -3073,14 +3073,6 @@ BOOL FontLInit(void) {
 	}
 	renderer_raii::UniqueFreeTypeLibrary library(rawLibrary);
 
-#ifdef INFINALITY
-constexpr int TT_INTERPRETER_VERSION_35 = 35;
-constexpr int TT_INTERPRETER_VERSION_38 = 38;
-constexpr int TT_INTERPRETER_VERSION_40 = 40;
-	FT_UInt     interpreter_version = TT_INTERPRETER_VERSION_38;
-	FT_Property_Set(library.get(), "truetype", "interpreter-version", &interpreter_version);
-#endif
-
 	//enable stem darkening feature introduced in 2.6.2
 	FT_Bool     no_stem_darkening = FALSE;
 	FT_Property_Set(library.get(), "cff", "no-stem-darkening", &no_stem_darkening);

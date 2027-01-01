@@ -48,7 +48,7 @@ pub(super) fn render_setting_value(
 
 pub(super) fn render_advanced_profile(
     profile: AdvancedProfile,
-    shadow_changed: bool,
+    current_shadow: Option<&ShadowSetting>,
 ) -> Result<RenderedAdvancedProfile, String> {
     let AdvancedProfile {
         shadow,
@@ -58,8 +58,7 @@ pub(super) fn render_advanced_profile(
         font_substitute_bold_pairs,
     } = profile;
     let shadow = shadow
-        .filter(|_| shadow_changed)
-        .map(render_shadow)
+        .map(|value| render_shadow(value, current_shadow))
         .transpose()?;
     let lcd_filter_weight = lcd_filter_weight
         .as_deref()
@@ -168,8 +167,15 @@ fn render_vector(
         .join(separator))
 }
 
-fn render_shadow(value: ShadowSetting) -> Result<String, String> {
-    if !(-128..=128).contains(&value.offset_x) || !(-128..=128).contains(&value.offset_y) {
+fn render_shadow(value: ShadowSetting, current: Option<&ShadowSetting>) -> Result<String, String> {
+    // The editor commits one field at a time, so an offset a legacy profile
+    // already holds must not block the correction of its neighbour.
+    let accepted = |offset: i32, existing: Option<i32>| {
+        (-128..=128).contains(&offset) || existing == Some(offset)
+    };
+    if !accepted(value.offset_x, current.map(|shadow| shadow.offset_x))
+        || !accepted(value.offset_y, current.map(|shadow| shadow.offset_y))
+    {
         return Err("shadow offset is outside its supported range".to_owned());
     }
     if !(0..=255).contains(&value.dark_alpha)

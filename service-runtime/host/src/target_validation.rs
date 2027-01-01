@@ -298,9 +298,10 @@ impl<'a> ProcessTargetValidator<'a> {
             Err(ProcessInspectionError::Infrastructure(error)) => return Err(error),
         };
         if inspection.identity.pid != pid {
-            return Err(service_error(
+            return Err(StructuredServiceError::new(
                 "process-identity-mismatch",
                 "the inspected process identity does not match the observed PID",
+                None,
             ));
         }
         if inspection.identity.session_id == 0 {
@@ -483,14 +484,6 @@ fn is_inno_uninstaller(name: &str) -> bool {
     let stem = stem.strip_prefix('_').unwrap_or(stem);
     stem.strip_prefix("unins")
         .is_some_and(|sequence| sequence.bytes().all(|character| character.is_ascii_digit()))
-}
-
-fn service_error(code: &str, message: &str) -> StructuredServiceError {
-    StructuredServiceError {
-        code: code.to_owned(),
-        message: message.to_owned(),
-        win32_error: None,
-    }
 }
 
 #[cfg(test)]

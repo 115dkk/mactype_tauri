@@ -53,9 +53,10 @@ impl ProtectedRendererRuntime {
         if before.profile_bytes != after.profile_bytes
             || before.runtime_bytes != after.runtime_bytes
         {
-            return Err(service_error(
+            return Err(StructuredServiceError::new(
                 "renderer-runtime-binding-changed",
                 "the active profile or runtime pointer changed while the renderer binding was verified",
+                None,
             ));
         }
         let verified_assets = ProtectedRuntimeAssets::load(&paths, &after.runtime)?;
@@ -64,9 +65,10 @@ impl ProtectedRendererRuntime {
         if assets.generation_id() != verified_assets.generation_id()
             || profile.digest() != verified_profile.digest()
         {
-            return Err(service_error(
+            return Err(StructuredServiceError::new(
                 "renderer-runtime-content-changed",
                 "the protected profile or runtime content changed while the renderer binding was verified",
+                None,
             ));
         }
 
@@ -126,13 +128,5 @@ impl ActivePointerPair {
             runtime_bytes,
             runtime,
         })
-    }
-}
-
-fn service_error(code: &str, message: &str) -> StructuredServiceError {
-    StructuredServiceError {
-        code: code.to_owned(),
-        message: message.to_owned(),
-        win32_error: None,
     }
 }

@@ -223,6 +223,9 @@
     <ClInclude Include="renderer\unity_font_hook.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="renderer\unity_targets.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="renderer\unity_font_hook_core.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -287,6 +290,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer\child_process_relay.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer\directwrite_system_fonts.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer\directwrite_alias.h">

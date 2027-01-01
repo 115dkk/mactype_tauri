@@ -35,6 +35,8 @@ struct ProfilePublication final
 	}
 };
 
+RendererPolicyRef ParseDelayedSettings();
+
 class ProfileRuntime final
 {
 public:
@@ -45,6 +47,7 @@ public:
 	[[nodiscard]] ProfilePublication Publish(
 		RendererPolicyCandidate candidate) noexcept;
 	[[nodiscard]] RendererPolicyRef Load() const noexcept;
+	[[nodiscard]] RendererPolicyRef Acquire(RendererPolicyRef (*parse)()) const;
 	[[nodiscard]] bool MatchesProfileDigest(
 		const std::string& expected) const noexcept;
 	void ClearForQuietUnload() noexcept;
@@ -65,7 +68,11 @@ class RendererPolicyScope final
 {
 public:
 	explicit RendererPolicyScope(RendererPolicyRef policy) noexcept;
-	[[nodiscard]] static bool active() noexcept;
+	explicit RendererPolicyScope(RendererPolicyRef (*parse)() = ParseDelayedSettings)
+		: RendererPolicyScope(ProcessProfileRuntime().Acquire(parse)) {}
+	explicit operator bool() const noexcept { return !!policy_; }
+	const RendererPolicySnapshot* operator->() const noexcept { return policy_.get(); }
+	const RendererPolicyRef& snapshot() const noexcept { return policy_; }
 	~RendererPolicyScope();
 	RendererPolicyScope(const RendererPolicyScope&) = delete;
 	RendererPolicyScope& operator=(const RendererPolicyScope&) = delete;

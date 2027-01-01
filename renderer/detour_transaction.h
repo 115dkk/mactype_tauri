@@ -58,13 +58,14 @@ public:
 	BasicDetourTransaction(BasicDetourTransaction&&) = delete;
 	BasicDetourTransaction& operator=(BasicDetourTransaction&&) = delete;
 
-	LONG Attach(PVOID* target, PVOID hook, PVOID original = nullptr) noexcept
+	LONG Attach(PVOID* target, PVOID hook, PVOID original = nullptr,
+		renderer::ProviderStartup* startup = nullptr) noexcept
 	{
 		if (original != nullptr && *target == nullptr)
 			*target = original;
 		if (status_ == NOERROR) {
 			if (!installation_) {
-				installation_ = renderer::ProcessHookCoordinator().TryAdmitInstallation();
+				installation_ = renderer::ProcessHookCoordinator().TryAdmitInstallation(startup);
 				if (!installation_)
 					return status_ = ERROR_BUSY;
 			}

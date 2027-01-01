@@ -13,27 +13,22 @@
 #undef HOOK_DEFINE
 #undef HOOK_MANUALLY
 
+#include "unload_lifecycle.h"
+
 #define HOOK_MANUALLY(rettype, name, argtype, arglist) \
-	extern LONG hook_demand_##name(void* target);
+	extern LONG hook_demand_##name(void* target, renderer::ProviderStartup* startup = nullptr);
 #define HOOK_DEFINE(rettype, name, argtype, arglist) ;
 #include "hooklist.h"
 #undef HOOK_DEFINE
 #undef HOOK_MANUALLY
 
-enum class DirectWriteLifecycleStopPreparation : unsigned char
-{
-	prepared,
-	alreadyStopped,
-	unsafeToUnload,
-};
-
-void StartDirectWriteLifecycle();
+void StartDirectWriteLifecycle(bool resumeInterrupted = false);
 // Blocks until the DirectWrite lifecycle has left its starting phase and any
 // pre-existing-factory hook worker has hooked the known factories, or until
 // timeoutMs passes. Returns immediately when the lifecycle never started or
 // is already stopping.
 void WaitForDirectWriteHooksSettled(DWORD timeoutMs);
-DirectWriteLifecycleStopPreparation PrepareDirectWriteLifecycleStop(
+renderer::UnloadProviderPreparation PrepareDirectWriteLifecycleStop(
 	DWORD timeoutMilliseconds = 3000);
 void AbortDirectWriteLifecycleStop();
 bool CommitDirectWriteLifecycleStop();

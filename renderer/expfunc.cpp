@@ -162,7 +162,7 @@ EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 			unloadGate.EndForRetry();
 			return ERROR_BUSY;
 		}
-		LONG const status = last ?
+		LONG const status = !renderer::WaitForActivationRepaint() ? ERROR_BUSY : last ?
 			renderer::DetachAfterRelays(renderer::DetachProcessHooks) : NOERROR;
 		if (status != NOERROR)
 		{
@@ -185,7 +185,6 @@ EXTERN_C DWORD WINAPI SafeUnload(LPVOID)
 			return ERROR_BUSY;
 		}
 	}
-	renderer::WaitForActivationRepaint();
 	if (!renderer::DrainProcessRendererResourcesOutsideLoaderLock())
 	{
 		unloadGate.EndForRetry();

@@ -26,18 +26,12 @@ constexpr UINT32 MakeTag(char a, char b, char c, char d) noexcept
 		static_cast<UINT32>(static_cast<unsigned char>(d));
 }
 
-constexpr UINT32 kTagCollection = MakeTag('t', 't', 'c', 'f');
+namespace sfnt = renderer::sfnt;
 // Every unique identifier (name ID 3) this module writes carries this token.
 constexpr WCHAR kAliasUniqueIdMarker[] = L";MacTypeAlias;";
-constexpr UINT32 kTagCff = MakeTag('O', 'T', 'T', 'O');
-constexpr UINT32 kTagTrueType = 0x00010000;
-constexpr UINT32 kTagTrue = MakeTag('t', 'r', 'u', 'e');
-constexpr UINT32 kTagType1 = MakeTag('t', 'y', 'p', '1');
-constexpr UINT32 kTagName = MakeTag('n', 'a', 'm', 'e');
 constexpr UINT32 kTagHead = MakeTag('h', 'e', 'a', 'd');
 constexpr UINT32 kTagDsig = MakeTag('D', 'S', 'I', 'G');
 constexpr UINT32 kTagOs2 = MakeTag('O', 'S', '/', '2');
-constexpr UINT32 kTagFvar = MakeTag('f', 'v', 'a', 'r');
 constexpr UINT32 kSfntChecksum = 0xB1B0AFBA;
 constexpr size_t kOs2WeightClassOffset = 4;
 constexpr size_t kOs2WidthClassOffset = 6;
@@ -54,11 +48,8 @@ bool IsBoldWeightClass(UINT16 weight) noexcept
 }
 
 using renderer::big_endian::Read16;
-using renderer::big_endian::Read32;
-using renderer::sfnt::CanRead;
 using renderer::sfnt::DecodeName;
 using renderer::sfnt::IsUnicodeNameRecord;
-using renderer::sfnt::LanguageTagRecord;
 using renderer::sfnt::NameRecord;
 using renderer::sfnt::ReadNameTable;
 using renderer::sfnt::TableChecksum;
@@ -406,113 +397,81 @@ std::wstring AdvertisedSubfamily(std::wstring const& backingSubfamily)
 }
 
 bool BuildNameTable(
-	std::vector<BYTE> const& original,
+	sfnt::Bytes original,
 	std::wstring const& family,
 	bool advertiseBold,
 	std::vector<BYTE>& rewritten,
 	Identity& representativeIdentity)
 {
-	UINT16 format = 0;
-	std::vector<NameRecord> records;
-	std::vector<LanguageTagRecord> languageTags;
-	if (!ReadNameTable(original, format, records, languageTags))
+	auto const names = ReadNameTable(original);
+	if (!names)
 		return false;
 
 	bool haveRepresentative = false;
 	UINT32 const familyHash = StableFamilyHash(family);
-	std::vector<NameRecord> kept;
-	kept.reserve(records.size());
-	for (NameRecord record : records)
-	{
-		if (!IsIdentityName(record.id, advertiseBold))
-		{
-			kept.emplace_back(std::move(record));
-			continue;
-		}
-
-		std::wstring subfamily = FindSubfamily(records, record);
-		if (advertiseBold)
-			subfamily = AdvertisedSubfamily(subfamily);
-		Identity const identity = MakeIdentity(family, subfamily);
-		std::vector<BYTE> value;
-		if (!EncodeName(record, IdentityValue(record.id, identity, familyHash), value))
-			continue;
-		record.value = std::move(value);
-		kept.emplace_back(std::move(record));
-		if (!haveRepresentative && IsUnicodeNameRecord(kept.back()))
-		{
-			representativeIdentity = identity;
-			haveRepresentative = true;
-		}
-	}
-	if (!haveRepresentative)
-		return false;
-
-	size_t const headerSize = 6 + kept.size() * 12 +
-		(format == 1 ? 2 + languageTags.size() * 4 : 0);
-	if (kept.size() > std::numeric_limits<UINT16>::max() ||
-		headerSize > std::numeric_limits<UINT16>::max())
-		return false;
-	rewritten.assign(headerSize, 0);
-	WriteU16(rewritten, 0, format);
-	WriteU16(rewritten, 2, static_cast<UINT16>(kept.size()));
-	WriteU16(rewritten, 4, static_cast<UINT16>(headerSize));
-
-	for (size_t index = 0; index < kept.size(); ++index)
-	{
-		NameRecord const& record = kept[index];
-		if (record.value.size() > std::numeric_limits<UINT16>::max() ||
-			rewritten.size() - headerSize > std::numeric_limits<UINT16>::max())
+	std::vector<BYTE> strings;
+	auto append = [&](size_t field, sfnt::Bytes value) {
+		if (strings.size() > std::numeric_limits<UINT16>::max())
 			return false;
-		size_t const offset = 6 + index * 12;
+		WriteU16(rewritten, field, static_cast<UINT16>(value.size()));
+		WriteU16(rewritten, field + 2, static_cast<UINT16>(strings.size()));
+		strings.insert(strings.end(), value.begin(), value.end());
+		return true;
+	};
+	UINT16 kept = 0;
+	rewritten.resize(6 + names->records.size() * 12);
+	std::vector<BYTE> encoded;
+	for (NameRecord record : names->records)
+	{
+		if (IsIdentityName(record.id, advertiseBold))
+		{
+			std::wstring subfamily = FindSubfamily(names->records, record);
+			if (advertiseBold)
+				subfamily = AdvertisedSubfamily(subfamily);
+			Identity const identity = MakeIdentity(family, subfamily);
+			if (!EncodeName(record, IdentityValue(record.id, identity, familyHash), encoded))
+				continue;
+			record.value = encoded;
+			if (!haveRepresentative && IsUnicodeNameRecord(record))
+			{
+				representativeIdentity = identity;
+				haveRepresentative = true;
+			}
+		}
+		size_t const offset = 6 + kept * 12;
 		WriteU16(rewritten, offset, record.platform);
 		WriteU16(rewritten, offset + 2, record.encoding);
 		WriteU16(rewritten, offset + 4, record.language);
 		WriteU16(rewritten, offset + 6, record.id);
-		WriteU16(rewritten, offset + 8, static_cast<UINT16>(record.value.size()));
-		WriteU16(rewritten, offset + 10,
-			static_cast<UINT16>(rewritten.size() - headerSize));
-		rewritten.insert(rewritten.end(), record.value.begin(), record.value.end());
-	}
-
-	if (format == 1)
-	{
-		size_t const tagsOffset = 6 + kept.size() * 12;
-		if (languageTags.size() > std::numeric_limits<UINT16>::max())
+		if (!append(offset + 8, record.value))
 			return false;
-		WriteU16(rewritten, tagsOffset, static_cast<UINT16>(languageTags.size()));
-		for (size_t index = 0; index < languageTags.size(); ++index)
+		++kept;
+	}
+	if (!haveRepresentative)
+		return false;
+	rewritten.resize(6 + kept * 12);
+	if (names->format == 1)
+	{
+		size_t const tagsOffset = rewritten.size();
+		rewritten.resize(tagsOffset + 2 + names->languageTags.size() * 4);
+		WriteU16(rewritten, tagsOffset, static_cast<UINT16>(names->languageTags.size()));
+		for (size_t index = 0; index < names->languageTags.size(); ++index)
 		{
-			LanguageTagRecord const& tag = languageTags[index];
-			if (tag.value.size() > std::numeric_limits<UINT16>::max() ||
-				rewritten.size() - headerSize > std::numeric_limits<UINT16>::max())
+			if (!append(tagsOffset + 2 + index * 4, names->languageTags[index]))
 				return false;
-			size_t const offset = tagsOffset + 2 + index * 4;
-			WriteU16(rewritten, offset, static_cast<UINT16>(tag.value.size()));
-			WriteU16(rewritten, offset + 2,
-				static_cast<UINT16>(rewritten.size() - headerSize));
-			rewritten.insert(rewritten.end(), tag.value.begin(), tag.value.end());
 		}
 	}
+	WriteU16(rewritten, 0, names->format);
+	WriteU16(rewritten, 2, kept);
+	WriteU16(rewritten, 4, static_cast<UINT16>(rewritten.size()));
+	rewritten.insert(rewritten.end(), strings.begin(), strings.end());
 	return true;
 }
 
-struct SfntTable
+struct SfntTable : sfnt::Table
 {
-	UINT32 tag = 0;
-	UINT32 sourceOffset = 0;
-	UINT32 sourceLength = 0;
 	std::vector<BYTE> replacement;
 };
-
-UINT32 SfntAxisTag(DWRITE_FONT_AXIS_TAG tag) noexcept
-{
-	UINT32 const value = static_cast<UINT32>(tag);
-	return ((value & 0x000000ffU) << 24) |
-		((value & 0x0000ff00U) << 8) |
-		((value & 0x00ff0000U) >> 8) |
-		((value & 0xff000000U) >> 24);
-}
 
 bool AxisValue(
 	AliasOptions const& options,
@@ -542,39 +501,20 @@ bool FixedCoordinate(FLOAT value, std::int32_t& fixed) noexcept
 }
 
 bool BuildPinnedFvar(
-	std::vector<BYTE> const& original,
+	sfnt::Bytes original,
 	AliasOptions const& options,
 	std::vector<BYTE>& rewritten)
 {
-	if (original.size() < 16)
+	auto const fvar = sfnt::ReadFvar(original);
+	if (!fvar)
 		return false;
-	UINT16 const axesOffset = *Read16(original, 4);
-	UINT16 const axisCount = *Read16(original, 8);
-	UINT16 const axisSize = *Read16(original, 10);
-	UINT16 const instanceCount = *Read16(original, 12);
-	UINT16 const instanceSize = *Read16(original, 14);
-	if (axisCount == 0 || axisSize < 20 || instanceCount == 0 ||
-		instanceSize < 4 + static_cast<size_t>(axisCount) * 4 ||
-		!CanRead(axesOffset, static_cast<size_t>(axisCount) * axisSize,
-			original.size()))
-		return false;
-
-	size_t const instancesOffset = static_cast<size_t>(axesOffset) +
-		static_cast<size_t>(axisCount) * axisSize;
-	if (!CanRead(instancesOffset,
-			static_cast<size_t>(instanceCount) * instanceSize, original.size()))
-		return false;
-
-	std::vector<std::int32_t> pinned(axisCount);
-	for (UINT16 axisIndex = 0; axisIndex < axisCount; ++axisIndex)
+	std::vector<std::int32_t> pinned(fvar->axes.size());
+	for (size_t axisIndex = 0; axisIndex < pinned.size(); ++axisIndex)
 	{
-		size_t const axisOffset = static_cast<size_t>(axesOffset) +
-			static_cast<size_t>(axisIndex) * axisSize;
-		UINT32 const tag = *Read32(original, axisOffset);
 		bool found = false;
 		for (DWRITE_FONT_AXIS_VALUE const& axis : options.axisValues)
 		{
-			if (SfntAxisTag(axis.axisTag) == tag &&
+			if (axis.axisTag == fvar->axes[axisIndex].tag &&
 				FixedCoordinate(axis.value, pinned[axisIndex]))
 			{
 				found = true;
@@ -585,38 +525,26 @@ bool BuildPinnedFvar(
 			return false;
 	}
 
-	UINT16 pinnedInstance = instanceCount;
-	for (UINT16 instanceIndex = 0; instanceIndex < instanceCount; ++instanceIndex)
+	for (size_t index = 0; index < fvar->instances.size(); ++index)
 	{
-		size_t const instanceOffset = instancesOffset +
-			static_cast<size_t>(instanceIndex) * instanceSize;
 		bool matches = true;
-		for (UINT16 axisIndex = 0; axisIndex < axisCount; ++axisIndex)
+		for (size_t axis = 0; axis < pinned.size(); ++axis)
 		{
-			std::int32_t const coordinate = static_cast<std::int32_t>(
-				*Read32(original, instanceOffset + 4 +
-					static_cast<size_t>(axisIndex) * 4));
-			if (coordinate != pinned[axisIndex])
+			if (fvar->Coordinate(index, axis) != pinned[axis])
 			{
 				matches = false;
 				break;
 			}
 		}
-		if (matches && pinnedInstance == instanceCount)
-			pinnedInstance = instanceIndex;
+		if (!matches)
+			continue;
+		auto const instance = fvar->instances[index];
+		rewritten.assign(fvar->prefix.begin(), fvar->prefix.end());
+		rewritten.insert(rewritten.end(), instance.begin(), instance.end());
+		WriteU16(rewritten, 12, 1);
+		return true;
 	}
-	if (pinnedInstance == instanceCount)
-		return false;
-
-	size_t const pinnedOffset = instancesOffset +
-		static_cast<size_t>(pinnedInstance) * instanceSize;
-	rewritten.assign(original.begin(), original.begin() + instancesOffset);
-	rewritten.insert(
-		rewritten.end(),
-		original.begin() + pinnedOffset,
-		original.begin() + pinnedOffset + instanceSize);
-	WriteU16(rewritten, 12, 1);
-	return true;
+	return false;
 }
 
 UINT16 WidthClass(FLOAT width) noexcept
@@ -637,12 +565,6 @@ UINT16 WidthClass(FLOAT width) noexcept
 		}
 	}
 	return static_cast<UINT16>(nearest + 1);
-}
-
-bool IsScalerType(UINT32 value) noexcept
-{
-	return value == kTagTrueType || value == kTagCff ||
-		value == kTagTrue || value == kTagType1;
 }
 
 void AdvertiseOs2Weight(std::vector<BYTE>& table, UINT16 weight)
@@ -681,15 +603,13 @@ void AdvertiseHeadWeight(std::vector<BYTE>& table, UINT16 weight)
 
 std::optional<std::wstring> AliasFamilyFromNameTable(std::vector<BYTE> const& nameTable)
 {
-	UINT16 format = 0;
-	std::vector<NameRecord> records;
-	std::vector<LanguageTagRecord> languageTags;
-	if (!ReadNameTable(nameTable, format, records, languageTags))
+	auto const names = ReadNameTable(nameTable);
+	if (!names)
 		return std::nullopt;
 	bool alias = false;
 	std::optional<std::wstring> english;
 	std::optional<std::wstring> first;
-	for (NameRecord const& record : records)
+	for (NameRecord const& record : names->records)
 	{
 		if (!IsUnicodeNameRecord(record) || (record.id != 1 && record.id != 3))
 			continue;
@@ -719,61 +639,29 @@ HRESULT BuildAliasedSfnt(
 	Identity& identity)
 {
 	output.clear();
-	if (!CanRead(0, 12, source.size()))
-		return DWRITE_E_FILEFORMAT;
-
-	size_t faceOffset = 0;
-	UINT32 scalerType = *Read32(source, 0);
-	if (scalerType == kTagCollection)
-	{
-		UINT32 const faceCount = *Read32(source, 8);
-		if (faceIndex >= faceCount ||
-			!CanRead(12, static_cast<size_t>(faceCount) * 4, source.size()))
-			return DWRITE_E_FILEFORMAT;
-		faceOffset = *Read32(source, 12 + static_cast<size_t>(faceIndex) * 4);
-		if (!CanRead(faceOffset, 12, source.size()))
-			return DWRITE_E_FILEFORMAT;
-		scalerType = *Read32(source, faceOffset);
-	}
-	else if (faceIndex != 0)
-	{
-		return DWRITE_E_FILEFORMAT;
-	}
-	if (!IsScalerType(scalerType))
-		return DWRITE_E_FILEFORMAT;
-
-	UINT16 const sourceTableCount = *Read16(source, faceOffset + 4);
-	if (sourceTableCount == 0 || sourceTableCount > 4096 ||
-		!CanRead(faceOffset + 12,
-			static_cast<size_t>(sourceTableCount) * 16, source.size()))
+	auto const face = sfnt::View(source).FaceAt(faceIndex);
+	if (!face)
 		return DWRITE_E_FILEFORMAT;
 
 	std::vector<SfntTable> tables;
-	tables.reserve(sourceTableCount);
-	for (UINT16 index = 0; index < sourceTableCount; ++index)
-	{
-		size_t const recordOffset = faceOffset + 12 +
-			static_cast<size_t>(index) * 16;
-		SfntTable table;
-		table.tag = *Read32(source, recordOffset);
-		table.sourceOffset = *Read32(source, recordOffset + 8);
-		table.sourceLength = *Read32(source, recordOffset + 12);
-		if (!CanRead(table.sourceOffset, table.sourceLength, source.size()))
-			return DWRITE_E_FILEFORMAT;
-		if (table.tag != kTagDsig)
-			tables.emplace_back(std::move(table));
-	}
-
+	tables.reserve(face->TableCount());
 	bool rewroteVariable = false;
-	for (SfntTable& table : tables)
+	// EBDT/bdat and EBLC/bloc may share bytes, so a face copies each byte twice at most.
+	size_t copyBudget = source.size() * 2;
+	for (size_t index = 0; index < face->TableCount(); ++index)
 	{
-		if (table.tag != kTagFvar || options.axisValues.empty())
+		auto const table = face->TableAt(index);
+		if (!table)
+			return DWRITE_E_FILEFORMAT;
+		if (table->tag == kTagDsig)
 			continue;
-		std::vector<BYTE> original(
-			source.begin() + table.sourceOffset,
-			source.begin() + table.sourceOffset + table.sourceLength);
-		if (!BuildPinnedFvar(
-				original, options, table.replacement))
+		if (table->bytes.size() > copyBudget)
+			return DWRITE_E_FILEFORMAT;
+		copyBudget -= table->bytes.size();
+		tables.push_back({*table, {}});
+		if (table->tag != sfnt::kFvar || options.axisValues.empty())
+			continue;
+		if (!BuildPinnedFvar(table->bytes, options, tables.back().replacement))
 			return DWRITE_E_FILEFORMAT;
 		rewroteVariable = true;
 	}
@@ -798,13 +686,10 @@ HRESULT BuildAliasedSfnt(
 	bool foundOs2 = false;
 	for (SfntTable& table : tables)
 	{
-		if (table.tag == kTagName)
+		if (table.tag == sfnt::kName)
 		{
-			std::vector<BYTE> original(
-				source.begin() + table.sourceOffset,
-				source.begin() + table.sourceOffset + table.sourceLength);
 			if (!BuildNameTable(
-					original,
+					table.bytes,
 					family,
 					advertiseWeight && IsBoldWeightClass(advertisedWeight),
 					table.replacement,
@@ -814,14 +699,12 @@ HRESULT BuildAliasedSfnt(
 		}
 		else if (table.tag == kTagHead)
 		{
-			if (table.sourceLength < 12 ||
-				(advertiseWeight && table.sourceLength < kHeadMacStyleOffset + 2))
+			if (table.bytes.size() < 12 ||
+				(advertiseWeight && table.bytes.size() < kHeadMacStyleOffset + 2))
 				return DWRITE_E_FILEFORMAT;
 			if (advertiseWeight)
 			{
-				table.replacement.assign(
-					source.begin() + table.sourceOffset,
-					source.begin() + table.sourceOffset + table.sourceLength);
+				table.replacement.assign(table.bytes.begin(), table.bytes.end());
 				AdvertiseHeadWeight(table.replacement, advertisedWeight);
 			}
 			foundHead = true;
@@ -829,13 +712,11 @@ HRESULT BuildAliasedSfnt(
 		else if (table.tag == kTagOs2)
 		{
 			if ((advertiseWeight || havePinnedWidth) &&
-				table.sourceLength < kOs2SelectionOffset + 2)
+				table.bytes.size() < kOs2SelectionOffset + 2)
 				return DWRITE_E_FILEFORMAT;
 			if (advertiseWeight || havePinnedWidth)
 			{
-				table.replacement.assign(
-					source.begin() + table.sourceOffset,
-					source.begin() + table.sourceOffset + table.sourceLength);
+				table.replacement.assign(table.bytes.begin(), table.bytes.end());
 				if (advertiseWeight)
 					AdvertiseOs2Weight(table.replacement, advertisedWeight);
 				if (havePinnedWidth)
@@ -851,7 +732,7 @@ HRESULT BuildAliasedSfnt(
 
 	size_t const directorySize = 12 + tables.size() * 16;
 	output.assign(directorySize, 0);
-	WriteU32(output, 0, scalerType);
+	WriteU32(output, 0, face->scaler);
 	WriteU16(output, 4, static_cast<UINT16>(tables.size()));
 	UINT16 entrySelector = 0;
 	UINT16 powerOfTwo = 1;
@@ -878,10 +759,7 @@ HRESULT BuildAliasedSfnt(
 		if (!table.replacement.empty())
 			output.insert(output.end(), table.replacement.begin(), table.replacement.end());
 		else
-			output.insert(
-				output.end(),
-				source.begin() + table.sourceOffset,
-				source.begin() + table.sourceOffset + table.sourceLength);
+			output.insert(output.end(), table.bytes.begin(), table.bytes.end());
 		UINT32 const tableLength = static_cast<UINT32>(output.size() - tableOffset);
 		if (table.tag == kTagHead)
 		{

@@ -1,5 +1,7 @@
+#include "../../../renderer/unity_targets.h"
 #include "../../../renderer/unload_lifecycle.h"
 #include "../../../renderer/hookCounter.h"
+#include "../../../renderer/hook_lifecycle.h"
 
 #include <atomic>
 #include "test_support.h"
@@ -58,6 +60,100 @@ renderer::UnloadProviderAdapter Adapter(FakeProvider& fake)
 
 int main()
 {
+    using Preparation = renderer::UnloadProviderPreparation;
+    renderer::ProviderStopPhase phase;
+    auto& coordinator = renderer::ProcessHookCoordinator();
+    Require(phase.PrepareStop() == Preparation::alreadyStopped &&
+            coordinator.BeginStart() && coordinator.CompleteStart(),
+            "dormant provider must not join the stop");
+    Require(phase.BeginStartup(false) && phase.PrepareStop() == Preparation::prepared &&
+            phase.AbortStop() && phase.Starting(), "rollback lost an unfinished worker");
+    Require(phase.PrepareStop() == Preparation::prepared, "could not stop during startup");
+    phase.CompleteStartup(false);
+    Require(phase.AbortStop() && !phase.Starting() && !phase.Active() &&
+            !phase.BeginStartup(true), "a real failure must not be retried on rollback");
+    Require(phase.BeginStartup(false) && coordinator.BeginStop() &&
+            phase.PrepareStop() == Preparation::prepared, "could not interrupt startup");
+    phase.CompleteStartup(false, true);
+    Require(phase.AbortStop() && !phase.BeginStartup(true) && coordinator.AbortStop() &&
+            phase.BeginStartup(true) && !phase.BeginStartup(true),
+            "interrupted startup must resume once, only after coordinator rollback");
+    Require(phase.PrepareStop() == Preparation::prepared, "stop did not prepare");
+    phase.CompleteStartup(true);
+    Require(phase.AbortStop() && phase.Active(), "rollback lost a completed worker");
+    Require(phase.PrepareStop() == Preparation::prepared &&
+            phase.BeginCommit() == Preparation::prepared && !phase.AbortStop() &&
+            phase.PrepareStop() == Preparation::prepared &&
+            phase.BeginCommit() == Preparation::prepared, "partial commit must only retry");
+    phase.FinishStop();
+    Require(phase.PrepareStop() == Preparation::alreadyStopped,
+            "finished provider cannot rejoin the drain");
+
+    {
+        static renderer::ProviderStopPhase retry;
+        static std::mutex state;
+        std::unique_lock lock(state);
+        Require(retry.BeginStartup(false), "retry setup failed");
+        retry.CompleteStartup(false, true);
+        Require(retry.BeginStartup(true), "interrupted worker failed to reserve a retry");
+        auto prepare = []() -> LONG {
+            bool entered = false;
+            std::thread loader([&] {
+                std::unique_lock initializer(state, std::try_to_lock);
+                entered = initializer.owns_lock() &&
+                    retry.PrepareStop() == Preparation::unsafeToUnload &&
+                    !retry.BeginStartup(true);
+            });
+            loader.join();
+            Require(entered, "loader callback blocked or drain overtook an unpublished worker");
+            return ERROR_MOD_NOT_FOUND;
+        };
+        Require(retry.LaunchWorker(lock, retry.startupWorker, nullptr, prepare) == ERROR_MOD_NOT_FOUND &&
+            lock.owns_lock() && !retry.startupWorker, "failed worker launch leaked its reservation");
+        retry.CompleteStartup(false);
+        Require(retry.PrepareStop() == Preparation::prepared, "failed launch blocked later teardown");
+    }
+
+    for (auto nested : {renderer::HookCapability::directWrite, renderer::HookCapability::unityFont}) {
+        renderer::ProviderStopPhase outer;
+        Require(outer.BeginStartup(false), "outer provider could not start");
+        renderer::ProviderStartup startup;
+        Require(coordinator.BeginStop() && outer.PrepareStop() == Preparation::prepared,
+            "stop did not interrupt enumeration");
+        renderer::HookAttemptGuard refused(coordinator, nested, 0x111, true);
+        Require(!refused.valid() && outer.AbortStop() && coordinator.AbortStop(),
+            "nested provider was not refused and rolled back");
+        Require(!outer.CompleteStartup(true, startup) && outer.Active() && !outer.BeginStartup(true),
+            "nested refusal restarted an already attached provider");
+    }
+
+    unsigned int installed[4]{};
+    auto install = [&](unsigned int slot, renderer::ProviderStartup& startup) {
+        coordinator.InstallDemand(
+            slot ? renderer::HookCapability::direct2D : renderer::HookCapability::directWrite,
+            &installed[slot], [](void* count, renderer::ProviderStartup*) -> long {
+                ++*static_cast<unsigned int*>(count);
+                return NOERROR;
+            }, true, 0, &startup);
+    };
+    Require(phase.BeginStartup(false), "multi-step startup did not begin");
+    renderer::ProviderStartup firstStart;
+    install(0, firstStart);
+    Require(coordinator.BeginStop() && phase.PrepareStop() == Preparation::prepared,
+            "could not stop between factory and Direct2D entry hooks");
+    for (unsigned int slot = 1; slot < 4; ++slot)
+        install(slot, firstStart);
+    Require(phase.CompleteStartup(true, firstStart) && phase.AbortStop() &&
+            !phase.BeginStartup(true) && coordinator.AbortStop() && phase.BeginStartup(true),
+            "factory success must not hide an interrupted Direct2D installation");
+    renderer::ProviderStartup resumed;
+    for (unsigned int slot = 0; slot < 4; ++slot)
+        install(slot, resumed);
+    Require(!phase.CompleteStartup(true, resumed) && phase.Active() && !phase.BeginStartup(true),
+            "a completed retry must not trigger another start");
+    for (auto count : installed)
+        Require(count == 1, "rollback must install only the missing entry hooks");
+
     FakeProvider first;
     FakeProvider unsafe;
     unsafe.preparation = renderer::UnloadProviderPreparation::unsafeToUnload;
@@ -103,9 +199,16 @@ int main()
     auto const provider = Adapter(dormant);
     auto const detach = []() -> LONG { return NOERROR; };
     {
-        renderer::UnityTrampolineLease faceDone;
+        struct { renderer::unity::UnityTargets targets; } state;
+        auto lookup = [&]() -> auto& {
+            Require(renderer::DetachAfterUnityCalls(detach, 0) == ERROR_BUSY,
+                "provider lookup happened before callback admission");
+            return state;
+        };
+        renderer::unity::UnityEntry<int(*)()> faceDone(lookup, renderer::unity::UnityTarget::faceDone);
+        Require(!faceDone, "a missing Unity trampoline should select the hook's sentinel");
         {
-            renderer::UnityTrampolineLease nested;
+            renderer::unity::UnityEntry<int(*)()> nested(lookup, renderer::unity::UnityTarget::faceOpen);
         }
         Require(renderer::DetachAfterUnityCalls(detach, 0) == ERROR_BUSY,
             "the paired face must still be able to use the copied trampoline");

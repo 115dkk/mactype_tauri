@@ -142,6 +142,26 @@ struct RasterPolicy final
 	std::uint32_t shadowLightColor = 0;
 };
 
+struct AlphaBlendTable final
+{
+	static constexpr int BASE = 0x4000;
+	struct Channels
+	{
+		std::array<int, 256> gray, red, green, blue;
+	};
+	Channels solid, dark, light;
+	explicit AlphaBlendTable(const RasterPolicy& policy) noexcept;
+	int conv1(unsigned char value) const noexcept { return linear_[value]; }
+	unsigned char conv2(int value) const noexcept
+	{
+		return inverse_[value / (BASE * BASE / (inverse_.size() - 1))];
+	}
+
+private:
+	std::array<int, 257> linear_;
+	std::array<unsigned char, 256 * 16 + 1> inverse_;
+};
+
 struct UnityCoverageLut final
 {
 	std::array<unsigned char, 256> gray{};
@@ -215,6 +235,7 @@ public:
 		return freeType_;
 	}
 	[[nodiscard]] const RasterPolicy& raster() const noexcept { return raster_; }
+	[[nodiscard]] const AlphaBlendTable& alpha_blend() const noexcept { return alphaBlend_; }
 	[[nodiscard]] const DirectWritePolicy& direct_write() const noexcept
 	{
 		return directWrite_;
@@ -261,6 +282,7 @@ private:
 	AdmissionPolicy admission_;
 	FreeTypeStartupPolicy freeType_;
 	RasterPolicy raster_;
+	AlphaBlendTable alphaBlend_;
 	DirectWritePolicy directWrite_;
 	UnityCoverageLut unityCoverage_;
 	CFontSettings commonFontSettings_;

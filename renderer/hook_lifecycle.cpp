@@ -1,6 +1,7 @@
 #include "hook_lifecycle.h"
 
 #include <algorithm>
+#include <windows.h>
 
 namespace renderer {
 
@@ -61,12 +62,15 @@ std::uint64_t HookCoordinator::ThreadStopRefusals() noexcept
     return stopRefusals;
 }
 
-std::unique_lock<std::mutex> HookCoordinator::TryAdmitInstallation() noexcept
+std::unique_lock<std::mutex> HookCoordinator::TryAdmitInstallation(ProviderStartup* startup) noexcept
 {
     std::unique_lock installation(installationMutex_);
     const RuntimePhase current = phase();
-    if (current == RuntimePhase::stopping)
+    if (current == RuntimePhase::stopping) {
         ++stopRefusals;
+        if (startup)
+            startup->cancelled = true;
+    }
     if (current != RuntimePhase::starting && current != RuntimePhase::active)
         return {};
     return installation;
@@ -141,12 +145,59 @@ bool HookCoordinator::ClearForQuietUnload() noexcept
 	return true;
 }
 
+void HookCoordinator::Publish(HookCapability capability, std::uintptr_t target,
+                              bool modulePresent, CapabilityReason reason, long status)
+{
+    auto const attempt = BeginAttempt(capability, target, modulePresent);
+    if (attempt.valid())
+        CompleteAttempt(attempt, reason == CapabilityReason::none, reason, status);
+}
+
+long HookCoordinator::InstallDemand(HookCapability capability, void* target,
+                                    long (*install)(void*, ProviderStartup*), bool modulePresent,
+                                    std::uintptr_t evidenceTarget, ProviderStartup* startup)
+{
+    if (!target) {
+        const long status = modulePresent ? ERROR_PROC_NOT_FOUND : ERROR_MOD_NOT_FOUND;
+        Publish(capability, 0, modulePresent, modulePresent ? CapabilityReason::interfaceUnsupported :
+                CapabilityReason::moduleMissing, status);
+        return status;
+    }
+    HookAttemptGuard guard(*this, capability,
+        evidenceTarget ? evidenceTarget : reinterpret_cast<std::uintptr_t>(target), modulePresent, startup);
+    if (!guard.valid())
+        return ERROR_BUSY;
+    const long status = install(target, startup);
+    guard.Complete(status == NOERROR, status);
+    return status;
+}
+
+HookAttemptGuard::~HookAttemptGuard()
+{
+    Complete(false, ERROR_UNHANDLED_EXCEPTION);
+}
+
+void HookAttemptGuard::Complete(bool succeeded, long status) noexcept
+{
+    if (valid()) {
+        owner_.CompleteAttempt(attempt_, succeeded, succeeded ? CapabilityReason::none :
+                               CapabilityReason::transactionFailed, status);
+        attempt_ = {};
+    }
+}
+
 HookAttempt HookCoordinator::BeginAttempt(
     HookCapability capability,
     std::uintptr_t target,
-    bool modulePresent)
+    bool modulePresent,
+    bool installation, ProviderStartup* startup)
 {
     std::scoped_lock lock(mutex_);
+    if (installation && phase_ == RuntimePhase::stopping) {
+        ++stopRefusals;
+        if (startup)
+            startup->cancelled = true;
+    }
     if (phase_ != RuntimePhase::starting && phase_ != RuntimePhase::active) {
         return {};
     }

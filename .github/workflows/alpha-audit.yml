@@ -27,7 +27,8 @@
 #      verified defenders. The ANTHROPIC_* and ALPHA_AUDIT_MODEL repository
 #      variables and the Console federation rule for this file date from the
 #      API period and are no longer read.
-#   2. Actions workflow permissions set to "Read and write permissions".
+#   2. No repository setting for the workflow token: each job asks for the
+#      permissions it needs. Only the jobs that publish the results can write.
 #   3. Nothing vendored for the skills. Each run installs the 115dkk-skills
 #      plugin from the default branch of its marketplace, 115dkk/agent-skills
 #      (public, so no token), and the prompt calls
@@ -91,14 +92,14 @@ on:
         default: false
 
 permissions:
-  contents: write
-  issues: write
+  contents: read
 
 env:
   AUDIT_REF: codex/alpha-plus-dll
-  # Claude Code knows this model from 2.1.321 on; the CLI installs below are
-  # unpinned, so every run gets a release that has it.
   AUDIT_MODEL: claude-mythos-5-2
+  # The CLI runs with the OAuth token, so it changes only when this line does.
+  # Claude Code knows the model above from 2.1.321 on.
+  CLAUDE_CODE_VERSION: '2.1.352'
   # The audit starts only with more than this share of the weekly Fable
   # allowance left (check-quota job).
   FABLE_MIN_LEFT_PERCENT: 25
@@ -122,6 +123,7 @@ jobs:
           ref: codex/alpha-plus-dll
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
 
       - name: Detect code changes since last audit
         id: detect
@@ -177,7 +179,7 @@ jobs:
           node-version: 24
 
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code
+        run: npm install -g "@anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }}"
 
       # The subscription token goes to this step and the audit step only.
       - name: Check the weekly Fable allowance
@@ -265,6 +267,8 @@ jobs:
     # toolchain the session finds is the toolchain CI builds with.
     runs-on: windows-2022
     timeout-minutes: 240
+    outputs:
+      audited_sha: ${{ steps.head.outputs.sha }}
     defaults:
       run:
         # Git Bash, which is also what Claude Code's own shell tool reaches
@@ -275,6 +279,9 @@ jobs:
         with:
           ref: codex/alpha-plus-dll
           fetch-depth: 0
+          # The branch's build scripts and the Claude session run beside this
+          # checkout; neither has a use for the workflow token.
+          persist-credentials: false
 
       # The checkpoint tag goes on this commit, not on whatever HEAD is after
       # the session: a session that commits must not move the tag onto code
@@ -294,7 +301,7 @@ jobs:
           cache-dependency-path: control-center/pnpm-lock.yaml
 
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code
+        run: npm install -g "@anthropic-ai/claude-code@${{ env.CLAUDE_CODE_VERSION }}"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -596,9 +603,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
-      - name: Create GitHub Issue or summary
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Write the issue body
         run: |
           DATE=$(date +%Y-%m-%d)
           COUNT="${{ needs.check-changes.outputs.changed_files_count }}"
@@ -621,6 +626,37 @@ jobs:
             echo "- \`TECH_DEBT_AUDIT.md\` - comments (Part 2)"
             echo "- \`combined-audit-report.md\` - comments (session log)"
           } > issue-body.md
+
+      - name: Upload report artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: "alpha-audit-report-${{ github.run_id }}"
+          path: |
+            combined-audit-report.md
+            change-summary.txt
+            ARCHITECTURE_AUDIT.md
+            TECH_DEBT_AUDIT.md
+            issue-body.md
+          retention-days: 90
+
+  publish:
+    # Holds the write permissions of this workflow apart from the code under
+    # audit: it reads the report files and checks nothing out.
+    needs: audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: "alpha-audit-report-${{ github.run_id }}"
+
+      - name: Create GitHub Issue or summary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE=$(sed -n '1s/^# //p' issue-body.md)
 
           post_file_comments() {
             local issue_number="$1"
@@ -694,7 +730,7 @@ jobs:
           ISSUE_ERROR=$(mktemp)
           ISSUE_URL=$(gh issue create \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "Alpha Audit: ${DATE}" \
+            --title "$TITLE" \
             --body-file issue-body.md \
             --label audit \
             --label alpha 2>"${ISSUE_ERROR}")
@@ -724,25 +760,14 @@ jobs:
             } >> "${GITHUB_STEP_SUMMARY}"
           fi
 
-      - name: Upload report artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: "alpha-audit-report-${{ github.run_id }}"
-          path: |
-            combined-audit-report.md
-            change-summary.txt
-            ARCHITECTURE_AUDIT.md
-            TECH_DEBT_AUDIT.md
-            issue-body.md
-          retention-days: 90
-
       - name: Tag audit checkpoint
         env:
-          AUDITED_SHA: ${{ steps.head.outputs.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUDITED_SHA: ${{ needs.audit.outputs.audited_sha }}
         run: |
           AUDIT_TAG="audit/alpha-$(date +%Y%m%d-%H%M%S)"
-          git tag "$AUDIT_TAG" "$AUDITED_SHA"
-          git push origin "refs/tags/$AUDIT_TAG"
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${AUDIT_TAG}" -f sha="$AUDITED_SHA" > /dev/null
           echo "Tagged $AUDITED_SHA as $AUDIT_TAG."
 
   commit-baseline:
@@ -750,7 +775,7 @@ jobs:
     # next audit's baseline (requirement 4 in the header). It runs only after
     # the audit job finished, deliverables checked, issue filed and
     # checkpoint tagged.
-    needs: audit
+    needs: publish
     runs-on: ubuntu-latest
     # Write access for the token fallback; with RELEASE_DEPLOY_KEY set the
     # push goes over SSH with that key instead.

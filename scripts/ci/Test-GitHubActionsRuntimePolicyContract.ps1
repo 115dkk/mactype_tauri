@@ -23,6 +23,16 @@ jobs:
     )
 }
 
+function Set-LockFixture([string[]] $References) {
+    $entries = $References | ForEach-Object { "        - '$_'" }
+    $lock = @("version: 'v0.0.3'", 'workflows:', "    '.github/workflows/fixture.yml':") + $entries + @('dependencies:')
+    [System.IO.File]::WriteAllText(
+        (Join-Path $fixtureRoot 'actions.lock'),
+        ($lock -join "`n"),
+        [System.Text.UTF8Encoding]::new($false)
+    )
+}
+
 function Assert-PolicyRejects([string] $Uses, [string] $ExpectedMessage) {
     Set-WorkflowFixture -Uses $Uses
     $messages = @()
@@ -159,6 +169,12 @@ try {
     New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
     Assert-PolicyRejects -Uses 'example/old-node-action@v1' -ExpectedMessage 'closed allowlist'
     Assert-PolicyRejects -Uses 'actions/checkout@v6' -ExpectedMessage 'audited Node.js 24 release'
+    Assert-PolicyRejects -Uses 'actions/checkout@v7' -ExpectedMessage 'without an entry in actions.lock'
+    Set-LockFixture -References 'actions/checkout@v7'
+    Assert-PolicyRejects -Uses 'dtolnay/rust-toolchain@stable' -ExpectedMessage 'without an entry in actions.lock'
+    Set-LockFixture -References 'dtolnay/rust-toolchain@stable', 'github/codeql-action@v4'
+    Set-WorkflowFixture -Uses 'github/codeql-action/init@v4'
+    & $policy -WorkflowRoot $fixtureRoot
     Set-WorkflowFixture -Uses 'dtolnay/rust-toolchain@stable'
     Assert-PolicyRejectsHardcodedCodeqlToolchain
     Assert-PolicyRejectsCodeqlLatestRunner

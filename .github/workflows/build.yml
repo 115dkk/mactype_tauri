@@ -231,6 +231,7 @@ jobs:
         run: pnpm generate:native-preview
       - working-directory: control-center
         run: pnpm test:i18n
+      - run: node scripts/ci/Test-EventCatalog.mjs
       - working-directory: control-center
         run: pnpm test:settings
       - name: Verify generated settings sources are committed

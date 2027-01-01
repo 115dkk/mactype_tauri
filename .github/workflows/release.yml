@@ -5,15 +5,22 @@ on:
     tags: ["control-center-v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # GitHub refuses to start the release when a job in build.yml asks for more
+  # than this job grants, whether or not that job would run for a tag.
   build-release:
+    permissions:
+      actions: read
+      contents: write
     uses: ./.github/workflows/build.yml
 
   publish:
     needs: build-release
     runs-on: windows-2022
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:

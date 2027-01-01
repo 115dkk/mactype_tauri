@@ -3,6 +3,44 @@ import fs from "node:fs";
 import path from "node:path";
 import { galleryLocales, gallerySkins } from "./windows";
 import { galleryRoot, overflowingElements } from "./fixtures";
+import { installRuntimeFaults, runtimeFaultSnapshot } from "./runtimeFaults";
+
+test("structured number drafts accept signed replacements and only commit valid values", async ({ page }) => {
+  await installRuntimeFaults(page, { view: "profiles", structuredNumbers: true });
+  await page.goto("/?lang=ko", { waitUntil: "networkidle" });
+  const replace = async (field: import("@playwright/test").Locator, text: string) => {
+    await field.press("Control+a");
+    if (text) await field.pressSequentially(text);
+    else await field.press("Backspace");
+    await field.press("Tab");
+  };
+  const calls = async (name: string) => (await runtimeFaultSnapshot(page)).calls.filter(call => call.command === `update_profile_${name}`);
+  await page.getByRole("button", { name: "글꼴별 설정" }).click();
+  const weights = page.locator(".individual-row input");
+  await replace(weights.nth(2), "-5");
+  expect(await weights.nth(2).inputValue()).toBe("-5");
+  expect(await calls("individuals")).toHaveLength(0);
+  await weights.nth(3).press("End");
+  await weights.nth(3).press("Backspace");
+  await weights.nth(3).press("Backspace");
+  await weights.nth(3).press("Tab");
+  expect((await calls("individuals")).at(-1)?.args.entries).toEqual([{ fontFace: "Segoe UI", values: [1, 2, -5, 3, null, 1] }]);
+  await replace(weights.nth(2), "");
+  await replace(weights.nth(4), "-6");
+  expect((await calls("individuals")).at(-1)?.args.entries).toEqual([{ fontFace: "Segoe UI", values: [1, 2, null, 3, -6, 1] }]);
+  await page.getByRole("button", { name: "고급·실험" }).click();
+  const offset = page.locator(".advanced-grid input").first();
+  await replace(offset, "-5");
+  expect(await offset.inputValue()).toBe("-5");
+  expect(await calls("advanced")).toHaveLength(0);
+  const vectors = page.locator(".vector-grid");
+  await replace(vectors.first().locator("input").first(), "125");
+  await replace(vectors.last().locator("input").nth(4), "-7");
+  await replace(offset, "");
+  expect((await calls("advanced")).at(-1)?.args.advanced).toMatchObject({
+    shadow: { offsetX: 0 }, lcdFilterWeight: [125, 77, 86, 77, 8], pixelLayout: [-21, 0, 0, 0, -7, 0],
+  });
+});
 
 test.describe("shared profile editor categories and collections remain interactive", () => {
   test.describe.configure({ mode: "parallel" });

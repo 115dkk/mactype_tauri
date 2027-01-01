@@ -41,7 +41,6 @@ export function ProfileEditorBody({ editor }: EditorPartProps) {
           dirtyKeys={editor.document.dirtyKeys}
           fontFamilies={editor.preview.fontFamilies}
           fontOptionLabel={editor.preview.fontOptionLabel}
-          onAdvancedChange={editor.document.setAdvanced}
           onAdvancedCommit={(next) => void editor.document.commitAdvanced(next)}
           onOpenList={(kind) => editor.editing.chooseGroup("lists", kind)}
           onSettingChange={editor.document.changeSetting}

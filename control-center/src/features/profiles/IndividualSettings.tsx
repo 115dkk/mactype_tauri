@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-react";
 import type { IndividualSetting } from "../../app/model";
 import { structuredSettings } from "../../generated/settings";
 import type { I18nValue } from "../../i18n/i18n";
+import { StructuredNumber } from "./StructuredNumber";
 
 interface IndividualSettingsProps {
   individuals: ReadonlyArray<IndividualSetting>;
@@ -23,19 +24,16 @@ export function IndividualSettings({ individuals, individualLabels, fontFamilies
           <div>{individualLabels.map((label, valueIndex) => (
             <label key={label}>
               <span>{label}</span>
-              <input
-                aria-label={`${entry.fontFace} ${label}`}
-                max={structuredSettings.individual[valueIndex].max}
-                min={structuredSettings.individual[valueIndex].min}
-                onChange={({ target }) => {
-                  if (!target.validity.valid) return;
+              <StructuredNumber
+                label={`${entry.fontFace} ${label}`}
+                bounds={structuredSettings.individual[valueIndex]}
+                onChange={(value) => {
                   const next = individuals.map((item) => ({ ...item, values: [...item.values] }));
-                  next[rowIndex].values[valueIndex] = target.value === "" ? null : target.valueAsNumber;
+                  next[rowIndex].values[valueIndex] = value;
                   onCommit(next);
                 }}
                 placeholder={t("profiles.inherit")}
-                type="number"
-                value={entry.values[valueIndex] ?? ""}
+                value={entry.values[valueIndex]}
               />
             </label>
           ))}</div>

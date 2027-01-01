@@ -39,12 +39,16 @@ bool ReadValue(
     return true;
 }
 
-} // namespace
+struct ImageHeader
+{
+    ImageSubsystem subsystem = ImageSubsystem::unavailable;
+    bool x64 = false;
+};
 
-ImageSubsystem Classify(const wchar_t* imagePath) noexcept
+ImageHeader ReadImageHeader(const wchar_t* imagePath) noexcept
 {
     if (imagePath == nullptr || *imagePath == L'\0')
-        return ImageSubsystem::unavailable;
+        return {};
 
     try
     {
@@ -55,14 +59,14 @@ ImageSubsystem Classify(const wchar_t* imagePath) noexcept
                 nullptr, OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
         if (!input)
-            return ImageSubsystem::unavailable;
+            return {};
 
         std::vector<unsigned char> bytes(kMaximumReadBytes);
         DWORD bytesRead = 0;
         if (!ReadFile(
                 input.get(), bytes.data(), static_cast<DWORD>(bytes.size()),
                 &bytesRead, nullptr))
-            return ImageSubsystem::unavailable;
+            return {};
         const std::size_t size = bytesRead;
 
         std::uint16_t dosMagic = 0;
@@ -71,32 +75,34 @@ ImageSubsystem Classify(const wchar_t* imagePath) noexcept
             dosMagic != 0x5a4d ||
             !ReadValue(bytes.data(), size, kPeOffsetOffset, signedPeOffset) ||
             signedPeOffset < 0x40)
-            return ImageSubsystem::unavailable;
+            return {};
         const std::size_t peOffset = static_cast<std::size_t>(signedPeOffset);
 
         std::uint32_t peSignature = 0;
         if (!ReadValue(bytes.data(), size, peOffset, peSignature) ||
             peSignature != 0x00004550)
-            return ImageSubsystem::unavailable;
+            return {};
         constexpr std::size_t peSignatureSize = sizeof(peSignature);
         if (!Contains(size, peOffset, peSignatureSize + kCoffHeaderSize))
-            return ImageSubsystem::unavailable;
+            return {};
         const std::size_t coffOffset = peOffset + peSignatureSize;
 
+        std::uint16_t machine = 0;
         std::uint16_t optionalHeaderSize = 0;
         constexpr std::size_t sizeOfOptionalHeaderOffset = 16;
-        if (!ReadValue(
+        if (!ReadValue(bytes.data(), size, coffOffset, machine) ||
+            !ReadValue(
                 bytes.data(), size,
                 coffOffset + sizeOfOptionalHeaderOffset,
                 optionalHeaderSize))
-            return ImageSubsystem::unavailable;
+            return {};
         constexpr std::size_t requiredOptionalBytes =
             kSubsystemOffset + sizeof(std::uint16_t);
         if (optionalHeaderSize < requiredOptionalBytes)
-            return ImageSubsystem::unavailable;
+            return {};
         const std::size_t optionalOffset = coffOffset + kCoffHeaderSize;
         if (!Contains(size, optionalOffset, optionalHeaderSize))
-            return ImageSubsystem::unavailable;
+            return {};
 
         std::uint16_t optionalMagic = 0;
         std::uint16_t subsystem = 0;
@@ -107,18 +113,33 @@ ImageSubsystem Classify(const wchar_t* imagePath) noexcept
             !ReadValue(
                 bytes.data(), size,
                 optionalOffset + kSubsystemOffset, subsystem))
-            return ImageSubsystem::unavailable;
+            return {};
 
+        const bool x64 = machine == IMAGE_FILE_MACHINE_AMD64 &&
+            optionalMagic == IMAGE_NT_OPTIONAL_HDR64_MAGIC &&
+            optionalHeaderSize >= sizeof(IMAGE_OPTIONAL_HEADER64);
         if (subsystem == 3)
-            return ImageSubsystem::console;
+            return {ImageSubsystem::console, x64};
         if (subsystem == 2)
-            return ImageSubsystem::gui;
-        return ImageSubsystem::other;
+            return {ImageSubsystem::gui, x64};
+        return {ImageSubsystem::other, x64};
     }
     catch (...)
     {
-        return ImageSubsystem::unavailable;
+        return {};
     }
+}
+
+} // namespace
+
+ImageSubsystem Classify(const wchar_t* imagePath) noexcept
+{
+    return ReadImageHeader(imagePath).subsystem;
+}
+
+bool IsX64PE(const wchar_t* imagePath) noexcept
+{
+    return ReadImageHeader(imagePath).x64;
 }
 
 } // namespace image_subsystem

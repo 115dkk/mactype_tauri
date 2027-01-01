@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
 use mactype_service_contract::{
-    ConsoleProcessPolicy, GenerationPointer, MachinePaths, PrivateFreeTypePolicy,
-    RendererRuntimeBinding, RuntimeGenerationPointer, StructuredServiceError, UnityFontHookPolicy,
+    GenerationPointer, MachinePaths, ProcessAdmissionPolicies, RendererRuntimeBinding,
+    RuntimeGenerationPointer, StructuredServiceError,
 };
 
 use crate::StartupError;
@@ -16,9 +16,7 @@ use crate::runtime_assets::ProtectedRuntimeAssets;
 pub struct ProtectedRendererRuntime {
     assets: ProtectedRuntimeAssets,
     binding: RendererRuntimeBinding,
-    unity_font_hook: UnityFontHookPolicy,
-    private_freetype: PrivateFreeTypePolicy,
-    console_process: ConsoleProcessPolicy,
+    admission_policies: ProcessAdmissionPolicies,
 }
 
 impl ProtectedRendererRuntime {
@@ -78,15 +76,10 @@ impl ProtectedRendererRuntime {
             *verified_assets.generation_id(),
             verified_profile.digest(),
         );
-        let unity_font_hook = verified_profile.unity_font_hook_policy().clone();
-        let private_freetype = verified_profile.private_freetype_policy();
-        let console_process = verified_profile.console_process_policy();
         Ok(Self {
             assets: verified_assets,
             binding,
-            unity_font_hook,
-            private_freetype,
-            console_process,
+            admission_policies: verified_profile.admission_policies,
         })
     }
 
@@ -98,16 +91,8 @@ impl ProtectedRendererRuntime {
         &self.assets
     }
 
-    pub const fn unity_font_hook_policy(&self) -> &UnityFontHookPolicy {
-        &self.unity_font_hook
-    }
-
-    pub const fn private_freetype_policy(&self) -> PrivateFreeTypePolicy {
-        self.private_freetype
-    }
-
-    pub const fn console_process_policy(&self) -> ConsoleProcessPolicy {
-        self.console_process
+    pub const fn admission_policies(&self) -> &ProcessAdmissionPolicies {
+        &self.admission_policies
     }
 }
 

@@ -82,21 +82,13 @@ impl InitializedRuntime {
     }
 }
 
-pub trait RuntimeHealthReporter {
-    fn report(
-        &self,
-        health: mactype_service_contract::HealthState,
-        readiness: ReadinessReport,
-        injection: mactype_service_contract::InjectionTelemetry,
-        last_error: Option<StructuredServiceError>,
-    ) -> Result<(), StructuredServiceError>;
-}
+pub use lifecycle::RuntimeHealthReporter;
 
 pub trait RuntimeDriver {
     fn run(
         &mut self,
         stop: &dyn StopSignal,
-        health: &dyn RuntimeHealthReporter,
+        health: &RuntimeHealthReporter<'_>,
     ) -> Result<(), StructuredServiceError>;
 }
 

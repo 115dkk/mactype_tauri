@@ -4,7 +4,7 @@ use crate::{ini_policy, profile::profile_structure_bytes};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ConsoleProcessPolicy {
-    skip_console: bool,
+    pub(crate) skip_console: bool,
 }
 
 impl ConsoleProcessPolicy {

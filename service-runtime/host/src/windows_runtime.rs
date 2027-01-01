@@ -4,10 +4,9 @@ use mactype_service_contract::{MachinePaths, StructuredServiceError};
 
 use crate::{
     EtwProcessEventSource, FixedHelperBroker, HostEvent, HostEventSink, InitializedRuntime,
-    LiveObserver, ObserverRecoveryPolicy, PROCESS_START_SESSION, ProcessEventSource,
+    LiveObserver, OrchestrationPolicies, PROCESS_START_SESSION, ProcessEventSource,
     ProtectedRendererRuntime, RuntimeInitializer, WindowsHelperLauncher, WindowsProcessInspector,
-    WindowsStartupSafety, WmiProcessEventSource,
-    initialize_process_orchestration_with_profile_policies,
+    WindowsStartupSafety, WmiProcessEventSource, initialize_process_orchestration,
 };
 
 pub struct WindowsOpenServiceInitializer {
@@ -30,12 +29,12 @@ impl RuntimeInitializer for WindowsOpenServiceInitializer {
         let inspector = WindowsProcessInspector::new();
         let launcher = WindowsHelperLauncher::new(crate::scm::stop_requested);
         let broker = FixedHelperBroker::new(&runtime, launcher, self.events.clone());
-        initialize_process_orchestration_with_profile_policies(
+        initialize_process_orchestration(
             runtime.binding(),
-            runtime.unity_font_hook_policy().clone(),
-            runtime.private_freetype_policy(),
-            runtime.console_process_policy(),
-            ObserverRecoveryPolicy::default(),
+            OrchestrationPolicies {
+                admission: runtime.admission_policies().clone(),
+                ..Default::default()
+            },
             service_pid,
             source,
             Box::new(inspector),

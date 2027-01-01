@@ -14,17 +14,18 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use mactype_service_contract::{
-    ConsoleProcessPolicy, PrivateFreeTypePolicy, ProfileDigest, RendererRuntimeBinding,
-    RuntimeGenerationId, StructuredServiceError, UnityFontHookPolicy, event_log::read_events,
+    ConsoleProcessPolicy, PrivateFreeTypePolicy, ProcessAdmissionPolicies, ProfileDigest,
+    RendererRuntimeBinding, RuntimeGenerationId, StructuredServiceError, event_log::read_events,
 };
 use mactype_service_host::{
     BinarySignaturePolicy, BrokerDisposition, BrokerResult, DynamicCodePolicy, HostEvent,
     HostEventSink, ImageSubsystem, InjectionBroker, InjectionRequest, InspectionEvidence,
-    MAX_TRACKED_PROCESS_RESULTS, PROCESS_CREATION_QUERY, PrivateFreeTypeClassification,
-    ProcessArchitecture, ProcessEventSource, ProcessIdentity, ProcessInspection,
-    ProcessInspectionError, ProcessInspector, ProcessOrchestrator, ProcessOutcome, RetryPolicy,
-    RetryScheduler, SessionChange, SystemCallDisablePolicy, TARGET_VANISHED_RESULT_CODE,
-    TargetLifecycle, TargetLiveness, initialize_process_orchestration, subscribe_process_creation,
+    MAX_TRACKED_PROCESS_RESULTS, OrchestratorConfiguration, PROCESS_CREATION_QUERY,
+    PrivateFreeTypeClassification, ProcessArchitecture, ProcessEventSource, ProcessIdentity,
+    ProcessInspection, ProcessInspectionError, ProcessInspector, ProcessOrchestrator,
+    ProcessOutcome, RetryPolicy, RetryScheduler, SessionChange, SystemCallDisablePolicy,
+    TARGET_VANISHED_RESULT_CODE, TargetLifecycle, TargetLiveness, initialize_process_orchestration,
+    subscribe_process_creation,
 };
 
 const PROFILE_DIGEST: &str =
@@ -169,8 +170,14 @@ fn process_identity_is_requeried_before_the_fixed_broker_request() {
         identity: identity.clone(),
     };
     let broker = RecordingBroker::default();
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -197,14 +204,18 @@ fn process_orchestration_does_not_invoke_the_broker_for_detected_private_freetyp
     let broker = RecordingBroker::default();
     let private_freetype =
         PrivateFreeTypePolicy::from_profile_bytes(b"[General]\r\nSkipPrivateFreeType=1\r\n");
-    let mut orchestrator = ProcessOrchestrator::with_profile_policies(
+    let mut orchestrator = ProcessOrchestrator::new(
         900,
         binding(),
         &inspector,
         &broker,
-        UnityFontHookPolicy::default(),
-        private_freetype,
-        ConsoleProcessPolicy::default(),
+        OrchestratorConfiguration {
+            admission_policies: ProcessAdmissionPolicies {
+                private_freetype,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
         discard_events(),
     );
 
@@ -229,14 +240,18 @@ fn console_policy_skip_records_the_process_local_code_without_invoking_the_broke
     let broker = RecordingBroker::default();
     let console_process =
         ConsoleProcessPolicy::from_profile_bytes(b"[General]\r\nSkipConsoleProcesses=1\r\n");
-    let mut orchestrator = ProcessOrchestrator::with_profile_policies(
+    let mut orchestrator = ProcessOrchestrator::new(
         900,
         binding(),
         &inspector,
         &broker,
-        UnityFontHookPolicy::default(),
-        PrivateFreeTypePolicy::default(),
-        console_process,
+        OrchestratorConfiguration {
+            admission_policies: ProcessAdmissionPolicies {
+                console_process,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
         discard_events(),
     );
 
@@ -270,6 +285,7 @@ fn session_zero_service_self_protected_and_critical_targets_are_skipped() {
         binding(),
         &service_inspector,
         &broker,
+        Default::default(),
         discard_events(),
     );
     assert_eq!(
@@ -303,8 +319,14 @@ fn session_zero_service_self_protected_and_critical_targets_are_skipped() {
         let pid = inspection.identity.pid;
         let inspector = InspectionInspector(inspection);
         let broker = RecordingBroker::default();
-        let mut orchestrator =
-            ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+        let mut orchestrator = ProcessOrchestrator::new(
+            900,
+            binding(),
+            &inspector,
+            &broker,
+            Default::default(),
+            discard_events(),
+        );
 
         assert_eq!(
             orchestrator.handle_pid(pid).unwrap(),
@@ -352,8 +374,14 @@ fn an_explicit_hook_block_skips_only_that_process_without_latching_the_image_nam
         inspections: Mutex::new(VecDeque::from([blocked.clone(), blocked, eligible])),
     };
     let broker = RecordingBroker::default();
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -418,8 +446,14 @@ fn unknown_inspector_failures_and_identity_mismatch_remain_errors_without_helper
             win32_error: Some(1722),
         }),
     };
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     let error = orchestrator.handle_pid(42).unwrap_err();
     assert_eq!(error.code, "inspector-infrastructure-failed");
@@ -430,6 +464,7 @@ fn unknown_inspector_failures_and_identity_mismatch_remain_errors_without_helper
         binding(),
         &MismatchedInspector,
         &broker,
+        Default::default(),
         discard_events(),
     );
     let error = orchestrator.handle_pid(42).unwrap_err();
@@ -465,8 +500,14 @@ fn duplicate_identity_is_suppressed_but_a_reused_pid_with_new_creation_time_is_p
         identities: Mutex::new(VecDeque::from([identity.clone(), identity, reused])),
     };
     let broker = RecordingBroker::default();
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -537,17 +578,20 @@ fn retryable_helper_failures_use_bounded_exponential_backoff() {
         requests: Mutex::new(Vec::new()),
     };
     let scheduler = RecordingScheduler::default();
-    let mut orchestrator = ProcessOrchestrator::with_retry_policy(
+    let mut orchestrator = ProcessOrchestrator::new(
         900,
         binding(),
         &inspector,
         &broker,
-        RetryPolicy {
-            max_attempts: 3,
-            initial_delay: Duration::from_millis(10),
-            max_delay: Duration::from_millis(25),
+        OrchestratorConfiguration {
+            retry_policy: RetryPolicy {
+                max_attempts: 3,
+                initial_delay: Duration::from_millis(10),
+                max_delay: Duration::from_millis(25),
+            },
+            retry_scheduler: Some(&scheduler),
+            ..Default::default()
         },
-        &scheduler,
         discard_events(),
     );
 
@@ -594,13 +638,15 @@ fn each_typed_retryable_outcome_retries_the_same_process_identity() {
             requests: Mutex::new(Vec::new()),
         };
         let scheduler = RecordingScheduler::default();
-        let mut orchestrator = ProcessOrchestrator::with_retry_policy(
+        let mut orchestrator = ProcessOrchestrator::new(
             900,
             binding(),
             &inspector,
             &broker,
-            RetryPolicy::default(),
-            &scheduler,
+            OrchestratorConfiguration {
+                retry_scheduler: Some(&scheduler),
+                ..Default::default()
+            },
             discard_events(),
         );
 
@@ -650,13 +696,15 @@ fn diagnostic_codes_cannot_promote_a_verified_rejection_to_retryable() {
             requests: Mutex::new(Vec::new()),
         };
         let scheduler = RecordingScheduler::default();
-        let mut orchestrator = ProcessOrchestrator::with_retry_policy(
+        let mut orchestrator = ProcessOrchestrator::new(
             900,
             binding(),
             &inspector,
             &broker,
-            RetryPolicy::default(),
-            &scheduler,
+            OrchestratorConfiguration {
+                retry_scheduler: Some(&scheduler),
+                ..Default::default()
+            },
             discard_events(),
         );
 
@@ -707,13 +755,15 @@ fn retry_policy_consumes_typed_broker_semantics_not_diagnostic_code_text() {
         requests: Mutex::new(Vec::new()),
     };
     let scheduler = RecordingScheduler::default();
-    let mut orchestrator = ProcessOrchestrator::with_retry_policy(
+    let mut orchestrator = ProcessOrchestrator::new(
         900,
         binding(),
         &inspector,
         &broker,
-        RetryPolicy::default(),
-        &scheduler,
+        OrchestratorConfiguration {
+            retry_scheduler: Some(&scheduler),
+            ..Default::default()
+        },
         discard_events(),
     );
 
@@ -743,8 +793,14 @@ fn invalid_broker_diagnostic_evidence_is_bounded_and_typed_as_integrity_uncertai
         }])),
         requests: Mutex::new(Vec::new()),
     };
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -780,13 +836,15 @@ fn stop_or_shutdown_cancels_retry_without_another_helper_launch() {
         }])),
         requests: Mutex::new(Vec::new()),
     };
-    let mut orchestrator = ProcessOrchestrator::with_retry_policy(
+    let mut orchestrator = ProcessOrchestrator::new(
         900,
         binding(),
         &inspector,
         &broker,
-        RetryPolicy::default(),
-        &CancellingScheduler,
+        OrchestratorConfiguration {
+            retry_scheduler: Some(&CancellingScheduler),
+            ..Default::default()
+        },
         discard_events(),
     );
 
@@ -824,17 +882,20 @@ fn exhausted_retry_records_the_last_bounded_process_result() {
         requests: Mutex::new(Vec::new()),
     };
     let scheduler = RecordingScheduler::default();
-    let mut orchestrator = ProcessOrchestrator::with_retry_policy(
+    let mut orchestrator = ProcessOrchestrator::new(
         900,
         binding(),
         &inspector,
         &broker,
-        RetryPolicy {
-            max_attempts: 2,
-            initial_delay: Duration::ZERO,
-            max_delay: Duration::ZERO,
+        OrchestratorConfiguration {
+            retry_policy: RetryPolicy {
+                max_attempts: 2,
+                initial_delay: Duration::ZERO,
+                max_delay: Duration::ZERO,
+            },
+            retry_scheduler: Some(&scheduler),
+            ..Default::default()
         },
-        &scheduler,
         discard_events(),
     );
 
@@ -874,6 +935,7 @@ fn process_result_memory_is_bounded_and_evicts_the_oldest_identity() {
         binding(),
         &IdentityFromPidInspector,
         &broker,
+        Default::default(),
         discard_events(),
     );
 
@@ -909,8 +971,14 @@ fn wts_logoff_clears_dedupe_state_for_that_session() {
     };
     let inspector = FixedInspector { identity };
     let broker = RecordingBroker::default();
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
         ProcessOutcome::Injected
@@ -942,8 +1010,14 @@ fn session_queue_overflow_clears_all_dedupe_state() {
     };
     let inspector = FixedInspector { identity };
     let broker = RecordingBroker::default();
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
         ProcessOutcome::Injected
@@ -996,13 +1070,15 @@ fn verified_late_success_records_generation_bound_telemetry() {
         },
     };
     let scheduler = RecordingScheduler::default();
-    let mut orchestrator = ProcessOrchestrator::with_retry_policy(
+    let mut orchestrator = ProcessOrchestrator::new(
         900,
         binding(),
         &inspector,
         &LateSuccessBroker,
-        RetryPolicy::default(),
-        &scheduler,
+        OrchestratorConfiguration {
+            retry_scheduler: Some(&scheduler),
+            ..Default::default()
+        },
         discard_events(),
     );
 
@@ -1032,8 +1108,14 @@ fn service_stop_cancellation_is_not_retried_or_classified_as_degraded() {
         },
     };
     let broker = ServiceStopBroker;
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -1062,8 +1144,14 @@ fn post_resume_service_stop_is_terminal_and_degrades_its_generation() {
         }])),
         requests: Mutex::new(Vec::new()),
     };
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -1163,8 +1251,14 @@ fn cleanup_unknown_for_a_vanished_target_is_a_trusted_skip_with_a_bounded_result
     let broker = cleanup_unknown_broker();
     let directory = tempfile::tempdir().unwrap();
     let sink = RecordingEventSink::new(directory.path().join("host.log"), Instant::now());
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, sink.clone());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        sink.clone(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -1206,8 +1300,14 @@ fn cleanup_unknown_for_a_target_still_alive_keeps_the_degraded_classification() 
     let broker = cleanup_unknown_broker();
     let directory = tempfile::tempdir().unwrap();
     let sink = RecordingEventSink::new(directory.path().join("host.log"), Instant::now());
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, sink.clone());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        sink.clone(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -1248,8 +1348,14 @@ fn cleanup_unknown_for_an_exiting_target_is_a_quiet_target_exiting_skip() {
     let broker = cleanup_unknown_broker();
     let directory = tempfile::tempdir().unwrap();
     let sink = RecordingEventSink::new(directory.path().join("host.log"), Instant::now());
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, sink.clone());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        sink.clone(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -1271,8 +1377,14 @@ fn undeterminable_liveness_after_cleanup_unknown_keeps_the_degraded_classificati
     };
     let inspector = ProbingInspector::new(identity, TargetLiveness::Unknown);
     let broker = cleanup_unknown_broker();
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -1299,8 +1411,14 @@ fn terminal_results_without_cleanup_unknown_never_probe_target_liveness() {
         }])),
         requests: Mutex::new(Vec::new()),
     };
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -1329,8 +1447,14 @@ fn conflicting_mactype_module_is_terminal_deduplicated_and_process_local() {
         }])),
         requests: Mutex::new(Vec::new()),
     };
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, discard_events());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        discard_events(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -1388,6 +1512,7 @@ fn runtime_is_ready_only_after_exact_subscription_and_both_helpers_are_verified(
     let checked = broker.checked.clone();
     let runtime = initialize_process_orchestration(
         binding(),
+        Default::default(),
         900,
         Box::new(SharedEventSource {
             query: query.clone(),
@@ -1458,8 +1583,14 @@ fn repeated_rejected_target_results_emit_one_throttled_injection_failed_event() 
         ScriptedBroker::new((0..2).map(|_| {
             BrokerResult::new(BrokerDisposition::Rejected, "module-load-failed", Some(5))
         }));
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, sink.clone());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        sink.clone(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -1506,8 +1637,14 @@ fn successful_injection_emits_its_success_event_once() {
         "module-loaded",
         None,
     )]);
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, sink.clone());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        sink.clone(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),
@@ -1561,8 +1698,14 @@ fn injection_summary_flushes_each_elapsed_window_and_resets_its_counts() {
     let broker = ScriptedBroker::new(
         (0..2).map(|_| BrokerResult::new(BrokerDisposition::Injected, "module-loaded", None)),
     );
-    let mut orchestrator =
-        ProcessOrchestrator::new(900, binding(), &inspector, &broker, sink.clone());
+    let mut orchestrator = ProcessOrchestrator::new(
+        900,
+        binding(),
+        &inspector,
+        &broker,
+        Default::default(),
+        sink.clone(),
+    );
 
     assert_eq!(
         orchestrator.handle_pid(42).unwrap(),

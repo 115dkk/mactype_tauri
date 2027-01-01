@@ -36,8 +36,9 @@ pub use paths::{MachinePathError, MachinePaths};
 pub use private_freetype::PrivateFreeTypePolicy;
 pub use profile::{
     GenerationId, GenerationPointer, MAX_PROFILE_BYTES, MAX_PROFILE_POINTER_BYTES,
-    PROFILE_POINTER_SCHEMA, ProfileCatalog, ProfileError, ProtectedRendererProfileError,
-    SourceMetadata, validate_protected_renderer_profile,
+    PROFILE_POINTER_SCHEMA, ProcessAdmissionPolicies, ProfileCatalog, ProfileError,
+    ProtectedRendererProfileError, SourceMetadata, parse_protected_renderer_profile,
+    validate_protected_renderer_profile,
 };
 pub use renderer_activation::{
     PROFILE_DIGEST_CANONICAL_CHARS, PROFILE_DIGEST_PREFIX, PROFILE_DIGEST_TEXT_BYTES,

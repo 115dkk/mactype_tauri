@@ -42,24 +42,24 @@ impl UnityFontHookPolicy {
         ini_policy::scan(
             &structure,
             |_| {},
-            |section, key, value| {
-                let section = trim_ascii(section);
-                if section.eq_ignore_ascii_case(b"General")
-                    && key.eq_ignore_ascii_case(b"UnityFontHook")
-                {
-                    let mode = value
-                        .and_then(|value| std::str::from_utf8(value).ok())
-                        .and_then(|value| value.parse::<u8>().ok())
-                        .unwrap_or_default();
-                    policy.mode = UnityFontHookMode::from_profile_value(mode);
-                } else if section.eq_ignore_ascii_case(b"UnityInclude") && value.is_none() {
-                    push_game(&mut policy.selected_games, key);
-                } else if section.eq_ignore_ascii_case(b"UnityExclude") && value.is_none() {
-                    push_game(&mut policy.excluded_games, key);
-                }
-            },
+            |section, key, value| policy.read_entry(section, key, value),
         );
         policy
+    }
+
+    pub(crate) fn read_entry(&mut self, section: &[u8], key: &[u8], value: Option<&[u8]>) {
+        let section = trim_ascii(section);
+        if section.eq_ignore_ascii_case(b"General") && key.eq_ignore_ascii_case(b"UnityFontHook") {
+            let mode = value
+                .and_then(|value| std::str::from_utf8(value).ok())
+                .and_then(|value| value.parse::<u8>().ok())
+                .unwrap_or_default();
+            self.mode = UnityFontHookMode::from_profile_value(mode);
+        } else if section.eq_ignore_ascii_case(b"UnityInclude") && value.is_none() {
+            push_game(&mut self.selected_games, key);
+        } else if section.eq_ignore_ascii_case(b"UnityExclude") && value.is_none() {
+            push_game(&mut self.excluded_games, key);
+        }
     }
 
     pub const fn mode(&self) -> UnityFontHookMode {

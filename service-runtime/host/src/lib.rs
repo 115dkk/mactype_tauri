@@ -52,8 +52,8 @@ pub use helper_broker::{
 };
 pub use injection_orchestrator::{
     DeferralPolicy, DeferredTarget, InjectionOrchestrator, MAX_DEFERRED_TARGETS,
-    MAX_TRACKED_PROCESS_RESULTS, ProcessAttemptRecord, ProcessOutcome, RetryPolicy, RetryScheduler,
-    SessionChange, TARGET_VANISHED_RESULT_CODE,
+    MAX_TRACKED_PROCESS_RESULTS, OrchestratorConfiguration, ProcessAttemptRecord, ProcessOutcome,
+    RetryPolicy, RetryScheduler, SessionChange, TARGET_VANISHED_RESULT_CODE,
 };
 #[cfg(windows)]
 pub use named_pipe::{HEALTH_PIPE_SECURITY_SDDL, NamedPipeHealthPublisher};
@@ -65,8 +65,7 @@ pub use observer::{
     ProcessArchitecture, ProcessEventSource, ProcessIdentity, subscribe_process_creation,
 };
 pub use orchestration_runtime::{
-    ObserverRecoveryPolicy, initialize_process_orchestration,
-    initialize_process_orchestration_with_profile_policies,
+    ObserverRecoveryPolicy, OrchestrationPolicies, initialize_process_orchestration,
 };
 pub use profile_runtime::ACTIVE_PROFILE_ABSENT_CODE;
 pub use protected_renderer_runtime::ProtectedRendererRuntime;

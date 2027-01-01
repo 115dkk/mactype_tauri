@@ -3,8 +3,7 @@
 use std::time::Duration;
 
 use mactype_service_contract::{
-    ConsoleProcessPolicy, PrivateFreeTypePolicy, StructuredServiceError, UnityFontHookMode,
-    UnityFontHookPolicy,
+    ProcessAdmissionPolicies, StructuredServiceError, UnityFontHookMode,
 };
 
 use crate::image_subsystem::ImageSubsystem;
@@ -117,6 +116,10 @@ pub enum PrivateFreeTypeClassification {
 }
 
 pub trait ProcessInspector {
+    fn open_view(&self, _pid: u32) -> Option<Box<dyn ProcessInspector>> {
+        None
+    }
+
     fn inspect(&self, pid: u32) -> Result<ProcessInspection, ProcessInspectionError>;
 
     /// Re-checks whether the exact verified identity still exists after a
@@ -234,60 +237,47 @@ pub enum ProcessTargetDecision {
 pub struct ProcessTargetValidator<'a> {
     service_pid: u32,
     inspector: &'a dyn ProcessInspector,
-    unity_font_hook: UnityFontHookPolicy,
-    private_freetype: PrivateFreeTypePolicy,
-    console_process: ConsoleProcessPolicy,
+    policies: ProcessAdmissionPolicies,
 }
 
 impl<'a> ProcessTargetValidator<'a> {
-    pub fn new(service_pid: u32, inspector: &'a dyn ProcessInspector) -> Self {
-        Self {
-            service_pid,
-            inspector,
-            unity_font_hook: UnityFontHookPolicy::default(),
-            private_freetype: PrivateFreeTypePolicy::default(),
-            console_process: ConsoleProcessPolicy::default(),
-        }
-    }
-
-    pub fn with_unity_font_hook_policy(
+    pub fn new(
         service_pid: u32,
         inspector: &'a dyn ProcessInspector,
-        unity_font_hook: UnityFontHookPolicy,
+        policies: ProcessAdmissionPolicies,
     ) -> Self {
         Self {
             service_pid,
             inspector,
-            unity_font_hook,
-            private_freetype: PrivateFreeTypePolicy::default(),
-            console_process: ConsoleProcessPolicy::default(),
-        }
-    }
-
-    pub fn with_profile_policies(
-        service_pid: u32,
-        inspector: &'a dyn ProcessInspector,
-        unity_font_hook: UnityFontHookPolicy,
-        private_freetype: PrivateFreeTypePolicy,
-        console_process: ConsoleProcessPolicy,
-    ) -> Self {
-        Self {
-            service_pid,
-            inspector,
-            unity_font_hook,
-            private_freetype,
-            console_process,
+            policies,
         }
     }
 
     pub fn validate(&self, pid: u32) -> Result<ProcessTargetDecision, StructuredServiceError> {
+        let view = self.open_view(pid);
+        self.validate_in(pid, view.as_deref().unwrap_or(self.inspector))
+    }
+
+    pub(crate) fn open_view(&self, pid: u32) -> Option<Box<dyn ProcessInspector>> {
+        if pid == self.service_pid {
+            None
+        } else {
+            self.inspector.open_view(pid)
+        }
+    }
+
+    pub(crate) fn validate_in(
+        &self,
+        pid: u32,
+        inspector: &dyn ProcessInspector,
+    ) -> Result<ProcessTargetDecision, StructuredServiceError> {
         if pid == self.service_pid {
             return Ok(ProcessTargetDecision::Skipped {
                 identity: None,
                 reason: ProcessSkipReason::ServiceSelf,
             });
         }
-        let inspection = match self.inspector.inspect(pid) {
+        let inspection = match inspector.inspect(pid) {
             Ok(inspection) => inspection,
             Err(ProcessInspectionError::TargetUnavailable(_)) => {
                 return Ok(ProcessTargetDecision::Skipped {
@@ -379,14 +369,15 @@ impl<'a> ProcessTargetValidator<'a> {
                 ProcessSkipReason::DynamicCodeProhibited,
             ));
         }
-        let unity_classification = if self.private_freetype.skip_detected()
-            || self.unity_font_hook.mode() == UnityFontHookMode::MostGames
+        let policies = &self.policies;
+        let unity_classification = if policies.private_freetype.skip_detected()
+            || policies.unity_font_hook.mode() == UnityFontHookMode::MostGames
         {
-            self.inspector.classify_unity_process(&inspection.identity)
+            inspector.classify_unity_process(&inspection.identity)
         } else {
             UnityProcessClassification::NotUnity
         };
-        if self.unity_font_hook.mode() == UnityFontHookMode::MostGames {
+        if policies.unity_font_hook.mode() == UnityFontHookMode::MostGames {
             match unity_classification {
                 UnityProcessClassification::UnityWithAntiCheat => {
                     return Ok(skipped(
@@ -408,13 +399,11 @@ impl<'a> ProcessTargetValidator<'a> {
             UnityProcessClassification::Unity | UnityProcessClassification::UnityWithAntiCheat
         ) && matches!(
             inspection.image_name,
-            InspectionEvidence::Known(ref name) if self.unity_font_hook.applies_to(name)
+            InspectionEvidence::Known(ref name) if policies.unity_font_hook.applies_to(name)
         );
-        if self.private_freetype.skip_detected()
+        if policies.private_freetype.skip_detected()
             && !unity_hook_target
-            && self
-                .inspector
-                .classify_private_freetype_process(&inspection.identity)
+            && inspector.classify_private_freetype_process(&inspection.identity)
                 == PrivateFreeTypeClassification::Detected
         {
             return Ok(skipped(
@@ -422,12 +411,12 @@ impl<'a> ProcessTargetValidator<'a> {
                 ProcessSkipReason::PrivateFreeTypeDetected,
             ));
         }
-        if self.console_process.skip_console()
-            && self.inspector.probe_image_subsystem(&inspection.identity) == ImageSubsystem::Console
+        if policies.console_process.skip_console()
+            && inspector.probe_image_subsystem(&inspection.identity) == ImageSubsystem::Console
         {
             return Ok(skipped(&inspection, ProcessSkipReason::ConsoleProcess));
         }
-        match self.inspector.probe_target_lifecycle(&inspection.identity) {
+        match inspector.probe_target_lifecycle(&inspection.identity) {
             TargetLifecycle::Exiting => Ok(skipped(&inspection, ProcessSkipReason::TargetExiting)),
             TargetLifecycle::Frozen => Ok(ProcessTargetDecision::Deferred {
                 identity: inspection.identity,

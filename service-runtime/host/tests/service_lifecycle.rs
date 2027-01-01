@@ -530,7 +530,7 @@ impl RuntimeDriver for FailingDriver {
     fn run(
         &mut self,
         stop: &dyn StopSignal,
-        _health: &dyn RuntimeHealthReporter,
+        _health: &RuntimeHealthReporter<'_>,
     ) -> Result<(), StructuredServiceError> {
         if self.wait_for_stop {
             stop.wait()?;
@@ -645,7 +645,7 @@ impl RuntimeDriver for RecordingDriver {
     fn run(
         &mut self,
         stop: &dyn StopSignal,
-        health: &dyn RuntimeHealthReporter,
+        health: &RuntimeHealthReporter<'_>,
     ) -> Result<(), StructuredServiceError> {
         self.ran.store(true, Ordering::Release);
         health.report(

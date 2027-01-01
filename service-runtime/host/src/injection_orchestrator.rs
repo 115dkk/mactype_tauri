@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use mactype_service_contract::{
-    ConsoleProcessPolicy, InjectionArchitecture, InjectionSuccess, InjectionTelemetry,
-    PrivateFreeTypePolicy, RendererRuntimeBinding, StructuredServiceError, UnityFontHookPolicy,
+    InjectionArchitecture, InjectionSuccess, InjectionTelemetry, ProcessAdmissionPolicies,
+    RendererRuntimeBinding, StructuredServiceError,
 };
 
 use crate::image_subsystem::ImageSubsystem;
@@ -32,32 +32,12 @@ pub use model::{
 pub const TARGET_VANISHED_RESULT_CODE: &str = "injection-target-vanished";
 const DEFERRAL_CAPACITY_EXHAUSTED_CODE: &str = "deferral-capacity-exhausted";
 
-#[derive(Clone, Debug, Default)]
-pub(crate) struct ProcessAdmissionPolicies {
-    unity_font_hook: UnityFontHookPolicy,
-    private_freetype: PrivateFreeTypePolicy,
-    console_process: ConsoleProcessPolicy,
-}
-
-impl ProcessAdmissionPolicies {
-    pub(crate) const fn new(
-        unity_font_hook: UnityFontHookPolicy,
-        private_freetype: PrivateFreeTypePolicy,
-        console_process: ConsoleProcessPolicy,
-    ) -> Self {
-        Self {
-            unity_font_hook,
-            private_freetype,
-            console_process,
-        }
-    }
-}
-
-struct OrchestratorConfiguration<'a> {
-    retry_policy: RetryPolicy,
-    retry_scheduler: Option<&'a dyn RetryScheduler>,
-    admission_policies: ProcessAdmissionPolicies,
-    deferral_policy: DeferralPolicy,
+#[derive(Default)]
+pub struct OrchestratorConfiguration<'a> {
+    pub retry_policy: RetryPolicy,
+    pub retry_scheduler: Option<&'a dyn RetryScheduler>,
+    pub admission_policies: ProcessAdmissionPolicies,
+    pub deferral_policy: DeferralPolicy,
 }
 
 pub struct InjectionOrchestrator<'a> {
@@ -83,120 +63,15 @@ impl<'a> InjectionOrchestrator<'a> {
         binding: RendererRuntimeBinding,
         inspector: &'a dyn ProcessInspector,
         broker: &'a dyn InjectionBroker,
-        events: Arc<dyn HostEventSink>,
-    ) -> Self {
-        Self::build(
-            service_pid,
-            binding,
-            inspector,
-            broker,
-            OrchestratorConfiguration {
-                retry_policy: RetryPolicy::default(),
-                retry_scheduler: None,
-                admission_policies: ProcessAdmissionPolicies::default(),
-                deferral_policy: DeferralPolicy::default(),
-            },
-            events,
-        )
-    }
-
-    pub fn with_retry_policy(
-        service_pid: u32,
-        binding: RendererRuntimeBinding,
-        inspector: &'a dyn ProcessInspector,
-        broker: &'a dyn InjectionBroker,
-        retry_policy: RetryPolicy,
-        retry_scheduler: &'a dyn RetryScheduler,
-        events: Arc<dyn HostEventSink>,
-    ) -> Self {
-        Self::build(
-            service_pid,
-            binding,
-            inspector,
-            broker,
-            OrchestratorConfiguration {
-                retry_policy,
-                retry_scheduler: Some(retry_scheduler),
-                admission_policies: ProcessAdmissionPolicies::default(),
-                deferral_policy: DeferralPolicy::default(),
-            },
-            events,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn with_profile_policies(
-        service_pid: u32,
-        binding: RendererRuntimeBinding,
-        inspector: &'a dyn ProcessInspector,
-        broker: &'a dyn InjectionBroker,
-        unity_font_hook: UnityFontHookPolicy,
-        private_freetype: PrivateFreeTypePolicy,
-        console_process: ConsoleProcessPolicy,
-        events: Arc<dyn HostEventSink>,
-    ) -> Self {
-        Self::build(
-            service_pid,
-            binding,
-            inspector,
-            broker,
-            OrchestratorConfiguration {
-                retry_policy: RetryPolicy::default(),
-                retry_scheduler: None,
-                admission_policies: ProcessAdmissionPolicies::new(
-                    unity_font_hook,
-                    private_freetype,
-                    console_process,
-                ),
-                deferral_policy: DeferralPolicy::default(),
-            },
-            events,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn with_retry_policy_and_profile_policies(
-        service_pid: u32,
-        binding: RendererRuntimeBinding,
-        inspector: &'a dyn ProcessInspector,
-        broker: &'a dyn InjectionBroker,
-        retry_policy: RetryPolicy,
-        retry_scheduler: &'a dyn RetryScheduler,
-        admission_policies: ProcessAdmissionPolicies,
-        deferral_policy: DeferralPolicy,
-        events: Arc<dyn HostEventSink>,
-    ) -> Self {
-        Self::build(
-            service_pid,
-            binding,
-            inspector,
-            broker,
-            OrchestratorConfiguration {
-                retry_policy,
-                retry_scheduler: Some(retry_scheduler),
-                admission_policies,
-                deferral_policy,
-            },
-            events,
-        )
-    }
-
-    fn build(
-        service_pid: u32,
-        binding: RendererRuntimeBinding,
-        inspector: &'a dyn ProcessInspector,
-        broker: &'a dyn InjectionBroker,
         configuration: OrchestratorConfiguration<'a>,
         events: Arc<dyn HostEventSink>,
     ) -> Self {
         Self {
             binding,
-            target_validator: ProcessTargetValidator::with_profile_policies(
+            target_validator: ProcessTargetValidator::new(
                 service_pid,
                 inspector,
-                configuration.admission_policies.unity_font_hook,
-                configuration.admission_policies.private_freetype,
-                configuration.admission_policies.console_process,
+                configuration.admission_policies,
             ),
             inspector,
             broker,
@@ -223,16 +98,18 @@ impl<'a> InjectionOrchestrator<'a> {
         now: Instant,
     ) -> Result<ProcessOutcome, StructuredServiceError> {
         self.last_handled_creation_time = None;
-        match self.target_validator.validate(pid)? {
+        let view = self.target_validator.open_view(pid);
+        let inspector = view.as_deref().unwrap_or(self.inspector);
+        match self.target_validator.validate_in(pid, inspector)? {
             ProcessTargetDecision::Eligible(identity) => {
                 self.last_handled_creation_time = Some(identity.creation_time);
                 if self.contains_identity(&identity) {
                     return Ok(ProcessOutcome::Duplicate);
                 }
-                if self.inspector.probe_image_subsystem(&identity) == ImageSubsystem::Console
-                    && let Some(age) = self.inspector.probe_process_age(&identity)
+                if inspector.probe_image_subsystem(&identity) == ImageSubsystem::Console
+                    && let Some(age) = inspector.probe_process_age(&identity)
                     && age < self.deferral_policy.console_grace
-                    && self.inspector.probe_console_attachment(&identity)
+                    && inspector.probe_console_attachment(&identity)
                         != Some(ConsoleAttachment::Detached)
                 {
                     self.insert_deferred(DeferredTarget {
@@ -243,6 +120,7 @@ impl<'a> InjectionOrchestrator<'a> {
                     });
                     return Ok(ProcessOutcome::Deferred);
                 }
+                drop(view);
                 self.attempt_injection(identity, 0, now)
             }
             ProcessTargetDecision::Deferred { identity, reason } => {

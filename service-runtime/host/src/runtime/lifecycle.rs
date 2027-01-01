@@ -3,10 +3,7 @@ use mactype_service_contract::{
     RendererRuntimeBinding, StructuredServiceError,
 };
 
-use super::{
-    HealthPublisher, HostError, RuntimeHealthReporter, RuntimeInitializer, ServiceRuntime,
-    StopSignal,
-};
+use super::{HealthPublisher, HostError, RuntimeInitializer, ServiceRuntime, StopSignal};
 use crate::{HostEvent, ServiceStatus, StartupError, StatusReporter};
 
 const ERROR_SERVICE_SPECIFIC_ERROR: u32 = 1066;
@@ -94,7 +91,7 @@ impl ServiceRuntime<'_> {
             version: self.service_version.to_owned(),
         });
 
-        let runtime_health = RuntimeHealthAdapter {
+        let runtime_health = RuntimeHealthReporter {
             publisher: health,
             service_version: self.service_version,
             binding: initialized.binding,
@@ -209,15 +206,15 @@ impl ServiceRuntime<'_> {
     }
 }
 
-struct RuntimeHealthAdapter<'a> {
+pub struct RuntimeHealthReporter<'a> {
     publisher: &'a dyn HealthPublisher,
     service_version: &'a str,
     binding: RendererRuntimeBinding,
     events: &'a dyn crate::HostEventSink,
 }
 
-impl RuntimeHealthReporter for RuntimeHealthAdapter<'_> {
-    fn report(
+impl RuntimeHealthReporter<'_> {
+    pub fn report(
         &self,
         health: HealthState,
         readiness: ReadinessReport,

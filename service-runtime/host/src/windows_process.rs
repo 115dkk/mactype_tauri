@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
+use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mactype_service_contract::StructuredServiceError;
@@ -25,15 +26,53 @@ const PRIVATE_FREETYPE_SCAN_BYTES: usize = 64 * 1024;
 const WINDOWS_TO_UNIX_FILETIME_TICKS: u64 = 116_444_736_000_000_000;
 
 #[derive(Default)]
-pub struct WindowsProcessInspector;
+pub struct WindowsProcessInspector {
+    view: Option<(u32, Result<Rc<Process>, StructuredServiceError>)>,
+}
 
 impl WindowsProcessInspector {
     pub const fn new() -> Self {
-        Self
+        Self { view: None }
+    }
+
+    fn process(&self, pid: u32) -> Result<Rc<Process>, StructuredServiceError> {
+        match &self.view {
+            Some((view_pid, process)) if *view_pid == pid => process.clone(),
+            _ => open_for_identity(pid).map(Rc::new),
+        }
+    }
+
+    fn verified(&self, identity: &ProcessIdentity) -> Result<Rc<Process>, TargetLifecycle> {
+        let process = self.process(identity.pid).map_err(|error| {
+            if error.win32_error == Some(ERROR_INVALID_PARAMETER) {
+                TargetLifecycle::Exiting
+            } else {
+                TargetLifecycle::Unknown
+            }
+        })?;
+        let created = process
+            .creation_time()
+            .map_err(|_| TargetLifecycle::Unknown)?;
+        if created != identity.creation_time {
+            return Err(TargetLifecycle::Exiting);
+        }
+        Ok(process)
+    }
+
+    fn verified_image_path(&self, identity: &ProcessIdentity) -> Option<std::path::PathBuf> {
+        self.verified(identity).ok()?.image_path_checked().ok()
     }
 }
 
 impl ProcessInspector for WindowsProcessInspector {
+    fn open_view(&self, pid: u32) -> Option<Box<dyn ProcessInspector>> {
+        (pid != 0).then(|| {
+            Box::new(Self {
+                view: Some((pid, self.process(pid))),
+            }) as Box<dyn ProcessInspector>
+        })
+    }
+
     fn inspect(&self, pid: u32) -> Result<ProcessInspection, ProcessInspectionError> {
         if pid == 0 {
             return Err(ProcessInspectionError::TargetUnavailable(
@@ -44,7 +83,9 @@ impl ProcessInspector for WindowsProcessInspector {
                 ),
             ));
         }
-        let process = open_for_identity(pid).map_err(ProcessInspectionError::TargetUnavailable)?;
+        let process = self
+            .process(pid)
+            .map_err(ProcessInspectionError::TargetUnavailable)?;
         let creation_time = process.creation_time().map_err(|error| {
             ProcessInspectionError::TargetUnavailable(StructuredServiceError::new(
                 "process-creation-time-unavailable",
@@ -131,24 +172,10 @@ impl ProcessInspector for WindowsProcessInspector {
     }
 
     fn probe_target_lifecycle(&self, identity: &ProcessIdentity) -> TargetLifecycle {
-        let process = match Process::open(identity.pid, ProcessAccess::QueryLimited) {
+        let process = match self.verified(identity) {
             Ok(process) => process,
-            Err(error) => {
-                return if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
-                    TargetLifecycle::Exiting
-                } else {
-                    TargetLifecycle::Unknown
-                };
-            }
+            Err(state) => return state,
         };
-        match process.creation_time() {
-            // The PID was reused by a different process; the verified target is gone.
-            Ok(creation_time) if creation_time != identity.creation_time => {
-                return TargetLifecycle::Exiting;
-            }
-            Ok(_) => {}
-            Err(_) => return TargetLifecycle::Unknown,
-        }
         let Ok(flags) = process.lifecycle_flags() else {
             return TargetLifecycle::Unknown;
         };
@@ -162,13 +189,7 @@ impl ProcessInspector for WindowsProcessInspector {
     }
 
     fn classify_unity_process(&self, identity: &ProcessIdentity) -> UnityProcessClassification {
-        let Ok(process) = Process::open(identity.pid, ProcessAccess::QueryLimited) else {
-            return UnityProcessClassification::Unavailable;
-        };
-        if process.creation_time().ok() != Some(identity.creation_time) {
-            return UnityProcessClassification::Unavailable;
-        }
-        let Ok(image_path) = process.image_path_checked() else {
+        let Some(image_path) = self.verified_image_path(identity) else {
             return UnityProcessClassification::Unavailable;
         };
         classify_unity_installation(&image_path)
@@ -178,30 +199,21 @@ impl ProcessInspector for WindowsProcessInspector {
         &self,
         identity: &ProcessIdentity,
     ) -> PrivateFreeTypeClassification {
-        let Ok(process) = Process::open(identity.pid, ProcessAccess::QueryLimited) else {
-            return PrivateFreeTypeClassification::Unavailable;
-        };
-        if process.creation_time().ok() != Some(identity.creation_time) {
-            return PrivateFreeTypeClassification::Unavailable;
-        }
-        let Ok(image_path) = process.image_path_checked() else {
+        let Some(image_path) = self.verified_image_path(identity) else {
             return PrivateFreeTypeClassification::Unavailable;
         };
         classify_private_freetype_installation(&image_path)
     }
 
     fn probe_image_subsystem(&self, identity: &ProcessIdentity) -> ImageSubsystem {
-        let Some(image_path) = verified_image_path(identity) else {
+        let Some(image_path) = self.verified_image_path(identity) else {
             return ImageSubsystem::Unavailable;
         };
         read_image_subsystem(&image_path)
     }
 
     fn probe_process_age(&self, identity: &ProcessIdentity) -> Option<Duration> {
-        let process = Process::open(identity.pid, ProcessAccess::QueryLimited).ok()?;
-        if process.creation_time().ok()? != identity.creation_time {
-            return None;
-        }
+        self.verified(identity).ok()?;
         process_age_from_filetime(identity.creation_time, SystemTime::now())
     }
 
@@ -222,14 +234,6 @@ impl ProcessInspector for WindowsProcessInspector {
                 }
             })
     }
-}
-
-fn verified_image_path(identity: &ProcessIdentity) -> Option<std::path::PathBuf> {
-    let process = Process::open(identity.pid, ProcessAccess::QueryLimited).ok()?;
-    if process.creation_time().ok()? != identity.creation_time {
-        return None;
-    }
-    process.image_path_checked().ok()
 }
 
 fn process_age_from_filetime(creation_time: u64, now: SystemTime) -> Option<Duration> {

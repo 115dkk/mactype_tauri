@@ -90,13 +90,17 @@ fn initializer_reports_the_verified_protected_active_profile_digest() {
 fn initializer_carries_the_verified_private_freetype_policy() {
     let tree = ProtectedTree::new();
     let paths = tree.paths().clone();
-    let bytes = b"[General]\r\nSkipPrivateFreeType=1\r\n";
+    let bytes = b"[General]\r\nSkipPrivateFreeType=1\r\nSkipConsoleProcesses=0\r\nUnityFontHook=1\r\nSkipConsoleProcesses=1\r\n[UnityInclude]\r\nGame.exe\r\n";
     tree.install_active_profile(bytes);
     tree.install_runtime(Some(bytes));
 
     let runtime = ProtectedRendererRuntime::load(paths).unwrap();
 
-    assert!(runtime.private_freetype_policy().skip_detected());
+    let policies = runtime.admission_policies();
+    assert!(policies.private_freetype.skip_detected());
+    assert!(policies.console_process.skip_console());
+    assert!(policies.unity_font_hook.applies_to("Game.exe"));
+    assert!(!policies.unity_font_hook.applies_to("Other.exe"));
 }
 
 #[test]
@@ -109,7 +113,7 @@ fn initializer_carries_the_verified_console_process_policy() {
 
     let runtime = ProtectedRendererRuntime::load(paths).unwrap();
 
-    assert!(runtime.console_process_policy().skip_console());
+    assert!(runtime.admission_policies().console_process.skip_console());
 }
 
 #[test]

@@ -39,6 +39,7 @@ The host summarises injection once per sixty seconds (`injection-summary` with i
 | `service-start-skipped` | info | service | `reason`, `message` | service-host |
 | `service-stopped` | info | service | | control-center, service-host |
 | `service-health-changed` | notice / error / info | service | `state`, `code`?, `message`? | service-host |
+| `service-health-pipe-fallback` | notice | service | | service-host, once per start when the fixed pipe is unavailable |
 | `injection-summary` | info | injection | `injected`, `failed`, `skipped` | service-host |
 | `injection-failed` | warning | injection | `process`, `reason` | service-host |
 | `helper-broker-failed` | error | injection | `architecture`, `code` | service-host |

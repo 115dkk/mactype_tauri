@@ -49,14 +49,6 @@ function cloneAdvancedProfile(advanced: AdvancedProfile): AdvancedProfile {
   };
 }
 
-function inRange(value: number, { min, max }: { min: number; max: number }) {
-  return Number.isInteger(value) && value >= min && value <= max;
-}
-
-function validVector(values: ReadonlyArray<number> | null, bounds: { min: number; max: number; fields: readonly unknown[] }) {
-  return !values || (values.length === bounds.fields.length && values.every(value => inRange(value, bounds)));
-}
-
 function profileLists(profile: ProfileSnapshot): Record<string, ReadonlyArray<string>> {
   return {
     excludeFonts: [...profile.lists.excludeFonts],
@@ -155,8 +147,6 @@ export function useProfileDocument(t: I18nValue["t"], { page = "profiles", disco
 
   const commitIndividuals = (next: IndividualSetting[]) => {
     setIndividuals(next);
-    if (next.some(({ values }) => values.length !== structuredSettings.individual.length
-      || values.some((value, index) => value !== null && !inRange(value, structuredSettings.individual[index])))) return;
     queueMutation(() => runtime().updateProfileIndividuals(next));
   };
 
@@ -174,12 +164,6 @@ export function useProfileDocument(t: I18nValue["t"], { page = "profiles", disco
 
   const commitAdvanced = (next: AdvancedProfile) => {
     setAdvanced(next);
-    if (!validVector(next.lcdFilterWeight, structuredSettings.lcdFilterWeight)
-      || !validVector(next.pixelLayout, structuredSettings.pixelLayout)) return;
-    const { shadow } = next;
-    const shadowGroups = Object.values(structuredSettings.shadow);
-    if (shadow && shadowGroups.some(({ fields }) => fields.some(key => shadow[key] !== profile?.advanced.shadow?.[key]))
-      && shadowGroups.some(bounds => bounds.fields.some(key => !inRange(shadow[key], bounds)))) return;
     queueMutation(() => runtime().updateProfileAdvanced(next));
   };
 

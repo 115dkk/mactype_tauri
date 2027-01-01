@@ -5,7 +5,7 @@ import { galleryLocales, gallerySkins } from "./windows";
 import { galleryRoot, overflowingElements } from "./fixtures";
 import { installRuntimeFaults, runtimeFaultSnapshot } from "./runtimeFaults";
 
-test("structured number drafts accept signed replacements and only commit valid values", async ({ page }) => {
+test("structured number drafts accept signed replacements and always reach the backend once valid", async ({ page }) => {
   await installRuntimeFaults(page, { view: "profiles", structuredNumbers: true });
   await page.goto("/?lang=ko", { waitUntil: "networkidle" });
   const replace = async (field: import("@playwright/test").Locator, text: string) => {
@@ -19,7 +19,8 @@ test("structured number drafts accept signed replacements and only commit valid 
   const weights = page.locator(".individual-row input");
   await replace(weights.nth(2), "-5");
   expect(await weights.nth(2).inputValue()).toBe("-5");
-  expect(await calls("individuals")).toHaveLength(0);
+  const weightCalls = await calls("individuals");
+  expect(weightCalls.map(call => call.args.entries)).toEqual([[{ fontFace: "Segoe UI", values: [1, 2, -5, 333, null, 1] }]]);
   await weights.nth(3).press("End");
   await weights.nth(3).press("Backspace");
   await weights.nth(3).press("Backspace");
@@ -32,7 +33,9 @@ test("structured number drafts accept signed replacements and only commit valid 
   const offset = page.locator(".advanced-grid input").first();
   await replace(offset, "-5");
   expect(await offset.inputValue()).toBe("-5");
-  expect(await calls("advanced")).toHaveLength(0);
+  const offsetCalls = await calls("advanced");
+  expect(offsetCalls).toHaveLength(1);
+  expect(offsetCalls[0].args.advanced).toMatchObject({ shadow: { offsetX: -5 }, lcdFilterWeight: [999, 77, 86, 77, 8] });
   const vectors = page.locator(".vector-grid");
   await replace(vectors.first().locator("input").first(), "125");
   await replace(vectors.last().locator("input").nth(4), "-7");

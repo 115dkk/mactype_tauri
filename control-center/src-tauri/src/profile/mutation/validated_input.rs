@@ -61,6 +61,7 @@ pub(super) fn render_advanced_profile(
         font_substitute_bold_pairs,
     } = profile;
     let shadow = shadow
+        .filter(|value| Some(value) != current_shadow)
         .map(|value| render_shadow(value, current_shadow))
         .transpose()?;
     let lcd_filter_weight = lcd_filter_weight

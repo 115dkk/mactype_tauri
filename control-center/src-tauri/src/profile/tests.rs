@@ -811,6 +811,19 @@ fn shadow_offset_limits_apply_only_to_changed_shadows() {
 }
 
 #[test]
+fn unchanged_shadow_outside_the_limits_does_not_block_other_edits() {
+    let path = temp_profile(b"[General]\r\nShadow=1,1,300,000000,4,000000\r\n");
+    let mut document = ProfileDocument::open(&path).unwrap();
+    let mut advanced = document.snapshot().advanced;
+    advanced.lcd_filter_weight = Some(vec![1, 2, 3, 4, 5]);
+    document.update_advanced(advanced).unwrap();
+    let mut edit = document.snapshot().advanced;
+    edit.shadow.as_mut().unwrap().offset_x = 2;
+    assert!(document.update_advanced(edit).is_err());
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn rejected_advanced_edit_is_transactional() {
     let path = temp_profile(b"[General]\r\nShadow=1,2,3,010203,4,A0B0C0\r\n");
     let mut document = ProfileDocument::open(&path).unwrap();

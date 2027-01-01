@@ -298,8 +298,8 @@ fn parse_output(request: &InjectionRequest, output: HelperOutput) -> BrokerResul
         None => return invalid_response("helper-response-invalid", None),
     };
     let expected_module = match request.identity.architecture {
-        ProcessArchitecture::X86 => "MacType.dll",
-        ProcessArchitecture::X64 => "MacType64.dll",
+        ProcessArchitecture::X86 => mactype_service_contract::MachinePaths::RENDERER32,
+        ProcessArchitecture::X64 => mactype_service_contract::MachinePaths::RENDERER64,
     };
     if object
         .get("schemaVersion")
@@ -473,5 +473,54 @@ fn classify_renderer_result(
             Ok(BrokerDisposition::UncertainCleanup)
         }
         _ => Err(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mactype_service_contract::{ProfileDigest, RuntimeGenerationId};
+
+    #[test]
+    fn helper_frames_have_the_expected_policy_and_bound() {
+        let hash = "0123456789abcdef".repeat(4);
+        let request = InjectionRequest {
+            identity: ProcessIdentity {
+                pid: 42,
+                creation_time: 1234,
+                session_id: 2,
+                architecture: ProcessArchitecture::X64,
+            },
+            binding: RendererRuntimeBinding::new(
+                RuntimeGenerationId::parse(&hash).unwrap(),
+                ProfileDigest::parse(&format!("sha256:{hash}")).unwrap(),
+            ),
+        };
+        let mut frames = include_str!("../../../shared/helper-v2.frames").lines();
+        let bound = frames.next().unwrap().parse::<usize>().unwrap();
+        assert_eq!(bound, MAX_HELPER_OUTPUT_BYTES);
+        let mut seen = [false; 6];
+        for row in frames {
+            let fields: Vec<_> = row.split_ascii_whitespace().collect();
+            let [status, exit, policy, code, _, _, _, _, json] = fields[..] else {
+                panic!("invalid helper fixture: {row}");
+            };
+            seen[status.parse::<usize>().unwrap()] = true;
+            let mut output = HelperOutput {
+                stdout: json.as_bytes().to_vec(),
+                exit_code: exit.parse().unwrap(),
+            };
+            let result = parse_output(&request, output.clone());
+            assert_eq!(result.code, code);
+            assert_eq!(format!("{:?}", result.disposition), policy, "{code}");
+            output.stdout.resize(bound, b' ');
+            assert_eq!(parse_output(&request, output.clone()), result);
+            output.stdout.push(b' ');
+            assert_eq!(
+                parse_output(&request, output).code,
+                "helper-response-too-large"
+            );
+        }
+        assert!(seen.into_iter().all(|present| present));
     }
 }

@@ -55,6 +55,7 @@ target_compile_options(injector-contract-tests PRIVATE /W4 /WX /permissive- /utf
 target_include_directories(injector-contract-tests PRIVATE include ../shared)
 
 if(BUILD_TESTING)
+  configure_file(../shared/helper-v2.frames helper-v2.frames COPYONLY)
   add_test(NAME injector-contract-tests COMMAND injector-contract-tests)
 
   add_executable(injector-marker-target

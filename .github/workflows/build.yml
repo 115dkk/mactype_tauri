@@ -450,6 +450,8 @@ jobs:
       - working-directory: control-center
         run: pnpm lint
       - working-directory: control-center
+        run: pnpm test:unit
+      - working-directory: control-center
         run: pnpm build
 
   release-tauri-quality:

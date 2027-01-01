@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { projectExecutionView, type ExecutionViewModel } from "../../app/executionViewModel";
+import { useExecutionStatus } from "../../app/useExecutionStatus";
 import type { EventRecord, ExecutionStatus } from "../../app/model";
 import { runtime } from "../../app/runtimeAdapter";
 import { useI18n } from "../../i18n/i18n";
@@ -23,7 +24,7 @@ interface OverviewModelOptions {
 
 export function useOverviewModel({ execution: suppliedExecution, activityLimit = 5, liveActivity = false }: OverviewModelOptions = {}) {
   const { locale, t } = useI18n();
-  const [loadedExecution, setExecution] = useState<ExecutionStatus | null>(null);
+  const { status: loadedExecution, load } = useExecutionStatus();
   const [activities, setActivities] = useState<ReadonlyArray<EventRecord>>([]);
   const [expanded, setExpanded] = useState(false);
   const [folderMessage, setFolderMessage] = useState<string | null>(null);
@@ -36,12 +37,8 @@ export function useOverviewModel({ execution: suppliedExecution, activityLimit =
 
   useEffect(() => {
     if (hasSuppliedExecution) return;
-    let active = true;
-    void runtime().loadExecutionStatus().then((nextExecution) => {
-      if (active) setExecution(nextExecution);
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, [hasSuppliedExecution]);
+    void load().catch(() => undefined);
+  }, [hasSuppliedExecution, load]);
 
   useEffect(() => {
     let active = true;

@@ -6,7 +6,7 @@ The Tauri process never loads a MacType core itself. It owns profile files, vali
 
 `MachineIntegration` is the deep module behind the frontend system-integration seam. Its frontend adapter produces `ExecutionViewModel`; SCM flags, protected storage, migration receipts, helpers, and registry inspection remain implementation details. **신식 서비스** means the open-source `MacTypeControlCenter` runtime. **레거시 서비스** means the original `MacType` service hosted by `MacTray.exe`; it is a migration subject and fallback only.
 
-`projectExecutionView` owns the service package notice, the foreign and configuration-drift warnings, the active profile display name and the overview state; execution bodies and every skin consume that projection, and `useOverviewModel` may reuse a supplied execution snapshot.
+`useExecutionOwner` shares one ExecutionStatus snapshot across the shell, coalescing concurrent reads and superseding pending reads after a mutation. `projectExecutionView` owns the running-profile comparison, start eligibility, service package notice, foreign and configuration-drift warnings, active profile display name and overview state.
 
 ## Preview boundary
 
@@ -52,7 +52,7 @@ Document errors and preview render errors have separate ownership: a good redraw
 
 Rust owns a line-preserving INI document. It retains BOM, encoding, line endings, blank lines, comments, unknown entries, and ordering. Only the value slice of a changed key is rewritten. Save compares the original SHA-256, flushes a same-directory temporary file, keeps one backup, and uses `ReplaceFileW` on Windows.
 
-`src/features/profiles/useProfileDocument.ts` owns the open document, the profile list and execution snapshot, guarded save/save-as and run-profile designation with its effect, and the separate start-now offer; Files and Tuner consume it, and `src/app/profilePreference.ts` holds the shared open-profile precedence including the managed legacy-profile fallback. File discovery presentation, thumbnails, import, export and reveal stay in `useFileSettingsModel`.
+`src/features/profiles/useProfileDocument.ts` owns the open document, the profile list, guarded save/save-as and run-profile designation with its effect, and the separate start-now offer; Files and Tuner consume it, and `src/app/profilePreference.ts` holds the shared open-profile precedence including the managed legacy-profile fallback. File discovery presentation, thumbnails, import, export and reveal stay in `useFileSettingsModel`.
 
 The editor keeps the selected source profile as the editing identity. A writable profile in the installation `ini` directory or the user-owned `%LOCALAPPDATA%\MacType\ControlCenter\profiles` directory is saved back to that same file. Installed read-only profiles and external files require an explicit Import or Save As operation; both create a user-owned copy without elevation. A profile selected by an existing installation's `MacType.ini` is opened directly when it already belongs to a known profile directory, so the UI does not ask the user to import a profile it can already edit.
 

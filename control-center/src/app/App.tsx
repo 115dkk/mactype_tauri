@@ -3,6 +3,7 @@ import { useI18n } from "../i18n/i18n";
 import { fallbackStatus, type InstallationStatus, type ViewId } from "./model";
 import { navEntries, type ProfileMode, type ShellProps } from "./shell";
 import { runtime } from "./runtimeAdapter";
+import { ExecutionContext, useExecutionOwner } from "./useExecutionStatus";
 import { applySkinPreference, loadSkinPreference, type SkinPreference } from "./skinPreference";
 import { applyThemePreference, loadThemePreference, type ThemePreference } from "./themePreference";
 import { ClassicShell } from "../skins/classic/ClassicShell";
@@ -136,11 +137,12 @@ export function App({ initialTheme = loadThemePreference(), initialSkin = loadSk
     void runtime().openPreviewStudio().catch((error: unknown) => setStudioError(error instanceof Error ? error.message : String(error))).finally(() => { studioOpening.current = false; });
   }, []);
 
+  const execution = useExecutionOwner();
   if (launchError) throw launchError;
 
   const Shell = shells[state.skin];
   return (
-    <>
+    <ExecutionContext value={execution}>
     <Shell
       navigation={{ view: state.view, profileMode: state.profileMode, navigate, entries: navEntries }}
       preferences={{ theme: state.theme, toggleTheme, skin: state.skin, setSkin }}
@@ -152,6 +154,6 @@ export function App({ initialTheme = loadThemePreference(), initialSkin = loadSk
       <button className="button secondary" onClick={studio} type="button">{t("profiles.openStudio")}</button>
       <button aria-label={t("app.windowClose")} className="icon-button" onClick={() => setStudioError(null)} type="button">×</button>
     </div>}
-    </>
+    </ExecutionContext>
   );
 }

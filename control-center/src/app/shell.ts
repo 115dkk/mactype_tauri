@@ -56,8 +56,14 @@ export const navEntries: ReadonlyArray<NavEntry> = [
   { id: "diagnostics", view: "diagnostics", labelKey: "nav.diagnostics", icon: Activity, group: "toolsGroup" },
 ];
 
+const groupKeys: Record<NonNullable<NavEntry["group"]>, MessageKey> = {
+  wizardGroup: "nav.wizardGroup",
+  tunerGroup: "nav.tunerGroup",
+  toolsGroup: "nav.toolsGroup",
+};
+
 export function navGroupLabelKey(group: NonNullable<NavEntry["group"]>): MessageKey {
-  return `nav.${group}` as MessageKey;
+  return groupKeys[group];
 }
 
 export function isNavSelected(entry: NavEntry, view: ViewId, profileMode: ProfileMode): boolean {

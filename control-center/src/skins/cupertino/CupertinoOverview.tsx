@@ -2,7 +2,7 @@ import { AlertTriangle, Check, Power } from "lucide-react";
 import type { ShellProps } from "../../app/shell";
 import { eventClock, eventTitle } from "../../features/events/eventText";
 import { useOverviewModel } from "../../features/overview/useOverviewModel";
-import { useI18n, type MessageKey } from "../../i18n/i18n";
+import { useI18n } from "../../i18n/i18n";
 import { CupertinoBadge, CupertinoGroup, CupertinoPage, CupertinoRow, CupertinoSection } from "./CupertinoParts";
 
 export function CupertinoOverview({ shell }: { shell: ShellProps }) {
@@ -21,10 +21,10 @@ export function CupertinoOverview({ shell }: { shell: ShellProps }) {
       <CupertinoGroup dataKind="service">
         <CupertinoRow
           dataKind="hero"
-          description={state === "normal" ? t("overview.heroRunning", { mode: modeText, profile: profileName }) : t(`overview.${state}` as MessageKey)}
+          description={state === "normal" ? t("overview.heroRunning", { mode: modeText, profile: profileName }) : model.stateText}
           hero
           leading={<span className="cupertino-okc" data-tone={state === "normal" ? "ok" : state === "inactive" ? "neutral" : "warn"}>{state === "normal" ? <Check aria-hidden="true" size={16} strokeWidth={3} /> : state === "inactive" ? <Power aria-hidden="true" size={15} strokeWidth={2.4} /> : <AlertTriangle aria-hidden="true" size={15} strokeWidth={2.4} />}</span>}
-          title={t(`overview.${state}Title` as MessageKey)}
+          title={model.stateTitle}
           value={<button className="button secondary" onClick={() => shell.navigation.navigate("execution")} type="button">{t("overview.manageService")}…</button>}
         />
         <CupertinoRow onDisclose={() => shell.navigation.navigate("files")} title={t("overview.activeProfile")} value={<><code>{model.activeProfile ?? t("overview.unknownProfile")}</code>{state === "normal" && <CupertinoBadge>{t("files.inUseBadge")}</CupertinoBadge>}</>} />

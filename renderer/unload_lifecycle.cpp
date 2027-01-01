@@ -13,6 +13,12 @@ std::atomic<HMODULE> g_rendererLease{nullptr};
 std::mutex g_relayMutex;
 std::condition_variable g_relaysIdle;
 unsigned int g_activeRelays = 0;
+std::mutex g_unityMutex;
+std::condition_variable g_unityIdle;
+std::condition_variable g_unityAdmission;
+unsigned int g_activeUnityCalls = 0;
+thread_local unsigned int g_unityDepth = 0;
+bool g_unityDetaching = false;
 
 } // namespace
 
@@ -39,6 +45,37 @@ LONG DetachAfterRelays(LONG (*detach)(), DWORD timeoutMilliseconds)
 	return detach();
 }
 
+UnityTrampolineLease::UnityTrampolineLease() noexcept
+{
+	// FT_Open_Face can re-enter FT_Done_Face while detach waits for the caller.
+	if (g_unityDepth++ != 0)
+		return;
+	std::unique_lock lock(g_unityMutex);
+	g_unityAdmission.wait(lock, [] { return !g_unityDetaching; });
+	++g_activeUnityCalls;
+}
+
+UnityTrampolineLease::~UnityTrampolineLease()
+{
+	if (--g_unityDepth != 0)
+		return;
+	std::lock_guard lock(g_unityMutex);
+	if (--g_activeUnityCalls == 0)
+		g_unityIdle.notify_one();
+}
+
+LONG DetachAfterUnityCalls(LONG (*detach)(), DWORD timeoutMilliseconds)
+{
+	std::unique_lock lock(g_unityMutex);
+	g_unityDetaching = true;
+	bool const idle = g_unityIdle.wait_for(lock, std::chrono::milliseconds(timeoutMilliseconds),
+		[] { return g_activeUnityCalls == 0; });
+	LONG const status = idle ? detach() : ERROR_BUSY;
+	g_unityDetaching = false;
+	g_unityAdmission.notify_all();
+	return status;
+}
+
 RendererProviderDrainTransaction::RendererProviderDrainTransaction(
 	const UnloadProviderAdapter* providers,
 	std::size_t count) noexcept
@@ -49,7 +86,8 @@ RendererProviderDrainTransaction::RendererProviderDrainTransaction(
 	{
 		if (providers[index].prepare == nullptr ||
 			providers[index].abort == nullptr ||
-			providers[index].commit == nullptr)
+			providers[index].commit == nullptr ||
+			providers[index].finish == nullptr)
 			return;
 		providers_[index] = providers[index];
 	}
@@ -164,11 +202,17 @@ bool RendererProviderDrainTransaction::Commit(
 			settled_ = true;
 			return false;
 		}
-		prepared_[index] = false;
 	}
 	settled_ = true;
 	// Dormant providers and retries still have to drain process-wide leases.
-	return HCounter::wait(remaining());
+	if (!HCounter::wait(remaining()))
+		return false;
+	for (std::size_t index = 0; index < count_; ++index)
+	{
+		if (prepared_[index])
+			providers_[index].finish(providers_[index].context);
+	}
+	return true;
 }
 
 bool UnloadAttemptGate::TryBegin() noexcept

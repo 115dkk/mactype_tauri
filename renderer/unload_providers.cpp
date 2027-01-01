@@ -25,9 +25,14 @@ void AbortDirectWrite(void*) noexcept
 	AbortDirectWriteLifecycleStop();
 }
 
-bool CommitDirectWrite(void*, DWORD timeout) noexcept
+bool CommitDirectWrite(void*, DWORD) noexcept
 {
-	return CommitDirectWriteLifecycleStop(timeout);
+	return CommitDirectWriteLifecycleStop();
+}
+
+void FinishDirectWrite(void*) noexcept
+{
+	FinishDirectWriteLifecycleStop();
 }
 
 UnloadProviderPreparation PrepareUnity(void*, DWORD timeout) noexcept
@@ -54,14 +59,19 @@ bool CommitUnity(void*, DWORD timeout) noexcept
 	return CommitUnityFontHookLifecycleStop(timeout);
 }
 
+void FinishUnity(void*) noexcept
+{
+	FinishUnityFontHookLifecycleStop();
+}
+
 } // namespace
 
 RendererProviderDrainTransaction
 MakeProcessRendererProviderDrainTransaction() noexcept
 {
 	const UnloadProviderAdapter providers[] = {
-		{nullptr, PrepareDirectWrite, AbortDirectWrite, CommitDirectWrite},
-		{nullptr, PrepareUnity, AbortUnity, CommitUnity},
+		{nullptr, PrepareDirectWrite, AbortDirectWrite, CommitDirectWrite, FinishDirectWrite},
+		{nullptr, PrepareUnity, AbortUnity, CommitUnity, FinishUnity},
 	};
 	return RendererProviderDrainTransaction(providers, _countof(providers));
 }

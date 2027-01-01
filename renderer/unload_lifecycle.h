@@ -23,6 +23,7 @@ struct UnloadProviderAdapter final
 	UnloadProviderPreparation (*prepare)(void*, DWORD) noexcept = nullptr;
 	void (*abort)(void*) noexcept = nullptr;
 	bool (*commit)(void*, DWORD) noexcept = nullptr;
+	void (*finish)(void*) noexcept = nullptr;
 };
 
 class RendererProviderDrainTransaction final
@@ -68,6 +69,18 @@ private:
 };
 
 LONG DetachAfterRelays(LONG (*detach)(), DWORD timeoutMilliseconds = 3000);
+
+class UnityTrampolineLease final
+{
+public:
+	UnityTrampolineLease() noexcept;
+	~UnityTrampolineLease();
+
+private:
+	HCounter hookLease_;
+};
+
+LONG DetachAfterUnityCalls(LONG (*detach)(), DWORD timeoutMilliseconds);
 
 // Serializes the prepare/commit unload protocol while allowing a failed
 // attempt to publish retry admission again.

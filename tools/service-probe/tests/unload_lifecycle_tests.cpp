@@ -4,6 +4,7 @@
 #include <atomic>
 #include "test_support.h"
 #include <iostream>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -17,6 +18,8 @@ struct FakeProvider final
     unsigned int aborts = 0;
     unsigned int commits = 0;
     bool commitResult = true;
+    unsigned int finishes = 0;
+    std::optional<HCounter> drawing;
 };
 
 renderer::UnloadProviderPreparation PrepareFake(
@@ -35,13 +38,20 @@ void AbortFake(void* context) noexcept
 
 bool CommitFake(void* context, DWORD) noexcept
 {
-    ++static_cast<FakeProvider*>(context)->commits;
-    return static_cast<FakeProvider*>(context)->commitResult;
+    auto& fake = *static_cast<FakeProvider*>(context);
+    ++fake.commits;
+    fake.drawing.reset();
+    return fake.commitResult;
+}
+
+void FinishFake(void* context) noexcept
+{
+    ++static_cast<FakeProvider*>(context)->finishes;
 }
 
 renderer::UnloadProviderAdapter Adapter(FakeProvider& fake)
 {
-    return {&fake, PrepareFake, AbortFake, CommitFake};
+    return {&fake, PrepareFake, AbortFake, CommitFake, FinishFake};
 }
 
 } // namespace
@@ -92,6 +102,40 @@ int main()
     dormant.preparation = renderer::UnloadProviderPreparation::alreadyStopped;
     auto const provider = Adapter(dormant);
     auto const detach = []() -> LONG { return NOERROR; };
+    {
+        renderer::UnityTrampolineLease faceDone;
+        {
+            renderer::UnityTrampolineLease nested;
+        }
+        Require(renderer::DetachAfterUnityCalls(detach, 0) == ERROR_BUSY,
+            "the paired face must still be able to use the copied trampoline");
+    }
+    {
+        HCounter otherProvider;
+        Require(renderer::DetachAfterUnityCalls(detach, 0) == NOERROR,
+            "Unity detach must ignore other providers after the last Unity call");
+    }
+    for (bool reverse : {false, true}) {
+        FakeProvider directWrite;
+        FakeProvider unity;
+        providers = {Adapter(directWrite), Adapter(unity)};
+        if (reverse)
+            std::swap(providers[0], providers[1]);
+        directWrite.drawing.emplace();
+        unity.drawing.emplace();
+        {
+            HCounter inFlight;
+            renderer::RendererProviderDrainTransaction drain(providers.data(), providers.size());
+            Require(drain.Prepare() && !drain.Commit(0) &&
+                directWrite.commits == 1 && unity.commits == 1 &&
+                directWrite.finishes == 0 && unity.finishes == 0,
+                "both providers must detach before the shared drain and keep their resources");
+        }
+        renderer::RendererProviderDrainTransaction finish(providers.data(), providers.size());
+        Require(finish.Prepare() && finish.Commit(0) &&
+            directWrite.finishes == 1 && unity.finishes == 1,
+            "retry must release both providers after the last lease exits");
+    }
     {
         HCounter gdiLease;
         renderer::RendererProviderDrainTransaction drain(&provider, 1);

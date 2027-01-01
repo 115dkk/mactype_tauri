@@ -35,5 +35,6 @@ void WaitForDirectWriteHooksSettled(DWORD timeoutMs);
 DirectWriteLifecycleStopPreparation PrepareDirectWriteLifecycleStop(
 	DWORD timeoutMilliseconds = 3000);
 void AbortDirectWriteLifecycleStop();
-bool CommitDirectWriteLifecycleStop(DWORD timeoutMilliseconds = 3000);
+bool CommitDirectWriteLifecycleStop();
+void FinishDirectWriteLifecycleStop();
 bool RestoreDirectWriteVtableHooks(DWORD timeoutMilliseconds = 3000);

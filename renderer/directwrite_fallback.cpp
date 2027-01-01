@@ -789,6 +789,8 @@ bool HookDirectWriteSystemFallback(
 		}
 		{
 			std::scoped_lock lock(RegistryMutex());
+			if (coordinator.phase() == renderer::RuntimePhase::stopping)
+				return false;
 			FallbackVtableHooks& fallbackHooks = GetOrAddVtable(fallbackVtable);
 			bool const baseWasPatched = fallbackHooks.mapCharactersPatched;
 			patched = PatchMethod(
@@ -825,9 +827,10 @@ bool HookDirectWriteSystemFallback(
 	}
 }
 
-void RestoreDirectWriteFallbackVtableHooks() noexcept
+bool RestoreDirectWriteFallbackVtableHooks() noexcept
 {
 	std::scoped_lock lock(RegistryMutex());
+	bool restored = true;
 	for (FallbackVtableHooks& hooks : VtableRegistry())
 	{
 		RestoreMethod(
@@ -838,7 +841,10 @@ void RestoreDirectWriteFallbackVtableHooks() noexcept
 			hooks, kFallbackMapCharactersSlot,
 			&IMPL_Fallback_MapCharacters, hooks.mapCharacters,
 			hooks.mapCharactersPatched);
+		if (hooks.mapCharactersPatched || hooks.mapCharacters1Patched)
+			restored = false;
 	}
+	return restored;
 }
 
 void ClearDirectWriteFallbackSources() noexcept

@@ -2,7 +2,7 @@
 
 #include "dll.h"
 #include "generated_unity_anticheat_catalog.h"
-#include "hookCounter.h"
+#include "unload_lifecycle.h"
 #include "hook_lifecycle.h"
 #include "profile_runtime.h"
 #include "renderer_raii.h"
@@ -62,6 +62,7 @@ struct UnityLifecycleState final
 	std::atomic<bool> operational{false};
 	UnityLifecyclePhase phase = UnityLifecyclePhase::dormant;
 	UnityLifecyclePhase phaseBeforeStop = UnityLifecyclePhase::dormant;
+	bool commitStarted = false;
 	renderer::unity::RenderAbi abi = renderer::unity::RenderAbi::publicRender;
 	PublicRenderFunction publicRender = nullptr;
 	InternalRenderFunction internalRender = nullptr;
@@ -496,7 +497,7 @@ FT_Face ReplaceCharacterLookupFace(
 
 FT_Error HookFaceDone(FT_Face face) noexcept
 {
-	HCounter callbackLease;
+	renderer::UnityTrampolineLease callbackLease;
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	FaceDoneFunction const original = lifecycle.faceDone;
 	if (original == nullptr)
@@ -538,7 +539,7 @@ void ClearFaceReplacementCache(UnityLifecycleState& lifecycle) noexcept
 
 void HookFontCatalogLoad(void* entry) noexcept
 {
-	HCounter callbackLease;
+	renderer::UnityTrampolineLease callbackLease;
 	FontCatalogLoadFunction const original =
 		ProcessUnityLifecycle().fontCatalogLoad;
 	if (original == nullptr)
@@ -591,7 +592,7 @@ FT_Error __fastcall HookFaceOpen(
 	FT_Face* face,
 	FT_Bool testMacFonts) noexcept
 {
-	HCounter callbackLease;
+	renderer::UnityTrampolineLease callbackLease;
 	FaceOpenFunction const original = ProcessUnityLifecycle().faceOpen;
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
@@ -654,7 +655,7 @@ int HookTextCoreFontLoad(
 	int pointSize,
 	int faceIndex) noexcept
 {
-	HCounter callbackLease;
+	renderer::UnityTrampolineLease callbackLease;
 	TextCoreFontLoadFunction const original = ProcessUnityLifecycle().fontLoad;
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
@@ -700,7 +701,7 @@ FT_Face HookLegacyCharacterLookup(
 	const void* fallbackFonts,
 	unsigned int character) noexcept
 {
-	HCounter callbackLease;
+	renderer::UnityTrampolineLease callbackLease;
 	LegacyCharacterLookupFunction const original =
 		ProcessUnityLifecycle().characterLookup;
 	if (original == nullptr)
@@ -753,7 +754,7 @@ FT_Face HookLegacyOsFaceResolver(
 	void* dynamicFontData,
 	const void* fontRef) noexcept
 {
-	HCounter callbackLease;
+	renderer::UnityTrampolineLease callbackLease;
 	LegacyOsFaceResolverFunction const original =
 		ProcessUnityLifecycle().osFaceResolver;
 	if (original == nullptr)
@@ -805,7 +806,7 @@ bool IsKoreanCharacter(FT_ULong character) noexcept
 
 FT_UInt HookFreeTypeCharIndex(FT_Face face, FT_ULong character) noexcept
 {
-	HCounter callbackLease;
+	renderer::UnityTrampolineLease callbackLease;
 	FreeTypeCharIndexFunction const original =
 		ProcessUnityLifecycle().freeTypeCharIndex;
 	if (original == nullptr)
@@ -879,7 +880,7 @@ void RecordRenderEvidence(FT_Error result, FT_GlyphSlot slot) noexcept
 
 FT_Error HookPublicRender(FT_GlyphSlot slot, FT_Render_Mode mode) noexcept
 {
-	HCounter callbackLease;
+	renderer::UnityTrampolineLease callbackLease;
 	PublicRenderFunction const original = ProcessUnityLifecycle().publicRender;
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
@@ -896,7 +897,7 @@ FT_Error __fastcall HookInternalRender(
 	FT_Render_Mode mode,
 	const FT_Vector* origin) noexcept
 {
-	HCounter callbackLease;
+	renderer::UnityTrampolineLease callbackLease;
 	InternalRenderFunction const original = ProcessUnityLifecycle().internalRender;
 	if (original == nullptr)
 		return 0x06; // FT_Err_Invalid_Argument
@@ -1401,7 +1402,7 @@ void AbortUnityFontHookLifecycleStop()
 {
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	std::scoped_lock lock(lifecycle.mutex);
-	if (lifecycle.phase != UnityLifecyclePhase::stopping)
+	if (lifecycle.phase != UnityLifecyclePhase::stopping || lifecycle.commitStarted)
 		return;
 	bool workerStillRunning = false;
 	if (lifecycle.startupWorker &&
@@ -1424,16 +1425,9 @@ void AbortUnityFontHookLifecycleStop()
 	lifecycle.phaseBeforeStop = UnityLifecyclePhase::dormant;
 }
 
-bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds)
+static LONG DetachUnityHooks()
 {
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
-	{
-		std::scoped_lock lock(lifecycle.mutex);
-		if (lifecycle.phase != UnityLifecyclePhase::stopping)
-			return lifecycle.phase == UnityLifecyclePhase::dormant ||
-				lifecycle.phase == UnityLifecyclePhase::stopped;
-	}
-
 	LONG status = NOERROR;
 	if (lifecycle.renderAttached)
 	{
@@ -1480,19 +1474,29 @@ bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds)
 		else
 			transaction.Commit();
 	}
-	if (status != NOERROR)
-		return false;
-	lifecycle.renderAttached = false;
-	if (!HCounter::wait(timeoutMilliseconds))
-		return false;
+	if (status == NOERROR)
+		lifecycle.renderAttached = false;
+	return status;
+}
+
+bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds)
+{
+	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
+	{
+		std::scoped_lock lock(lifecycle.mutex);
+		if (lifecycle.phase != UnityLifecyclePhase::stopping)
+			return lifecycle.phase == UnityLifecyclePhase::dormant ||
+				lifecycle.phase == UnityLifecyclePhase::stopped;
+		lifecycle.commitStarted = true;
+	}
+	return !lifecycle.renderAttached ||
+		renderer::DetachAfterUnityCalls(DetachUnityHooks, timeoutMilliseconds) == NOERROR;
+}
+
+void FinishUnityFontHookLifecycleStop()
+{
+	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	ClearFaceReplacementCache(lifecycle);
-	lifecycle.faceOpenAttached = false;
-	lifecycle.faceDoneAttached = false;
-	lifecycle.fontLoadAttached = false;
-	lifecycle.characterLookupAttached = false;
-	lifecycle.osFaceResolverAttached = false;
-	lifecycle.freeTypeCharIndexAttached = false;
-	lifecycle.fontCatalogLoadAttached = false;
 
 	std::scoped_lock lock(lifecycle.mutex);
 	lifecycle.startupWorker.reset();
@@ -1518,8 +1522,8 @@ bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds)
 		std::memory_order_release);
 	lifecycle.stopping.store(false, std::memory_order_release);
 	lifecycle.phase = UnityLifecyclePhase::stopped;
+	lifecycle.commitStarted = false;
 	lifecycle.phaseBeforeStop = UnityLifecyclePhase::dormant;
 	lifecycle.startupSucceeded = false;
 	lifecycle.operational.store(false, std::memory_order_release);
-	return true;
 }

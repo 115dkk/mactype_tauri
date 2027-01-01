@@ -1808,6 +1808,8 @@ bool PatchFactoryAliasVtables(
 		return false;
 
 	std::scoped_lock lock(GetFactoryAliasVtableMutex());
+	if (renderer::ProcessHookCoordinator().phase() == renderer::RuntimePhase::stopping)
+		return false;
 	GetOrAddFactoryAliasVtable(factoryVtable);
 	GetOrAddFactoryAliasVtable(factory3Vtable);
 	if (factory6Vtable != nullptr)
@@ -2127,7 +2129,7 @@ bool CaptureFactoryAliasSource(IDWriteFactory* factory)
 	return fallbackHooked;
 }
 
-void RestoreFactoryAliasVtables() noexcept
+bool RestoreFactoryAliasVtables() noexcept
 {
 	std::scoped_lock lock(GetFactoryAliasVtableMutex());
 	std::vector<FactoryAliasVtableHooks>& registry =
@@ -2181,6 +2183,15 @@ void RestoreFactoryAliasVtables() noexcept
 			&IMPL_Factory_GetSystemFontCollection,
 			hooks.getSystemFontCollection,
 			hooks.getSystemFontCollectionPatched);
+	for (auto const& hooks : registry)
+	{
+		if (hooks.getSystemFontCollectionPatched || hooks.getSystemFontSetPatched ||
+			hooks.getModernSystemFontCollectionPatched || hooks.getSystemFontSet1Patched ||
+			hooks.getSystemFontCollection2Patched || hooks.getSystemFontSet2Patched ||
+			hooks.getSystemFontCollection3Patched)
+			return false;
+	}
+	return true;
 }
 
 void ClearFactoryAliasSources() noexcept
@@ -2355,6 +2366,7 @@ struct DirectWriteLifecycleState
 	std::atomic<bool> stopping{false};
 	DirectWriteLifecyclePhase phase = DirectWriteLifecyclePhase::dormant;
 	DirectWriteLifecyclePhase phaseBeforeStop = DirectWriteLifecyclePhase::dormant;
+	bool commitStarted = false;
 	bool startupSucceeded = false;
 };
 
@@ -2862,7 +2874,7 @@ void AbortDirectWriteLifecycleStop()
 	bool shouldResumeStartupWatch = false;
 	{
 		std::scoped_lock lock(lifecycle.stateMutex);
-		if (lifecycle.phase != DirectWriteLifecyclePhase::stopping)
+		if (lifecycle.phase != DirectWriteLifecyclePhase::stopping || lifecycle.commitStarted)
 			return;
 		bool startupFinished = false;
 		if (lifecycle.startupWorker &&
@@ -2897,7 +2909,15 @@ void AbortDirectWriteLifecycleStop()
 		ScheduleExistingDirectWriteFactoryHook();
 }
 
-bool CommitDirectWriteLifecycleStop(DWORD timeoutMilliseconds)
+static bool DetachDirectWriteVtables()
+{
+	bool const restored = RestoreDirectWriteFallbackVtableHooks();
+	return RestoreFactoryAliasVtables() && restored;
+}
+
+static void ClearDirectWriteSources();
+
+bool CommitDirectWriteLifecycleStop()
 {
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
 	{
@@ -2905,10 +2925,15 @@ bool CommitDirectWriteLifecycleStop(DWORD timeoutMilliseconds)
 		if (lifecycle.phase != DirectWriteLifecyclePhase::stopping)
 			return lifecycle.phase == DirectWriteLifecyclePhase::stopped ||
 				lifecycle.phase == DirectWriteLifecyclePhase::dormant;
+		lifecycle.commitStarted = true;
 	}
-	if (!RestoreDirectWriteVtableHooks(timeoutMilliseconds))
-		return false;
-	directwrite_alias::ClearCache();
+	return DetachDirectWriteVtables();
+}
+
+void FinishDirectWriteLifecycleStop()
+{
+	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
+	ClearDirectWriteSources();
 	{
 		DirectWriteDiagnosticLock lock;
 		lifecycle.diagnosticEvents.clear();
@@ -2923,9 +2948,9 @@ bool CommitDirectWriteLifecycleStop(DWORD timeoutMilliseconds)
 	lifecycle.d2d1.reset();
 	lifecycle.dwriteCoreWorkerScheduled.store(false, std::memory_order_release);
 	lifecycle.phase = DirectWriteLifecyclePhase::stopped;
+	lifecycle.commitStarted = false;
 	lifecycle.phaseBeforeStop = DirectWriteLifecyclePhase::dormant;
 	lifecycle.startupSucceeded = false;
-	return true;
 }
 
 static renderer_raii::BorrowedModule PinOrLoadRendererModule(
@@ -3748,16 +3773,19 @@ HRESULT WINAPI IMPL_CreateTextFormat(
 		textFormat);
 }
 
-bool RestoreDirectWriteVtableHooks(DWORD timeoutMilliseconds)
+static void ClearDirectWriteSources()
 {
-	if (!HCounter::wait(timeoutMilliseconds))
-		return false;
-	RestoreDirectWriteFallbackVtableHooks();
-	RestoreFactoryAliasVtables();
 	ClearDirectWriteFallbackSources();
 	ClearFactoryAliasSources();
 	ClearFactoryFamilyTranslations();
 	directwrite_alias::ClearCache();
+}
+
+bool RestoreDirectWriteVtableHooks(DWORD timeoutMilliseconds)
+{
+	if (!HCounter::wait(timeoutMilliseconds) || !DetachDirectWriteVtables())
+		return false;
+	ClearDirectWriteSources();
 	return true;
 }
 

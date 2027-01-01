@@ -116,6 +116,32 @@ export interface ExecutionViewModel {
   canRemoveLegacy: boolean;
 }
 
+const healthKeys: Record<SystemServiceStatus["health"], MessageKey> = {
+  unknown: "execution.health.unknown",
+  initializing: "execution.health.initializing",
+  ready: "execution.health.ready",
+  degraded: "execution.health.degraded",
+  failed: "execution.health.failed",
+};
+
+const installationKeys: Record<SystemServiceStatus["installation"], MessageKey> = {
+  absent: "execution.installation.absent",
+  current: "execution.installation.current",
+  outdated: "execution.installation.outdated",
+  invalid: "execution.installation.invalid",
+  inaccessible: "execution.installation.inaccessible",
+  "delete-pending": "execution.installation.delete-pending",
+};
+
+const runtimeKeys: Record<SystemServiceStatus["runtime"], MessageKey> = {
+  stopped: "execution.serviceState.stopped",
+  "start-pending": "execution.serviceState.start-pending",
+  running: "execution.serviceState.running",
+  "stop-pending": "execution.serviceState.stop-pending",
+  paused: "execution.serviceState.paused",
+  unknown: "execution.serviceState.unknown",
+};
+
 function projectServiceStatusLine(service: SystemServiceStatus): ServiceStatusLine {
   // A stopped service reports no live health. Only a persisted failure or
   // degradation record is worth repeating; anything else would read as a
@@ -126,17 +152,16 @@ function projectServiceStatusLine(service: SystemServiceStatus): ServiceStatusLi
       : service.health === "degraded"
         ? "execution.health.degradedStopped"
         : null
-    : `execution.health.${service.health}` as MessageKey;
+    : healthKeys[service.health];
   return {
-    installationKey: `execution.installation.${service.installation}` as MessageKey,
-    runtimeKey: `execution.serviceState.${service.runtime}` as MessageKey,
+    installationKey: installationKeys[service.installation],
+    runtimeKey: runtimeKeys[service.runtime],
     healthKey,
   };
 }
 
 function projectProfileIndicator(
   status: ExecutionStatus | null,
-  profileMatches: boolean,
 ): ProfileIndicator {
   const service = status?.systemService;
   if (service?.runtime === "stopped") {
@@ -144,17 +169,12 @@ function projectProfileIndicator(
     // would blame a profile for a state the user chose.
     return { kind: "service-off", labelKey: "execution.profileServiceOff" };
   }
-  if (profileMatches) {
-    return { kind: "matched", labelKey: "execution.profileMatched" };
+  if (service?.runtime !== "running" || !status?.expectedProfileDigest || !service.activeProfileDigest) {
+    return { kind: "unverified", labelKey: "execution.profileUnverified" };
   }
-  const mismatch = Boolean(
-    status?.expectedProfileDigest
-      && service?.activeProfileDigest
-      && service.activeProfileDigest !== status.expectedProfileDigest,
-  );
-  return mismatch
+  return service.activeProfileDigest !== status.expectedProfileDigest
     ? { kind: "mismatch", labelKey: "execution.profileMismatch" }
-    : { kind: "unverified", labelKey: "execution.profileUnverified" };
+    : { kind: "matched", labelKey: "execution.profileMatched" };
 }
 
 function projectServicePackageNotice(status: ExecutionStatus | null): ServicePackageNotice | null {
@@ -196,6 +216,8 @@ function projectServiceWarnings(service: SystemServiceStatus | undefined): Reado
 function projectServiceSummary(
   status: ExecutionStatus | null,
   serviceBusy: string | null,
+  profileMismatch: boolean,
+  legacyTrayConflict: boolean,
   serviceWarnings: ReadonlyArray<ServiceSummaryNotice>,
   canInstall: boolean,
   canStart: boolean,
@@ -206,13 +228,7 @@ function projectServiceSummary(
 ): ServiceSummary {
   const service = status?.systemService;
   const idle = serviceBusy === null;
-  const legacyTrayConflict = Boolean(status && status.legacyTray.conflict !== "clear");
   const legacyBlocksActivation = legacyServiceBlocksActivation(status?.legacyMacTray);
-  const profileMismatch = Boolean(
-    status?.expectedProfileDigest
-      && service?.activeProfileDigest
-      && service.activeProfileDigest !== status.expectedProfileDigest,
-  );
   const foreignService = serviceWarnings.some((warning) => warning.kind === "foreign-service") || service?.installation === "invalid";
   const inaccessibleService = service?.installation === "inaccessible";
   const driftedService = service?.backend === "open-source" && serviceWarnings.some((warning) => warning.kind === "configuration-drift");
@@ -251,7 +267,7 @@ function projectServiceSummary(
     statusKey = "execution.serviceState.stopped";
     tone = "neutral";
   } else if (service) {
-    statusKey = `execution.serviceState.${service.runtime}` as MessageKey;
+    statusKey = runtimeKeys[service.runtime];
   }
 
   let notice: ServiceSummaryNotice | null = null;
@@ -519,22 +535,17 @@ function projectLegacyMigrationMode(legacy: LegacyMacTrayStatus | null | undefin
 function projectSystemInjectionAction(
   status: ExecutionStatus | null,
   serviceBusy: string | null,
-  profileMatches: boolean,
+  profileIndicator: ProfileIndicator,
+  legacyTrayConflict: boolean,
 ): SystemInjectionPrimaryAction {
   const service = status?.systemService;
   const running = service?.runtime === "running";
-  const profileMismatch = Boolean(
-    status?.expectedProfileDigest
-      && service?.activeProfileDigest
-      && service.activeProfileDigest !== status.expectedProfileDigest,
-  );
-  const legacyTrayConflict = Boolean(status && status.legacyTray.conflict !== "clear");
   const legacyBlocksActivation = legacyServiceBlocksActivation(status?.legacyMacTray);
   const verifiedActive = Boolean(
     status?.systemInjectionActive
       && running
       && service?.health === "ready"
-      && profileMatches
+      && profileIndicator.kind === "matched"
       && !status.registryModeDetected
       && !legacyTrayConflict
       && !legacyBlocksActivation,
@@ -545,7 +556,7 @@ function projectSystemInjectionAction(
   else if (running && legacyTrayConflict) state = "running-legacy-tray-conflict";
   else if (running && status.registryModeDetected) state = "running-appinit-conflict";
   else if (verifiedActive) state = "active";
-  else if (running && profileMismatch) state = "running-profile-mismatch";
+  else if (profileIndicator.kind === "mismatch") state = "running-profile-mismatch";
   else if (running) state = "running-unverified";
   else if (legacyBlocksActivation) state = "legacy-service-migrate";
   else if (service?.runtime === "stopped") state = "inactive";
@@ -560,7 +571,7 @@ function projectSystemInjectionAction(
         ? service?.canStop
         : service?.runtime === "stopped"
           && status.systemModesSupported
-          && status.legacyTray.conflict === "clear"
+          && !legacyTrayConflict
           && !legacyBlocksActivation),
   );
 
@@ -596,10 +607,8 @@ export function projectExecutionView(
   const idle = serviceBusy === null;
   const legacyTrayConflict = Boolean(status && status.legacyTray.conflict !== "clear");
   const legacyBlocksActivation = legacyServiceBlocksActivation(legacy);
-  const profileMatches = Boolean(
-    status?.expectedProfileDigest
-      && service?.activeProfileDigest === status.expectedProfileDigest,
-  );
+  const profileIndicator = projectProfileIndicator(status);
+  const profileMatches = profileIndicator.kind === "matched";
   const legacyMigrationComplete = Boolean(
     status?.systemInjectionActive
       && service?.backend === "open-source"
@@ -613,7 +622,8 @@ export function projectExecutionView(
   );
 
   const canInstall = Boolean(idle && !legacyTrayConflict && !legacyBlocksActivation && service?.canInstall);
-  const canStart = Boolean(idle && !legacyTrayConflict && !legacyBlocksActivation && service?.canStart);
+  const canStart = Boolean(idle && !legacyTrayConflict && !legacyBlocksActivation
+    && service?.installation === "current" && service.runtime === "stopped" && service.canStart);
   const canUpgrade = Boolean(idle && !legacyTrayConflict && service?.canUpgrade);
   const canRepair = Boolean(idle && !legacyTrayConflict && service?.canRepair);
   const canRemove = Boolean(idle && !legacyTrayConflict && service?.canRemove);
@@ -622,7 +632,7 @@ export function projectExecutionView(
   );
 
   const serviceWarnings = projectServiceWarnings(service);
-  const systemInjectionAction = projectSystemInjectionAction(status, serviceBusy, profileMatches);
+  const systemInjectionAction = projectSystemInjectionAction(status, serviceBusy, profileIndicator, legacyTrayConflict);
 
   return {
     status,
@@ -638,7 +648,7 @@ export function projectExecutionView(
       : service?.runtime === "stopped"
         ? "inactive"
         : "problem",
-    profileIndicator: projectProfileIndicator(status, profileMatches),
+    profileIndicator,
     serviceStatusLine: service ? projectServiceStatusLine(service) : null,
     serviceNeedsUpgrade: service?.installation === "outdated",
     serviceNeedsRepair: (service?.installation === "current" && service.health === "failed")
@@ -647,6 +657,8 @@ export function projectExecutionView(
     serviceSummary: projectServiceSummary(
       status,
       serviceBusy,
+      profileIndicator.kind === "mismatch",
+      legacyTrayConflict,
       serviceWarnings,
       canInstall,
       canStart,

@@ -6,6 +6,8 @@ The x64 Tauri process never loads `MacType.dll`. It owns profile files, validati
 
 `MachineIntegration` is the deep module behind the frontend system-integration seam. Its frontend adapter produces `ExecutionViewModel`; SCM flags, protected storage, migration receipts, helpers, and registry inspection remain implementation details. **신식 서비스** means the open-source `MacTypeControlCenter` runtime. **레거시 서비스** means the original `MacType` service hosted by `MacTray.exe`; it is a migration subject and fallback only.
 
+`useExecutionOwner` shares one ExecutionStatus snapshot across the shell, coalescing concurrent reads and superseding pending reads after a mutation. `projectExecutionView` owns the running-profile comparison, start eligibility, service package notice, foreign and configuration-drift warnings, active profile display name and overview state.
+
 ## Preview boundary
 
 The parent starts the Helper directly with `std::process::Command`, redirected stdin/stdout/stderr, and no shell. MTPC v1 frames have fixed little-endian headers and bounded JSON/PNG lengths. A reader thread consumes responses while stderr is retained in a 100-line diagnostic buffer. Requests time out after two seconds; the parent terminates and restarts the Helper once before returning an error.
@@ -41,6 +43,8 @@ The React frontend owns ten complete runtime catalogs: Korean, English, Simplifi
 Changing the language updates visible text, the document title, accessibility labels, the HTML language and direction, and the native Tauri tray menu without restarting. Arabic sets native right-to-left document direction and direction-aware navigation and editor borders. CI requires exact catalog key and placeholder parity, coverage for all generated settings, native tray-menu tests, and real browser rendering of every view, viewport, and locale.
 
 ## Execution boundary
+
+The Windows packaging job builds two Release executables. Only the window and hidden-tray smoke tests use `artifacts/ci-smoke/mactype-control-center.exe`, built with the opt-in Cargo feature `ci-smoke`. It registers four `ci_*` commands and accepts `MACTYPE_CI_SMOKE_FILE` to run against a disposable installation, skip machine publication on profile designation and report frontend readiness before exiting. The subsequent ordinary build ignores that variable and omits the four commands. Single-instance testing, the installer and the integration/developer bundle use that ordinary build. Hosted teardown and window-move probes also use ordinary builds: `--ci-view` selects an initial page without enabling smoke behaviour.
 
 The open Tauri executable owns the notification icon and close-to-tray lifecycle. Its optional login startup entry is user-scoped. The GUI remains `asInvoker`; machine mutation is isolated in a one-shot fixed-verb broker dispatched before Tauri starts. AppInit registry mode remains read-only in normal UI flows. Manual mode invokes the public `MacLoader.exe` directly with an executable path and argument vector; no shell string is accepted.
 

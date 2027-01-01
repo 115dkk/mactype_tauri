@@ -70,7 +70,6 @@ pub fn run() {
             execution::list_manual_launch_candidates,
             execution::designate_open_profile,
             execution::republish_run_profile,
-            execution::activate_system_injection,
             execution::register_session_target,
             execution::remove_session_target,
             execution::launch_registered_targets,
@@ -96,9 +95,13 @@ pub fn run() {
             preview::render_profile_preview,
             preview::set_native_preview,
             preview::preview_diagnostics,
+            #[cfg(feature = "ci-smoke")]
             preview::ci_force_preview_crash,
+            #[cfg(feature = "ci-smoke")]
             profile::ci_verify_profile_workflow,
+            #[cfg(feature = "ci-smoke")]
             execution::ci_verify_injection_workflow,
+            #[cfg(feature = "ci-smoke")]
             app::ci_verify_tray_mode,
             app::frontend_ready,
             app::frontend_failed

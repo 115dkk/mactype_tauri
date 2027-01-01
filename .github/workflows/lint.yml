@@ -25,24 +25,54 @@ jobs:
       - working-directory: control-center
         run: pnpm install --frozen-lockfile
       - working-directory: control-center
-        run: pnpm generate:settings
-      - name: Generate the native preview contract
+        run: pnpm generate:settings --check
+      - name: Check the native preview contract
         working-directory: control-center
-        run: pnpm generate:native-preview
+        run: pnpm generate:native-preview --check
       - working-directory: control-center
         run: pnpm test:i18n
+      - run: node scripts/ci/Test-EventCatalog.mjs
       - working-directory: control-center
         run: pnpm test:i18n-experiment
       - working-directory: control-center
         run: pnpm test:settings
-      - name: Verify generated settings sources are committed
-        run: git diff --exit-code -- control-center/src/generated/settings.ts control-center/src/generated/nativePreview.ts control-center/src-tauri/src/generated_settings.rs preview-helper/include/generated_settings.h preview-helper/include/generated_native_preview.h
       - name: Verify the preview helper protocol contract
         run: node scripts/ci/Test-PreviewProtocolDrift.mjs
       - working-directory: control-center
         run: pnpm lint
       - working-directory: control-center
+        run: pnpm test:unit
+      - working-directory: control-center
         run: pnpm build
+
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.99.0'
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.7.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install the advisory scanner
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      # Advisories that affect only other operating systems are left out. The one
+      # recorded exception is proved unreachable by Test-RustAdvisoryScope.ps1.
+      - name: Scan Rust advisories
+        run: |
+          set -euo pipefail
+          mapfile -t ignored < <(jq -r '.exceptions[] | "--ignore", .advisory' security/rust-advisory-exceptions.json)
+          for lock in service-runtime/Cargo.lock control-center/src-tauri/Cargo.lock; do
+            cargo audit --file "$lock" --target-os windows --deny unsound "${ignored[@]}"
+          done
+      - name: Scan shipped npm advisories
+        working-directory: control-center
+        run: pnpm audit --prod
 
   rust:
     runs-on: windows-2022
@@ -70,6 +100,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test --all-targets
+      - run: cargo test --all-targets --features ci-smoke
 
   service-runtime-msrv:
     runs-on: windows-2022

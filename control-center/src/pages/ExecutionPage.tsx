@@ -1,12 +1,28 @@
 import { AlertTriangle, Check, ChevronDown, FileClock, FileCode2, FolderOpen, ListChecks, LogOut, Play, Power, PowerOff, RefreshCw, ServerCog, ShieldAlert, Trash2, Upload, UserPlus, Wrench } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
-import type { ExecutionStatus, ManualLaunchCandidate, SystemServiceAction } from "../app/model";
-import { projectExecutionView } from "../app/executionViewModel";
+import type { ManualLaunchCandidate, SystemServiceAction } from "../app/model";
+import { projectExecutionView, type ServiceSummaryNoticeKind } from "../app/executionViewModel";
+import { useExecutionStatus } from "../app/useExecutionStatus";
 import { operationErrorMessage } from "../app/operationError";
 import { runtime } from "../app/runtimeAdapter";
 import { useI18n } from "../i18n/i18n";
 
 type LegacyMigrationAction = Extract<SystemServiceAction, "migrate-from-legacy" | "migrate-from-legacy-on-restart">;
+
+const noticeIcons = {
+  "appinit-conflict": ShieldAlert,
+  "configuration-drift": Wrench,
+  "foreign-service": ShieldAlert,
+  "legacy-service": AlertTriangle,
+  "legacy-service-foreign": ShieldAlert,
+  "legacy-service-uncertain": AlertTriangle,
+  migration: Upload,
+  "profile-mismatch": FileClock,
+  repair: Wrench,
+  "removal-pending": Trash2,
+  "restart-pending": RefreshCw,
+  upgrade: Upload,
+} satisfies Record<ServiceSummaryNoticeKind, typeof ShieldAlert>;
 
 function isLegacyMigration(action: string | null): action is LegacyMigrationAction {
   return action === "migrate-from-legacy" || action === "migrate-from-legacy-on-restart";
@@ -14,7 +30,7 @@ function isLegacyMigration(action: string | null): action is LegacyMigrationActi
 
 export function ExecutionPage({ ciSmoke = false, onReady }: { ciSmoke?: boolean; onReady?: () => void }) {
   const { t } = useI18n();
-  const [status, setStatus] = useState<ExecutionStatus | null>(null);
+  const { status, setStatus, load } = useExecutionStatus();
   const [target, setTarget] = useState("");
   const [argumentsText, setArgumentsText] = useState("");
   const [candidates, setCandidates] = useState<ReadonlyArray<ManualLaunchCandidate> | null>(null);
@@ -35,8 +51,7 @@ export function ExecutionPage({ ciSmoke = false, onReady }: { ciSmoke?: boolean;
 
   const refresh = useCallback(async () => {
     try {
-      const nextStatus = await runtime().loadExecutionStatus();
-      setStatus(nextStatus);
+      const nextStatus = await load();
       setError(null);
       if (ciSmoke) {
         if (!nextStatus.injectionReady || !nextStatus.activeProfile) {
@@ -50,7 +65,7 @@ export function ExecutionPage({ ciSmoke = false, onReady }: { ciSmoke?: boolean;
       setError(message);
       if (ciSmoke) void runtime().reportFrontendFailure("execution", message).catch(() => undefined);
     }
-  }, [ciSmoke, onReady]);
+  }, [ciSmoke, load, onReady]);
 
   useEffect(() => {
     void refresh();
@@ -285,6 +300,7 @@ export function ExecutionPage({ ciSmoke = false, onReady }: { ciSmoke?: boolean;
   const legacyMigrationMode = executionView.legacyMigrationMode;
   const legacyTrayResolution = executionView.legacyTrayResolution;
   const serviceSummary = executionView.serviceSummary;
+  const NoticeIcon = serviceSummary.notice && noticeIcons[serviceSummary.notice.kind];
   const serviceStatusLine = executionView.serviceStatusLine;
   const profileIndicator = executionView.profileIndicator;
   const serviceStateText = serviceStatusLine
@@ -359,9 +375,9 @@ export function ExecutionPage({ ciSmoke = false, onReady }: { ciSmoke?: boolean;
           </div>
         ) : (
           <>
-            {serviceSummary.notice && (
+            {serviceSummary.notice && NoticeIcon && (
               <div className="service-summary-notice" data-kind={serviceSummary.notice.kind} data-prominent-exception>
-                {serviceSummary.notice.kind === "repair" ? <Wrench aria-hidden="true" size={19} /> : <ShieldAlert aria-hidden="true" size={19} />}
+                <NoticeIcon aria-hidden="true" size={19} />
                 <div className="service-summary-notice-copy">
                   <strong>{t(serviceSummary.notice.titleKey)}</strong>
                   {serviceSummary.notice.descriptionKey && <p>{t(serviceSummary.notice.descriptionKey)}</p>}

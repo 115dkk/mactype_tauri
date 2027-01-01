@@ -28,6 +28,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'lib\OpenServiceTestSupport.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'lib\OpenServiceAclFixture.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'lib\OpenServiceStandardUser.psm1') -Force
 
 $serviceName = 'MacTypeControlCenterTest'
 $productionServiceName = 'MacTypeControlCenter'
@@ -240,9 +241,19 @@ function Assert-GenerationBoundMarkerTelemetry(
     }
 }
 
+# Any process may create these two names before setup and the service do.
+function Start-NameSquatter {
+    $user = Start-OpenServiceStandardUser
+    Invoke-OpenServiceStandardUser -User $user -Command 'hold-mutex Global\MacTypeControlCenter.Setup.v1' -Expect 'holding'
+    Invoke-OpenServiceStandardUser -User $user -Command 'hold-pipe MacTypeControlCenterTest.health.v1' -Expect 'holding'
+    return $user
+}
+
 $installationAttempted = $false
 $leaveInstalled = $false
+$standardUser = $null
 try {
+    $standardUser = Start-NameSquatter
     $installationAttempted = $true
     $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'install'
 
@@ -306,6 +317,21 @@ try {
     if ((Get-Service -Name $serviceName).Status -ne 'Running') { throw "$serviceName did not reach SCM Running after its Ready handshake." }
     Assert-PersistedReadyHealth -ExpectedDigest $digestA -Phase 'initial start'
 
+    $protectedPipes = 'ProtectedPrefix\Administrators\MacTypeControlCenterTest'
+    $fallbackHealth = Invoke-OpenServiceStandardUser -User $standardUser `
+        -Command "read $protectedPipes.health.v1"
+    if ($fallbackHealth -notlike '{*') { throw "A standard user could not read the fallback health pipe: $fallbackHealth" }
+    $fallbackHealth = $fallbackHealth | ConvertFrom-Json
+    if ($fallbackHealth.health -cne 'ready' -or
+        $fallbackHealth.activeProfileDigest -cne "sha256:$digestA") {
+        throw 'The fallback health pipe did not give a standard user the live Ready report.'
+    }
+    Invoke-OpenServiceStandardUser -User $standardUser -Expect 'refused' `
+        -Command "open $protectedPipes.setup-health.v1"
+    # Setup's Ready wait during the upgrade has to succeed beside this loop.
+    Invoke-OpenServiceStandardUser -User $standardUser -Expect 'looping' `
+        -Command "loop $protectedPipes.health.v1"
+
     Write-PayloadManifest '0.3.0'
     $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'upgrade'
     $upgradedPointer = Get-Content -LiteralPath $runtimePointerPath -Raw | ConvertFrom-Json -AsHashtable
@@ -334,6 +360,8 @@ try {
     }
     Assert-ActiveRuntimeProfile -ExpectedBytes $profileA -ExpectedDigest $digestA -Phase 'upgrade to bundled 0.3.0'
     Assert-PersistedReadyHealth -ExpectedDigest $digestA -Phase 'upgrade to bundled 0.3.0'
+    Stop-OpenServiceStandardUser -User $standardUser
+    $standardUser = $null
 
     $beforeCrash = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
     if (-not $beforeCrash -or $beforeCrash.ProcessId -le 0) { throw 'Could not capture the pre-crash test service PID.' }
@@ -430,8 +458,15 @@ try {
         $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'start'
         Assert-PersistedReadyHealth -ExpectedDigest $digestA -Phase 'pre-reboot start'
         $leaveInstalled = $true
+    } else {
+        $standardUser = Start-NameSquatter
+        $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'remove'
+        $installationAttempted = $false
     }
 } finally {
+    if ($standardUser) {
+        try { Stop-OpenServiceStandardUser -User $standardUser } catch { Write-Warning $_ }
+    }
     if ($installationAttempted -and -not $leaveInstalled) {
         try {
             $null = Invoke-OpenServiceSetupLogged -SetupExecutable $stagedSetup -Verb 'stop'

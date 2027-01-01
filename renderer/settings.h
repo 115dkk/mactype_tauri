@@ -407,7 +407,6 @@ public:
 	bool DelayedInited() const { return m_bDelayedInit; }	// return the delayedinit status
 
 	bool CopyForceFont(LOGFONT& lf, const LOGFONT& lfOrg) const;
-	static renderer::RendererPolicyRef GetRendererPolicy();
 
 	//それ以外
 	bool IsInclude() const { return m_bIsInclude; }

@@ -255,14 +255,11 @@ const CGdippSettings* CGdippSettings::GetInstanceNoInit()
 	return pSettings;
 }
 
-renderer::RendererPolicyRef CGdippSettings::GetRendererPolicy()
+renderer::RendererPolicyRef renderer::ParseDelayedSettings()
 {
-	// Nested hooks may already hold a raster lock; never enter the parser then.
-	if (renderer::RendererPolicyScope::active())
-		return renderer::CurrentRendererPolicy();
 	CCriticalSectionLock lock(CCriticalSectionLock::CS_SETTING);
-	(void)GetInstance();
-	return renderer::CurrentRendererPolicy();
+	(void)CGdippSettings::GetInstance();
+	return ProcessProfileRuntime().Load();
 }
 
 void CGdippSettings::DelayedInit()

@@ -184,6 +184,40 @@ void TestAdmissionAndReload()
     }
     Require(renderer::CurrentRendererPolicy() == process.Load() && renderer::CurrentRendererPolicy() != before,
         "leaving the outer call must restore current-generation lookup");
+
+    static int parses = 0;
+    auto delayed = Candidate(1.0f, L"Deferred");
+    delayed.substitutionsReady = false;
+    Require(process.Publish(delayed).published(), "initial policy was not published");
+    auto parse = +[]() -> renderer::RendererPolicyRef {
+        ++parses;
+        auto& runtime = renderer::ProcessProfileRuntime();
+        {
+            renderer::RendererPolicyScope nested(+[]() -> renderer::RendererPolicyRef {
+                ++parses;
+                return {};
+            });
+            Require(nested && !nested->substitutions_ready(), "parser reentry lost provisional policy");
+        }
+        auto ready = runtime.Publish(Candidate(2.0f, L"Parsed"));
+        Require(renderer::CurrentRendererPolicy() == ready.snapshot,
+            "parser's alpha refresh saw the previous snapshot");
+        return ready.snapshot;
+    };
+    {
+        renderer::RendererPolicyScope initialCall(parse);
+        Require(initialCall && initialCall->substitutions_ready() && parses == 1, "first acquisition skipped parsing");
+    }
+    {
+        renderer::RendererPolicyScope warm(parse);
+        Require(parses == 1 && warm->substitutions_ready(), "warm acquisition reentered settings");
+        Require(process.Publish(delayed).published(), "reload did not publish");
+        renderer::RendererPolicyScope nested(parse);
+        Require(parses == 1 && nested->generation() == warm->generation(),
+            "nested call reentered parser or changed generations");
+    }
+    renderer::RendererPolicyScope reloaded(parse);
+    Require(parses == 2 && reloaded->substitutions_ready(), "reload did not rearm parser");
 }
 
 void TestControlMessages()

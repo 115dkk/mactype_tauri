@@ -228,9 +228,16 @@ RendererPolicyScope::RendererPolicyScope(RendererPolicyRef policy) noexcept
 	callPolicy = &policy_;
 }
 
-bool RendererPolicyScope::active() noexcept
+RendererPolicyRef ProfileRuntime::Acquire(RendererPolicyRef (*parse)()) const
 {
-	return callPolicy != nullptr;
+	// Never parse under a nested raster lock or pin the old policy during RefreshAlphaTable.
+	static thread_local bool parsing = false;
+	auto policy = callPolicy ? *callPolicy : Load();
+	if (callPolicy || parsing || (policy && policy->substitutions_ready()))
+		return policy;
+	struct Reset { ~Reset() { parsing = false; } } reset;
+	parsing = true;
+	return parse();
 }
 
 RendererPolicyScope::~RendererPolicyScope()

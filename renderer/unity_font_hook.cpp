@@ -6,7 +6,6 @@
 #include "hook_lifecycle.h"
 #include "profile_runtime.h"
 #include "renderer_raii.h"
-#include "settings.h"
 #include "unity_font_catalog.h"
 #include "unity_font_evidence.h"
 #include "unity_font_hook_core.h"
@@ -853,8 +852,7 @@ bool AttachUnityRenderer(
 
 bool InitializeUnityFontHook(renderer::ProviderStartup& startup)
 {
-	CGdippSettings::GetInstance();
-	renderer::RendererPolicyRef const policy = renderer::CurrentRendererPolicy();
+	const renderer::RendererPolicyScope policy;
 	if (!policy || !policy->hooks().unityFontEnabledForProcess)
 	{
 		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,

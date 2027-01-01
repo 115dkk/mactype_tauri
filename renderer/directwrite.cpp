@@ -1468,8 +1468,7 @@ directwrite_alias::BuildStatus GetCanonicalFactoryAliases(
 	directwrite_readiness::CanonicalSourceScope const scope;
 	if (scope.nested())
 		return directwrite_alias::BuildStatus::buildReentrant;
-	const auto policy = CGdippSettings::GetRendererPolicy();
-	const renderer::RendererPolicyScope policyScope(policy);
+	const renderer::RendererPolicyScope policy;
 	CComPtr<IDWriteFactory> factory;
 	if (factory3 == nullptr ||
 		FAILED(factory3->QueryInterface(&factory)) || factory == nullptr)
@@ -1584,8 +1583,7 @@ bool hookDirectWrite(IUnknown** factory)
 	HOOK(writeFactory, GetGdiInterop, 17);
 	SeedGdiInteropHooks(writeFactory);
 
-	const auto policy = CGdippSettings::GetRendererPolicy();
-	const renderer::RendererPolicyScope policyScope(policy);
+	const renderer::RendererPolicyScope policy;
 	bool aliasCollectionReady = true;
 	if (policy && policy->substitutions_ready() &&
 		!policy->font_substitutions()->rules().empty())
@@ -2784,9 +2782,8 @@ static bool ResolveFactoryFamilyName(
 		return false;
 	LOGFONT replacement = source;
 
-	const auto policy = CGdippSettings::GetRendererPolicy();
-	const renderer::RendererPolicyScope policyScope(policy);
-	if (!CopyForceFont(policy, replacement, source))
+	const renderer::RendererPolicyScope policy;
+	if (!CopyForceFont(policy.snapshot(), replacement, source))
 		return false;
 	SignalDirectWriteDiagnostic(L"substitution-resolved");
 	SignalDirectWriteFamilyDiagnostic(L"resolved", familyName);

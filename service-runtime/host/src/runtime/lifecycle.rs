@@ -1,6 +1,6 @@
 use mactype_service_contract::{
-    HEALTH_PROTOCOL_VERSION, HealthReport, HealthState, InjectionTelemetry, ReadinessReport,
-    RendererRuntimeBinding, StructuredServiceError,
+    HealthReport, HealthState, InjectionTelemetry, ReadinessReport, RendererRuntimeBinding,
+    StructuredServiceError,
 };
 
 use super::{HealthPublisher, HostError, RuntimeInitializer, ServiceRuntime, StopSignal};
@@ -24,15 +24,7 @@ impl ServiceRuntime<'_> {
                 error,
             ));
         }
-        if let Err(error) = health.publish(&HealthReport {
-            protocol_version: HEALTH_PROTOCOL_VERSION,
-            service_version: self.service_version.to_owned(),
-            health: HealthState::Initializing,
-            active_profile_digest: None,
-            readiness: ReadinessReport::initializing(),
-            injection: InjectionTelemetry::default(),
-            last_error: None,
-        }) {
+        if let Err(error) = health.publish(&HealthReport::initializing(self.service_version)) {
             return Err(self.report_io_failure(
                 status,
                 health,
@@ -60,15 +52,11 @@ impl ServiceRuntime<'_> {
                 error,
             ));
         }
-        let ready = HealthReport {
-            protocol_version: HEALTH_PROTOCOL_VERSION,
-            service_version: self.service_version.to_owned(),
-            health: HealthState::Ready,
-            active_profile_digest: Some(initialized.binding.profile_digest().to_string()),
-            readiness: initialized.readiness.clone(),
-            injection: InjectionTelemetry::default(),
-            last_error: None,
-        };
+        let mut ready = HealthReport::ready(
+            self.service_version,
+            Some(initialized.binding.profile_digest().to_string()),
+        );
+        ready.readiness = initialized.readiness;
         if ready.validate().is_err() {
             let error = StructuredServiceError {
                 code: "readiness-incomplete".to_owned(),
@@ -110,15 +98,7 @@ impl ServiceRuntime<'_> {
             }
         };
 
-        let _ = health.publish(&HealthReport {
-            protocol_version: HEALTH_PROTOCOL_VERSION,
-            service_version: self.service_version.to_owned(),
-            health: HealthState::Unknown,
-            active_profile_digest: None,
-            readiness: ReadinessReport::not_required(),
-            injection: InjectionTelemetry::default(),
-            last_error: terminal_error,
-        });
+        let _ = health.publish(&HealthReport::unknown(self.service_version, terminal_error));
         self.events.record(HostEvent::ServiceStopped);
         if let Err(error) = status.report(ServiceStatus::stopped()) {
             return Err(self.report_io_failure(
@@ -137,15 +117,10 @@ impl ServiceRuntime<'_> {
         health: &dyn HealthPublisher,
         error: &StructuredServiceError,
     ) -> Result<(), HostError> {
-        let _ = health.publish(&HealthReport {
-            protocol_version: HEALTH_PROTOCOL_VERSION,
-            service_version: self.service_version.to_owned(),
-            health: HealthState::Unknown,
-            active_profile_digest: None,
-            readiness: ReadinessReport::not_required(),
-            injection: InjectionTelemetry::default(),
-            last_error: Some(error.clone()),
-        });
+        let _ = health.publish(&HealthReport::unknown(
+            self.service_version,
+            Some(error.clone()),
+        ));
         self.events.record(HostEvent::ServiceStartSkipped {
             error: error.clone(),
         });
@@ -183,15 +158,7 @@ impl ServiceRuntime<'_> {
         error: &StructuredServiceError,
     ) {
         if health
-            .publish(&HealthReport {
-                protocol_version: HEALTH_PROTOCOL_VERSION,
-                service_version: self.service_version.to_owned(),
-                health: HealthState::Failed,
-                active_profile_digest: None,
-                readiness: ReadinessReport::initializing(),
-                injection: InjectionTelemetry::default(),
-                last_error: Some(error.clone()),
-            })
+            .publish(&HealthReport::failed(self.service_version, error.clone()))
             .is_ok()
         {
             self.events.record(HostEvent::HealthChanged {
@@ -221,20 +188,32 @@ impl RuntimeHealthReporter<'_> {
         injection: InjectionTelemetry,
         last_error: Option<StructuredServiceError>,
     ) -> Result<(), StructuredServiceError> {
-        let report = HealthReport {
-            protocol_version: HEALTH_PROTOCOL_VERSION,
-            service_version: self.service_version.to_owned(),
-            health,
-            active_profile_digest: Some(self.binding.profile_digest().to_string()),
-            readiness,
-            injection,
-            last_error,
-        };
-        report.validate().map_err(|_| StructuredServiceError {
+        let invalid = || StructuredServiceError {
             code: "runtime-health-invalid".to_owned(),
             message: "the runtime attempted to publish an invalid health report".to_owned(),
             win32_error: None,
-        })?;
+        };
+        let digest = Some(self.binding.profile_digest().to_string());
+        let mut report = match (health, last_error) {
+            (HealthState::Ready, None) => HealthReport::ready(self.service_version, digest),
+            (HealthState::Degraded, Some(error)) => {
+                HealthReport::degraded(self.service_version, digest, error)
+            }
+            (HealthState::Failed, Some(error)) => {
+                let mut report = HealthReport::failed(self.service_version, error);
+                report.active_profile_digest = digest;
+                report
+            }
+            (HealthState::Unknown, error) => {
+                let mut report = HealthReport::unknown(self.service_version, error);
+                report.active_profile_digest = digest;
+                report
+            }
+            _ => return Err(invalid()),
+        };
+        report.readiness = readiness;
+        report.injection = injection;
+        report.validate().map_err(|_| invalid())?;
         self.publisher
             .publish(&report)
             .map_err(|error| StructuredServiceError {

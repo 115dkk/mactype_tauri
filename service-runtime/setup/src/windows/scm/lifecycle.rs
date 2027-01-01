@@ -3,7 +3,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mactype_service_contract::{
-    HealthReport, HealthState, SERVICE_DISPLAY_NAME, effective_service_name,
+    HealthReport, HealthState, MAX_HEALTH_BYTES, SERVICE_DISPLAY_NAME, effective_service_name,
     effective_setup_health_pipes, owned_service_identity, service_configuration_drift,
 };
 use mactype_service_platform::{
@@ -23,7 +23,6 @@ use super::{HEALTH_TIMEOUT, STATE_TIMEOUT, ServiceManager};
 use crate::SetupError;
 use crate::storage::read_bounded_regular_file;
 
-const MAX_PERSISTED_HEALTH_BYTES: u64 = 16 * 1024;
 /// Reconfiguration must also carry `SERVICE_START`, which the restart-on-failure
 /// metadata requires; the platform `Reconfigure` rights set includes it.
 const RECONFIGURE_ACCESS: ServiceAccess = ServiceAccess::Reconfigure;
@@ -503,12 +502,11 @@ fn stopped_before_expected_state_error(
 fn persisted_failure_diagnostic(path: &Path) -> Option<String> {
     let bytes = read_bounded_regular_file(
         path,
-        MAX_PERSISTED_HEALTH_BYTES,
+        MAX_HEALTH_BYTES as u64,
         "persisted service health diagnostic",
     )
     .ok()?;
-    let report: HealthReport = serde_json::from_slice(&bytes).ok()?;
-    report.validate().ok()?;
+    let report = HealthReport::decode(&bytes).ok()?;
     if report.health != HealthState::Failed {
         return None;
     }

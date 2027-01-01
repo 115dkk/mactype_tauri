@@ -4,14 +4,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mactype_service_contract::HealthReport;
+use mactype_service_contract::{HealthReport, MAX_HEALTH_BYTES};
 #[cfg(windows)]
 use mactype_service_platform::replace_file;
 
 use crate::HealthPublisher;
 use crate::protected_path::{has_reparse_ancestor, read_bounded_contents};
 
-const MAX_HEALTH_SNAPSHOT_BYTES: u64 = 16 * 1024;
 const MAX_SERVICE_ROOT_ENTRIES: usize = 4096;
 static TEMPORARY_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -39,20 +38,16 @@ impl FileHealthPublisher {
         if metadata_is_reparse(&metadata)
             || !metadata.is_file()
             || metadata.len() == 0
-            || metadata.len() > MAX_HEALTH_SNAPSHOT_BYTES
+            || metadata.len() > MAX_HEALTH_BYTES as u64
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "persisted health snapshot is not a bounded regular file",
             ));
         }
-        let bytes = read_bounded_contents(file, MAX_HEALTH_SNAPSHOT_BYTES)?;
-        let report: HealthReport = serde_json::from_slice(&bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        report
-            .validate()
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        Ok(report)
+        let bytes = read_bounded_contents(file, MAX_HEALTH_BYTES as u64)?;
+        HealthReport::decode(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 }
 
@@ -70,18 +65,9 @@ fn metadata_is_reparse(_metadata: &fs::Metadata) -> bool {
 
 impl HealthPublisher for FileHealthPublisher {
     fn publish(&self, report: &HealthReport) -> io::Result<()> {
-        report
-            .validate()
+        let bytes = report
+            .encode()
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let mut bytes = serde_json::to_vec(report)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        bytes.push(b'\n');
-        if bytes.len() as u64 > MAX_HEALTH_SNAPSHOT_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "health snapshot exceeds its fixed bound",
-            ));
-        }
         let parent = self.path.parent().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "health path has no parent")
         })?;
@@ -140,7 +126,7 @@ fn cleanup_owned_staging(parent: &Path) -> io::Result<()> {
         let path = entry.path();
         reject_reparse_ancestors(&path)?;
         let metadata = entry.metadata()?;
-        if !metadata.is_file() || metadata.len() > MAX_HEALTH_SNAPSHOT_BYTES {
+        if !metadata.is_file() || metadata.len() > MAX_HEALTH_BYTES as u64 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "owned health staging residue is not a bounded regular file",

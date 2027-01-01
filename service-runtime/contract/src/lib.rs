@@ -23,8 +23,8 @@ pub use generation::{GenerationCheck, GenerationContents, GenerationError, verif
 pub use health::{
     ArchitectureInjectionTelemetry, ComponentReadiness, HEALTH_PROTOCOL_VERSION,
     HealthContractError, HealthReport, HealthState, InjectedTarget, InjectionArchitecture,
-    InjectionSuccess, InjectionTelemetry, MAX_RECENT_INJECTED_TARGETS, ReadinessReport,
-    StructuredServiceError,
+    InjectionSuccess, InjectionTelemetry, MAX_HEALTH_BYTES, MAX_RECENT_INJECTED_TARGETS,
+    ReadinessReport, StructuredServiceError,
 };
 pub use manifest::{
     IMMUTABLE_RUNTIME_FILES, MAX_RUNTIME_FILE_BYTES, ManifestError, RUNTIME_MANIFEST_SCHEMA,

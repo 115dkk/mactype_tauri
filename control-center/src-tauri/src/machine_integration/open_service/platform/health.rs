@@ -1,9 +1,8 @@
 use super::super::{HealthReport, LiveHealthReport, read_bounded_regular_file};
-use mactype_service_contract::effective_health_pipes;
+use mactype_service_contract::{MAX_HEALTH_BYTES, MachinePaths, effective_health_pipes};
 use mactype_service_platform::NamedPipeClient;
 use std::{io::Read, path::Path, time::Duration};
 
-const MAX_HEALTH_BYTES: u64 = 16 * 1024;
 const LIVE_HEALTH_ATTEMPTS: usize = 8;
 const LIVE_HEALTH_POLL: Duration = Duration::from_millis(25);
 
@@ -46,15 +45,9 @@ fn read_health_with_retry(
 }
 
 fn read_health_message(reader: &mut impl Read) -> Result<HealthReport, String> {
-    let mut bytes = vec![0; MAX_HEALTH_BYTES as usize + 1];
+    let mut bytes = vec![0; MAX_HEALTH_BYTES + 1];
     let read = reader.read(&mut bytes).map_err(|error| error.to_string())?;
-    if read == 0 || read > MAX_HEALTH_BYTES as usize {
-        return Err("service health response is empty or too large".to_owned());
-    }
-    bytes.truncate(read);
-    let report: HealthReport = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    report.validate().map_err(|error| error.to_string())?;
-    Ok(report)
+    HealthReport::decode(&bytes[..read]).map_err(|error| error.to_string())
 }
 
 pub(in crate::machine_integration::open_service) fn read_health_for_scm_process(
@@ -65,13 +58,11 @@ pub(in crate::machine_integration::open_service) fn read_health_for_scm_process(
 
 pub(super) fn read_persisted_health(service_root: &Path) -> Result<HealthReport, String> {
     let bytes = read_bounded_regular_file(
-        &service_root.join("health.json"),
-        MAX_HEALTH_BYTES,
+        &service_root.join(MachinePaths::HEALTH),
+        MAX_HEALTH_BYTES as u64,
         "persisted service health snapshot",
     )?;
-    let report: HealthReport = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-    report.validate().map_err(|error| error.to_string())?;
-    Ok(report)
+    HealthReport::decode(&bytes).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub const HEALTH_PROTOCOL_VERSION: u16 = 1;
+pub const MAX_HEALTH_BYTES: usize = 16 * 1024;
 const MAX_ERROR_CODE_BYTES: usize = 128;
 const MAX_ERROR_MESSAGE_BYTES: usize = 1024;
 /// Bounded so a full report still fits the fixed 16 KiB health message.
@@ -260,16 +261,76 @@ impl fmt::Display for HealthContractError {
 impl std::error::Error for HealthContractError {}
 
 impl HealthReport {
-    pub fn ready(service_version: impl Into<String>, digest: Option<String>) -> Self {
+    pub fn initializing(service_version: impl Into<String>) -> Self {
         Self {
             protocol_version: HEALTH_PROTOCOL_VERSION,
             service_version: service_version.into(),
-            health: HealthState::Ready,
-            active_profile_digest: digest,
-            readiness: ReadinessReport::ready(),
+            health: HealthState::Initializing,
+            active_profile_digest: None,
+            readiness: ReadinessReport::initializing(),
             injection: InjectionTelemetry::default(),
             last_error: None,
         }
+    }
+
+    pub fn ready(service_version: impl Into<String>, digest: Option<String>) -> Self {
+        Self {
+            health: HealthState::Ready,
+            active_profile_digest: digest,
+            readiness: ReadinessReport::ready(),
+            ..Self::initializing(service_version)
+        }
+    }
+
+    pub fn unknown(
+        service_version: impl Into<String>,
+        last_error: Option<StructuredServiceError>,
+    ) -> Self {
+        Self {
+            health: HealthState::Unknown,
+            readiness: ReadinessReport::not_required(),
+            last_error,
+            ..Self::initializing(service_version)
+        }
+    }
+
+    pub fn degraded(
+        service_version: impl Into<String>,
+        digest: Option<String>,
+        error: StructuredServiceError,
+    ) -> Self {
+        Self {
+            health: HealthState::Degraded,
+            last_error: Some(error),
+            ..Self::ready(service_version, digest)
+        }
+    }
+
+    pub fn failed(service_version: impl Into<String>, error: StructuredServiceError) -> Self {
+        Self {
+            health: HealthState::Failed,
+            last_error: Some(error),
+            ..Self::initializing(service_version)
+        }
+    }
+
+    pub fn encode(&self) -> Result<Vec<u8>, HealthContractError> {
+        self.validate()?;
+        let mut bytes = serde_json::to_vec(self).map_err(|_| HealthContractError)?;
+        bytes.push(b'\n');
+        if bytes.len() > MAX_HEALTH_BYTES {
+            return Err(HealthContractError);
+        }
+        Ok(bytes)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, HealthContractError> {
+        if bytes.is_empty() || bytes.len() > MAX_HEALTH_BYTES {
+            return Err(HealthContractError);
+        }
+        let report: Self = serde_json::from_slice(bytes).map_err(|_| HealthContractError)?;
+        report.validate()?;
+        Ok(report)
     }
 
     pub fn validate(&self) -> Result<(), HealthContractError> {

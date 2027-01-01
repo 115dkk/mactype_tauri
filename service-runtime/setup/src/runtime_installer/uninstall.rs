@@ -3,7 +3,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use mactype_service_contract::{
-    HealthReport, MAX_PINNED_RUNTIMES, MachinePaths, ServiceEntry, valid_runtime_version_component,
+    HealthReport, MAX_HEALTH_BYTES, MAX_PINNED_RUNTIMES, MachinePaths, ServiceEntry,
+    valid_runtime_version_component,
 };
 
 use super::RuntimeInstaller;
@@ -14,7 +15,6 @@ use crate::storage::{
     SetupError, read_bounded_directory, read_bounded_regular_file, reject_reparse_ancestors,
 };
 
-const MAX_HEALTH_SNAPSHOT_BYTES: u64 = 16 * 1024;
 const MAX_RUNTIME_GENERATIONS: usize = MAX_PINNED_RUNTIMES + 2;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -219,13 +219,11 @@ impl RuntimeGenerationStore<'_> {
         }
         let bytes = read_bounded_regular_file(
             &self.paths.health(),
-            MAX_HEALTH_SNAPSHOT_BYTES,
+            MAX_HEALTH_BYTES as u64,
             "persisted service health",
         )?;
-        let report: HealthReport = serde_json::from_slice(&bytes)
-            .map_err(|_| SetupError::Runtime("persisted service health is invalid".to_owned()))?;
-        report
-            .validate()
+        HealthReport::decode(&bytes)
+            .map(|_| ())
             .map_err(|_| SetupError::Runtime("persisted service health is invalid".to_owned()))
     }
 

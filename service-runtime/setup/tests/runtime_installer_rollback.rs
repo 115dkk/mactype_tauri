@@ -124,6 +124,63 @@ fn bootstrap_recovers_a_pending_profile_before_inspection() {
 }
 
 #[test]
+fn stopped_bootstrap_settles_a_recovered_lease_on_block_success_and_failure() {
+    use mactype_service_contract::SourceMetadata;
+    use mactype_service_setup::{BootstrapBlocker, BootstrapOutcome, ProfileStore};
+    let (base, paths) = test_paths();
+    let installer = RuntimeInstaller::new(paths.clone());
+    let installed = installer
+        .deploy_fixture(&payload(base.path(), "0.2.0", b"service-v2"), |_| Ok(()))
+        .unwrap();
+    let lease = installed.service_binary().with_file_name("MacType.ini");
+    let store = ProfileStore::new(paths.clone());
+    let id = store
+        .publish_and_activate(
+            b"[General]\r\nGammaValue=1.0\r\n",
+            SourceMetadata {
+                display_name: "prior".into(),
+            },
+        )
+        .unwrap();
+    store.suspend_active_runtime().unwrap();
+    let active: serde_json::Value =
+        serde_json::from_slice(&fs::read(paths.active_profile()).unwrap()).unwrap();
+    for outcome in [
+        Ok(BootstrapOutcome::SkippedBlocked {
+            reason: BootstrapBlocker::AppInit,
+        }),
+        Ok(BootstrapOutcome::Applied {
+            active_profile_digest: Some(id.as_str().to_owned()),
+            preserved_existing_profile: true,
+            service_started: false,
+        }),
+        Err(SetupError::Runtime("bootstrap failed".into())),
+    ] {
+        fs::write(paths.profile_activation_journal(), serde_json::to_vec(&serde_json::json!({
+            "schema": 2, "phase": "pointer-transition", "active_before": active, "previous_before": null
+        })).unwrap()).unwrap();
+        installer
+            .recover_before_maintenance(&support::PreviousBinding)
+            .unwrap();
+        let expected = outcome.as_ref().cloned().map_err(ToString::to_string);
+        let outcome = installer.finish_bootstrap(
+            outcome,
+            mactype_service_setup::OpenServiceObservation::OwnedStopped,
+            || Ok(false),
+        );
+        assert_eq!(
+            outcome.as_ref().cloned().map_err(ToString::to_string),
+            expected
+        );
+        assert_eq!(
+            store.inspect_active_generation_stable().unwrap().as_ref(),
+            Some(&id)
+        );
+        assert!(!lease.exists(), "lease survived {outcome:?}");
+    }
+}
+
+#[test]
 fn failed_health_check_restores_the_previous_runtime_pointer() {
     let (base, paths) = test_paths();
     let installer = RuntimeInstaller::new(paths.clone());

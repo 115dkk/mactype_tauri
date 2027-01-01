@@ -139,6 +139,42 @@ impl RuntimeInstaller {
         )
     }
 
+    pub(crate) fn settle_stopped_runtime(&self, legacy_retires: bool) -> Result<(), SetupError> {
+        let store = crate::ProfileStore::new(self.paths.clone());
+        // After a completed migration SCM alone starts the service at reboot.
+        if legacy_retires && !self.migration_is_in_progress()? {
+            store.materialize_active_runtime()?;
+        } else {
+            store.suspend_active_runtime()?;
+        }
+        Ok(())
+    }
+
+    pub fn finish_bootstrap(
+        &self,
+        outcome: Result<crate::BootstrapOutcome, SetupError>,
+        service: crate::OpenServiceObservation,
+        legacy_retires: impl FnOnce() -> Result<bool, SetupError>,
+    ) -> Result<crate::BootstrapOutcome, SetupError> {
+        let settlement = match service {
+            crate::OpenServiceObservation::OwnedStopped => {
+                legacy_retires().and_then(|retires| self.settle_stopped_runtime(retires))
+            }
+            crate::OpenServiceObservation::Absent => self.settle_stopped_runtime(false),
+            _ => return outcome,
+        };
+        match (outcome, settlement) {
+            (outcome, Ok(())) => outcome,
+            (Ok(_), Err(error)) => Err(error),
+            (Err(operation), Err(restoration)) => Err(RuntimeFailure::RollbackFailed {
+                verb: RuntimeVerb::Bootstrap,
+                operation,
+                restoration,
+            }
+            .into()),
+        }
+    }
+
     pub fn maintain<T>(
         &self,
         service: &impl RuntimeService,

@@ -12,20 +12,9 @@ struct BrokerContext {
 }
 
 impl BrokerContext {
-    /// Leaves the runtime of a stopped service. Without a profile beside the
-    /// module, injected programs stop relaying and a start by SCM ends at once.
-    /// The one stop that keeps it is a finished migration that waits for a
-    /// Windows restart: SCM alone starts this service then.
     fn settle_stopped_runtime(&self) -> Result<(), SetupError> {
-        let store = ProfileStore::new(self.paths.clone());
-        if self.manager.legacy_retires_at_restart()?
-            && !RuntimeInstaller::new(self.paths.clone()).migration_is_in_progress()?
-        {
-            store.materialize_active_runtime()?;
-        } else {
-            store.suspend_active_runtime()?;
-        }
-        Ok(())
+        RuntimeInstaller::new(self.paths.clone())
+            .settle_stopped_runtime(self.manager.legacy_retires_at_restart()?)
     }
 }
 

@@ -75,7 +75,8 @@ mod tests {
             preserved_existing_profile: false,
             service_started: false,
         });
-        assert_eq!(applied["ok"], true);
+        let success = contract["successKey"].as_str().unwrap();
+        assert_eq!(applied[success], true);
         assert_eq!(applied["outcome"], contract["outcomes"][0]);
         assert_eq!(
             uninstall(UninstallOutcome::Removed)["outcome"],
@@ -100,7 +101,7 @@ mod tests {
                 }),
                 uninstall(UninstallOutcome::SkippedBlocked { reason }),
             ] {
-                assert_eq!(output["ok"], true);
+                assert_eq!(output[success], true);
                 assert_eq!(output["outcome"], contract["outcomes"][1]);
                 assert_eq!(&output["reason"], token);
             }

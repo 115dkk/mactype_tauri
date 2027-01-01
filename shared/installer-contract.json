@@ -1,4 +1,5 @@
 {
+  "successKey": "ok",
   "outcomes": ["applied", "skipped-blocked", "removed", "already-absent"],
   "reasons": {
     "LegacyService": "legacy-service",

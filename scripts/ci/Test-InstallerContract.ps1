@@ -31,6 +31,12 @@ $setup = Source 'service-runtime/setup/src/install_bootstrap.rs'
 $preflight = Source 'service-runtime/setup/src/windows/installer/preflight.rs'
 $capture = [regex]::Match($iss, '(?ms)^procedure CaptureBrokerOutput\b.*?^end;').Value
 
+Check-Names 'Installer success key' $contract.successKey (
+    Captures $capture "if\s+BrokerField\(S,\s*'([^']+)'\)\s*<>\s*'true'\s+then\s+Exit;"
+)
+foreach ($frame in $output -split '\r?\n' | Where-Object { $_ -match '"outcome"\s*:' }) {
+    Check-Names 'Setup success key' $contract.successKey (Captures $frame '"([^"]+)"\s*:\s*true\b')
+}
 Check-Names 'Setup outcomes' $contract.outcomes (
     Captures $output '"outcome"\s*:\s*"([^"]+)"' | Sort-Object -CaseSensitive -Unique
 )

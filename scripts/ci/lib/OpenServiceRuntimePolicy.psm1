@@ -101,8 +101,8 @@ function Test-OpenServiceRuntimePolicy {
         } else {
             $windowsInstaller = Get-Content -LiteralPath $windowsInstallerPath -Raw
             $bootstrap = Get-OpenServiceFunctionRegion -Text $windowsInstaller -FunctionName 'run_bootstrap'
-            if ($bootstrap -notmatch "(?s)$recoveryCall.*?run_install_bootstrap_with\(") {
-                $failures.Add('Bootstrap must recover both the runtime and profile before inspection.')
+            if ($bootstrap -notmatch '(?s)installer\s*\.recover_before_maintenance\(&backend\.manager\)\s*\.and_then\(.*?run_install_bootstrap_with\(.*?installer\.finish_bootstrap\(outcome, backend\.manager\.observe_fixed_service\(\)') {
+                $failures.Add('Bootstrap must recover before inspection and settle the lease against the final service state.')
             }
             $uninstall = Get-OpenServiceFunctionRegion -Text $windowsInstaller -FunctionName 'run_uninstall'
             if ($uninstall -notmatch '(?s)RuntimeInstaller::new\(paths\.clone\(\)\)\s*\.recover_runtime\(&manager\)\?;.*?run_uninstall_owned_with\(' -or

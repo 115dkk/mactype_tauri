@@ -1,5 +1,6 @@
 #include "../../../renderer/unload_lifecycle.h"
 #include "../../../renderer/hookCounter.h"
+#include "../../../renderer/hook_lifecycle.h"
 
 #include <atomic>
 #include "test_support.h"
@@ -58,6 +59,63 @@ renderer::UnloadProviderAdapter Adapter(FakeProvider& fake)
 
 int main()
 {
+    using Preparation = renderer::UnloadProviderPreparation;
+    renderer::ProviderStopPhase phase;
+    auto& coordinator = renderer::ProcessHookCoordinator();
+    Require(phase.PrepareStop() == Preparation::alreadyStopped &&
+            coordinator.BeginStart() && coordinator.CompleteStart(),
+            "dormant provider must not join the stop");
+    Require(phase.BeginStartup(false) && phase.PrepareStop() == Preparation::prepared &&
+            phase.AbortStop() && phase.Starting(), "rollback lost an unfinished worker");
+    Require(phase.PrepareStop() == Preparation::prepared, "could not stop during startup");
+    phase.CompleteStartup(false);
+    Require(phase.AbortStop() && !phase.Starting() && !phase.Active() &&
+            !phase.BeginStartup(true), "a real failure must not be retried on rollback");
+    Require(phase.BeginStartup(false) && coordinator.BeginStop() &&
+            phase.PrepareStop() == Preparation::prepared, "could not interrupt startup");
+    phase.CompleteStartup(false, true);
+    Require(phase.AbortStop() && !phase.BeginStartup(true) && coordinator.AbortStop() &&
+            phase.BeginStartup(true) && !phase.BeginStartup(true),
+            "interrupted startup must resume once, only after coordinator rollback");
+    Require(phase.PrepareStop() == Preparation::prepared, "stop did not prepare");
+    phase.CompleteStartup(true);
+    Require(phase.AbortStop() && phase.Active(), "rollback lost a completed worker");
+    Require(phase.PrepareStop() == Preparation::prepared &&
+            phase.BeginCommit() == Preparation::prepared && !phase.AbortStop() &&
+            phase.PrepareStop() == Preparation::prepared &&
+            phase.BeginCommit() == Preparation::prepared, "partial commit must only retry");
+    phase.FinishStop();
+    Require(phase.PrepareStop() == Preparation::alreadyStopped,
+            "finished provider cannot rejoin the drain");
+
+    unsigned int installed[4]{};
+    auto install = [&](unsigned int slot) {
+        auto const attempt = coordinator.BeginAttempt(
+            slot ? renderer::HookCapability::direct2D : renderer::HookCapability::directWrite,
+            0x1000 + slot, true, true);
+        if (!attempt.valid())
+            return;
+        ++installed[slot];
+        coordinator.CompleteAttempt(attempt, true, renderer::CapabilityReason::none, 0);
+    };
+    Require(phase.BeginStartup(false), "multi-step startup did not begin");
+    renderer::ProviderStartup firstStart;
+    install(0);
+    Require(coordinator.BeginStop() && phase.PrepareStop() == Preparation::prepared,
+            "could not stop between factory and Direct2D entry hooks");
+    for (unsigned int slot = 1; slot < 4; ++slot)
+        install(slot);
+    Require(phase.CompleteStartup(true, firstStart) && phase.AbortStop() &&
+            !phase.BeginStartup(true) && coordinator.AbortStop() && phase.BeginStartup(true),
+            "factory success must not hide an interrupted Direct2D installation");
+    renderer::ProviderStartup resumed;
+    for (unsigned int slot = 0; slot < 4; ++slot)
+        install(slot);
+    Require(!phase.CompleteStartup(true, resumed) && phase.Active() && !phase.BeginStartup(true),
+            "a completed retry must not trigger another start");
+    for (auto count : installed)
+        Require(count == 1, "rollback must install only the missing entry hooks");
+
     FakeProvider first;
     FakeProvider unsafe;
     unsafe.preparation = renderer::UnloadProviderPreparation::unsafeToUnload;

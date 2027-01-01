@@ -30,17 +30,6 @@ extern LONG g_bHookEnabled;
 
 namespace {
 
-enum class UnityLifecyclePhase : unsigned char
-{
-	dormant,
-	starting,
-	interrupted,
-	active,
-	failed,
-	stopping,
-	stopped,
-};
-
 using PublicRenderFunction = FT_Error (*)(FT_GlyphSlot, FT_Render_Mode);
 using InternalRenderFunction = FT_Error (*)(
 	FT_Library, FT_GlyphSlot, FT_Render_Mode, const FT_Vector*);
@@ -54,16 +43,11 @@ using LegacyOsFaceResolverFunction = FT_Face (*)(void*, const void*);
 using FreeTypeCharIndexFunction = FT_UInt (*)(FT_Face, FT_ULong);
 using FontCatalogLoadFunction = void (*)(void*);
 
-struct UnityLifecycleState final
+struct UnityLifecycleState final : renderer::ProviderStopPhase
 {
 	renderer_raii::UniqueModuleReference unityPlayer;
-	renderer_raii::UniqueHandle startupWorker;
 	std::mutex mutex;
-	std::atomic<bool> stopping{false};
 	std::atomic<bool> operational{false};
-	UnityLifecyclePhase phase = UnityLifecyclePhase::dormant;
-	UnityLifecyclePhase phaseBeforeStop = UnityLifecyclePhase::dormant;
-	bool commitStarted = false;
 	renderer::unity::RenderAbi abi = renderer::unity::RenderAbi::publicRender;
 	PublicRenderFunction publicRender = nullptr;
 	InternalRenderFunction internalRender = nullptr;
@@ -93,7 +77,6 @@ struct UnityLifecycleState final
 	bool osFaceResolverRequired = false;
 	renderer::unity::FontSubstitutionBoundary substitutionBoundary =
 		renderer::unity::FontSubstitutionBoundary::unavailable;
-	bool startupSucceeded = false;
 
 	// The nine trampolines Detours writes into. They are cleared together on
 	// a failed attach and on teardown, never one at a time.
@@ -1283,10 +1266,10 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 	renderer_raii::UniqueModuleReference selfReference(
 		static_cast<HMODULE>(moduleReference));
 	bool succeeded = false;
-	bool interrupted = false;
+	renderer::ProviderStartup startup;
 	try
 	{
-		succeeded = InitializeUnityFontHook(interrupted);
+		succeeded = InitializeUnityFontHook(startup.cancelled);
 	}
 	catch (...)
 	{
@@ -1295,25 +1278,12 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 			ERROR_UNHANDLED_EXCEPTION, 0, false);
 	}
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
+	bool interrupted;
 	{
 		std::scoped_lock lock(lifecycle.mutex);
-		lifecycle.startupSucceeded = succeeded;
-		if (interrupted)
-		{
-			auto& phase = lifecycle.phase == UnityLifecyclePhase::stopping
-				? lifecycle.phaseBeforeStop : lifecycle.phase;
-			phase = UnityLifecyclePhase::interrupted;
-		}
-		else if (lifecycle.phase == UnityLifecyclePhase::starting)
-		{
-			lifecycle.phase = succeeded
-				? UnityLifecyclePhase::active
-				: UnityLifecyclePhase::failed;
-			lifecycle.operational.store(
-				succeeded && lifecycle.renderAttached &&
-					IsSubstitutionBoundaryOperational(lifecycle),
-				std::memory_order_release);
-		}
+		interrupted = lifecycle.CompleteStartup(succeeded, startup);
+		lifecycle.operational.store(lifecycle.Active() && lifecycle.renderAttached &&
+			IsSubstitutionBoundaryOperational(lifecycle), std::memory_order_release);
 	}
 	// A timed-out stop may have rolled back before this worker recorded its result.
 	if (interrupted)
@@ -1330,130 +1300,58 @@ void StartUnityFontHookLifecycle(bool resumeInterrupted)
 {
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	std::scoped_lock lock(lifecycle.mutex);
-	if (resumeInterrupted)
-	{
-		auto const runtime = renderer::ProcessHookCoordinator().phase();
-		if (lifecycle.phase != UnityLifecyclePhase::interrupted ||
-			(runtime != renderer::RuntimePhase::active && runtime != renderer::RuntimePhase::starting))
-			return;
-	}
-	if (lifecycle.phase == UnityLifecyclePhase::starting ||
-		lifecycle.phase == UnityLifecyclePhase::active ||
-		lifecycle.phase == UnityLifecyclePhase::stopping ||
-		lifecycle.renderAttached || lifecycle.faceOpenAttached ||
-		lifecycle.faceDoneAttached || lifecycle.fontLoadAttached ||
-		lifecycle.characterLookupAttached ||
-		lifecycle.osFaceResolverAttached ||
-		lifecycle.freeTypeCharIndexAttached ||
-		lifecycle.fontCatalogLoadAttached ||
-		lifecycle.unityPlayer)
+	if (!lifecycle.BeginStartup(resumeInterrupted))
 		return;
 	if (GetModuleHandleW(L"UnityPlayer.dll") == nullptr)
 	{
 		PublishUnityCapability(
 			false, renderer::CapabilityReason::moduleMissing,
 			ERROR_MOD_NOT_FOUND, 0, false);
-		lifecycle.phase = UnityLifecyclePhase::failed;
+		lifecycle.CompleteStartup(false);
 		return;
 	}
-	lifecycle.startupWorker.reset();
-	lifecycle.startupSucceeded = false;
-	lifecycle.stopping.store(false, std::memory_order_release);
 	lifecycle.operational.store(false, std::memory_order_release);
-	lifecycle.phase = UnityLifecyclePhase::starting;
-
-	HMODULE rawSelfReference = nullptr;
-	if (!GetModuleHandleExW(
-			GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-			reinterpret_cast<LPCWSTR>(&StartUnityFontHookWorker),
-			&rawSelfReference))
+	LONG const status = lifecycle.LaunchStartup(StartUnityFontHookWorker);
+	if (status != NOERROR)
 	{
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::initializationFailed,
-			static_cast<LONG>(GetLastError()), 0, false);
-		lifecycle.phase = UnityLifecyclePhase::failed;
-		return;
-	}
-	renderer_raii::UniqueModuleReference selfReference(rawSelfReference);
-	auto worker = renderer_raii::AdoptHandle(CreateThread(
-		nullptr, 0, StartUnityFontHookWorker, selfReference.get(),
-		CREATE_SUSPENDED, nullptr));
-	if (!worker)
-	{
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::initializationFailed,
-			static_cast<LONG>(GetLastError()), 0, false);
-		lifecycle.phase = UnityLifecyclePhase::failed;
-		return;
-	}
-	HANDLE const rawWorker = worker.get();
-	HMODULE const transferredSelfReference = selfReference.release();
-	lifecycle.startupWorker = std::move(worker);
-	if (ResumeThread(rawWorker) == static_cast<DWORD>(-1))
-	{
-		LONG const status = static_cast<LONG>(GetLastError());
-		lifecycle.startupWorker.reset();
-		FreeLibrary(transferredSelfReference);
 		PublishUnityCapability(
 			false, renderer::CapabilityReason::initializationFailed,
 			status, 0, false);
-		lifecycle.phase = UnityLifecyclePhase::failed;
+		lifecycle.CompleteStartup(false);
 	}
 }
 
-UnityFontHookStopPreparation PrepareUnityFontHookLifecycleStop(
+renderer::UnloadProviderPreparation PrepareUnityFontHookLifecycleStop(
 	DWORD timeoutMilliseconds)
 {
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	HANDLE worker = nullptr;
 	{
 		std::scoped_lock lock(lifecycle.mutex);
-		if (lifecycle.phase == UnityLifecyclePhase::dormant ||
-			lifecycle.phase == UnityLifecyclePhase::stopped)
-			return UnityFontHookStopPreparation::alreadyStopped;
-		if (lifecycle.phase != UnityLifecyclePhase::stopping)
-		{
-			lifecycle.phaseBeforeStop = lifecycle.phase;
-			lifecycle.phase = UnityLifecyclePhase::stopping;
-			lifecycle.stopping.store(true, std::memory_order_release);
-			lifecycle.operational.store(false, std::memory_order_release);
-		}
+		auto const result = lifecycle.PrepareStop();
+		if (result != renderer::UnloadProviderPreparation::prepared)
+			return result;
+		lifecycle.operational.store(false, std::memory_order_release);
 		worker = lifecycle.startupWorker.get();
 	}
 	if (worker != nullptr &&
 		WaitForSingleObject(worker, timeoutMilliseconds) != WAIT_OBJECT_0)
 	{
 		AbortUnityFontHookLifecycleStop();
-		return UnityFontHookStopPreparation::unsafeToUnload;
+		return renderer::UnloadProviderPreparation::unsafeToUnload;
 	}
-	return UnityFontHookStopPreparation::prepared;
+	return renderer::UnloadProviderPreparation::prepared;
 }
 
 void AbortUnityFontHookLifecycleStop()
 {
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	std::scoped_lock lock(lifecycle.mutex);
-	if (lifecycle.phase != UnityLifecyclePhase::stopping || lifecycle.commitStarted)
+	if (!lifecycle.AbortStop())
 		return;
-	bool workerStillRunning = false;
-	if (lifecycle.startupWorker &&
-		WaitForSingleObject(lifecycle.startupWorker.get(), 0) == WAIT_OBJECT_0)
-		lifecycle.startupWorker.reset();
-	else if (lifecycle.startupWorker)
-		workerStillRunning = true;
-	lifecycle.stopping.store(false, std::memory_order_release);
-	lifecycle.phase = lifecycle.phaseBeforeStop == UnityLifecyclePhase::starting
-		? (workerStillRunning
-			? UnityLifecyclePhase::starting
-			: lifecycle.startupSucceeded
-			? UnityLifecyclePhase::active
-			: UnityLifecyclePhase::failed)
-		: lifecycle.phaseBeforeStop;
-	bool const operational = lifecycle.phase == UnityLifecyclePhase::active &&
-		lifecycle.startupSucceeded && lifecycle.renderAttached &&
+	bool const operational = lifecycle.Active() && lifecycle.renderAttached &&
 		IsSubstitutionBoundaryOperational(lifecycle);
 	lifecycle.operational.store(operational, std::memory_order_release);
-	lifecycle.phaseBeforeStop = UnityLifecyclePhase::dormant;
 }
 
 static LONG DetachUnityHooks()
@@ -1515,10 +1413,9 @@ bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds)
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	{
 		std::scoped_lock lock(lifecycle.mutex);
-		if (lifecycle.phase != UnityLifecyclePhase::stopping)
-			return lifecycle.phase == UnityLifecyclePhase::dormant ||
-				lifecycle.phase == UnityLifecyclePhase::stopped;
-		lifecycle.commitStarted = true;
+		auto const result = lifecycle.BeginCommit();
+		if (result != renderer::UnloadProviderPreparation::prepared)
+			return result == renderer::UnloadProviderPreparation::alreadyStopped;
 	}
 	return !lifecycle.renderAttached ||
 		renderer::DetachAfterUnityCalls(DetachUnityHooks, timeoutMilliseconds) == NOERROR;
@@ -1530,7 +1427,7 @@ void FinishUnityFontHookLifecycleStop()
 	ClearFaceReplacementCache(lifecycle);
 
 	std::scoped_lock lock(lifecycle.mutex);
-	lifecycle.startupWorker.reset();
+	lifecycle.FinishStop();
 	lifecycle.evidenceView.reset();
 	lifecycle.evidenceMapping.reset();
 	lifecycle.unityPlayer.reset();
@@ -1552,9 +1449,5 @@ void FinishUnityFontHookLifecycleStop()
 		std::shared_ptr<const renderer::unity::FontFileRedirectTable>{},
 		std::memory_order_release);
 	lifecycle.stopping.store(false, std::memory_order_release);
-	lifecycle.phase = UnityLifecyclePhase::stopped;
-	lifecycle.commitStarted = false;
-	lifecycle.phaseBeforeStop = UnityLifecyclePhase::dormant;
-	lifecycle.startupSucceeded = false;
 	lifecycle.operational.store(false, std::memory_order_release);
 }

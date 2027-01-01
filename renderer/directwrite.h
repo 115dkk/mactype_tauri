@@ -20,20 +20,15 @@
 #undef HOOK_DEFINE
 #undef HOOK_MANUALLY
 
-enum class DirectWriteLifecycleStopPreparation : unsigned char
-{
-	prepared,
-	alreadyStopped,
-	unsafeToUnload,
-};
+#include "unload_lifecycle.h"
 
-void StartDirectWriteLifecycle();
+void StartDirectWriteLifecycle(bool resumeInterrupted = false);
 // Blocks until the DirectWrite lifecycle has left its starting phase and any
 // pre-existing-factory hook worker has hooked the known factories, or until
 // timeoutMs passes. Returns immediately when the lifecycle never started or
 // is already stopping.
 void WaitForDirectWriteHooksSettled(DWORD timeoutMs);
-DirectWriteLifecycleStopPreparation PrepareDirectWriteLifecycleStop(
+renderer::UnloadProviderPreparation PrepareDirectWriteLifecycleStop(
 	DWORD timeoutMilliseconds = 3000);
 void AbortDirectWriteLifecycleStop();
 bool CommitDirectWriteLifecycleStop();

@@ -7,6 +7,8 @@
 #include <cstddef>
 
 #include "hookCounter.h"
+#include "hook_lifecycle.h"
+#include "renderer_raii.h"
 
 namespace renderer {
 
@@ -15,6 +17,46 @@ enum class UnloadProviderPreparation : unsigned char
 	prepared,
 	alreadyStopped,
 	unsafeToUnload,
+};
+
+struct ProviderStartup final
+{
+	const std::uint64_t before = HookCoordinator::ThreadStopRefusals();
+	bool cancelled = false;
+	bool Interrupted() const noexcept
+	{
+		return cancelled || before != HookCoordinator::ThreadStopRefusals();
+	}
+};
+
+// The adapter's state mutex serializes transitions; workers observe stopping.
+class ProviderStopPhase
+{
+public:
+	bool BeginStartup(bool resumeInterrupted) noexcept;
+	LONG LaunchStartup(LPTHREAD_START_ROUTINE entry) noexcept;
+	void CompleteStartup(bool succeeded, bool interrupted = false) noexcept;
+	bool CompleteStartup(bool succeeded, const ProviderStartup& startup) noexcept
+	{
+		bool const interrupted = startup.Interrupted();
+		CompleteStartup(succeeded, interrupted);
+		return interrupted;
+	}
+	bool Starting() const noexcept { return phase_ == Phase::starting; }
+	bool Active() const noexcept { return phase_ == Phase::active; }
+	UnloadProviderPreparation PrepareStop() noexcept;
+	bool AbortStop() noexcept;
+	UnloadProviderPreparation BeginCommit() noexcept;
+	void FinishStop() noexcept;
+
+	renderer_raii::UniqueHandle startupWorker;
+	std::atomic<bool> stopping{false};
+
+private:
+	enum class Phase { dormant, starting, interrupted, active, failed, stopping, stopped };
+	Phase phase_ = Phase::dormant;
+	Phase beforeStop_ = Phase::dormant;
+	bool committing_ = false;
 };
 
 struct UnloadProviderAdapter final

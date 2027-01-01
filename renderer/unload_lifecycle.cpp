@@ -1,4 +1,5 @@
 #include "unload_lifecycle.h"
+#include "hook_lifecycle.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -74,6 +75,91 @@ LONG DetachAfterUnityCalls(LONG (*detach)(), DWORD timeoutMilliseconds)
 	g_unityDetaching = false;
 	g_unityAdmission.notify_all();
 	return status;
+}
+
+bool ProviderStopPhase::BeginStartup(bool resumeInterrupted) noexcept
+{
+	if (resumeInterrupted)
+	{
+		auto const runtime = ProcessHookCoordinator().phase();
+		if (phase_ != Phase::interrupted ||
+			(runtime != RuntimePhase::active && runtime != RuntimePhase::starting))
+			return false;
+	}
+	if (Starting() || Active() || phase_ == Phase::stopping)
+		return false;
+	startupWorker.reset();
+	stopping.store(false, std::memory_order_release);
+	phase_ = Phase::starting;
+	return true;
+}
+
+LONG ProviderStopPhase::LaunchStartup(LPTHREAD_START_ROUTINE entry) noexcept
+{
+	HMODULE module = nullptr;
+	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+		reinterpret_cast<LPCWSTR>(entry), &module))
+		return static_cast<LONG>(GetLastError());
+	renderer_raii::UniqueModuleReference reference(module);
+	startupWorker = renderer_raii::AdoptHandle(CreateThread(
+		nullptr, 0, entry, reference.get(), CREATE_SUSPENDED, nullptr));
+	if (!startupWorker)
+		return static_cast<LONG>(GetLastError());
+	reference.release();
+	if (ResumeThread(startupWorker.get()) != static_cast<DWORD>(-1))
+		return NOERROR;
+	LONG const status = static_cast<LONG>(GetLastError());
+	startupWorker.reset();
+	FreeLibrary(module);
+	return status;
+}
+
+void ProviderStopPhase::CompleteStartup(bool succeeded, bool interrupted) noexcept
+{
+	auto& phase = phase_ == Phase::stopping ? beforeStop_ : phase_;
+	phase = interrupted ? Phase::interrupted : succeeded ? Phase::active : Phase::failed;
+}
+
+UnloadProviderPreparation ProviderStopPhase::PrepareStop() noexcept
+{
+	if (phase_ == Phase::dormant || phase_ == Phase::stopped)
+		return UnloadProviderPreparation::alreadyStopped;
+	if (phase_ != Phase::stopping)
+	{
+		beforeStop_ = phase_;
+		phase_ = Phase::stopping;
+		stopping.store(true, std::memory_order_release);
+	}
+	return UnloadProviderPreparation::prepared;
+}
+
+bool ProviderStopPhase::AbortStop() noexcept
+{
+	if (phase_ != Phase::stopping || committing_)
+		return false;
+	if (startupWorker && WaitForSingleObject(startupWorker.get(), 0) == WAIT_OBJECT_0)
+		startupWorker.reset();
+	phase_ = beforeStop_;
+	stopping.store(false, std::memory_order_release);
+	return true;
+}
+
+UnloadProviderPreparation ProviderStopPhase::BeginCommit() noexcept
+{
+	if (phase_ == Phase::dormant || phase_ == Phase::stopped)
+		return UnloadProviderPreparation::alreadyStopped;
+	if (phase_ != Phase::stopping)
+		return UnloadProviderPreparation::unsafeToUnload;
+	committing_ = true;
+	return UnloadProviderPreparation::prepared;
+}
+
+void ProviderStopPhase::FinishStop() noexcept
+{
+	startupWorker.reset();
+	phase_ = Phase::stopped;
+	beforeStop_ = Phase::dormant;
+	committing_ = false;
 }
 
 RendererProviderDrainTransaction::RendererProviderDrainTransaction(

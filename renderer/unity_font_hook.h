@@ -5,15 +5,10 @@
 #endif
 #include <windows.h>
 
-enum class UnityFontHookStopPreparation : unsigned char
-{
-	prepared,
-	alreadyStopped,
-	unsafeToUnload,
-};
+#include "unload_lifecycle.h"
 
 void StartUnityFontHookLifecycle(bool resumeInterrupted = false);
-UnityFontHookStopPreparation PrepareUnityFontHookLifecycleStop(
+renderer::UnloadProviderPreparation PrepareUnityFontHookLifecycleStop(
 	DWORD timeoutMilliseconds = 3000);
 void AbortUnityFontHookLifecycleStop();
 bool CommitUnityFontHookLifecycleStop(DWORD timeoutMilliseconds);

@@ -144,9 +144,12 @@ bool HookCoordinator::ClearForQuietUnload() noexcept
 HookAttempt HookCoordinator::BeginAttempt(
     HookCapability capability,
     std::uintptr_t target,
-    bool modulePresent)
+    bool modulePresent,
+    bool installation)
 {
     std::scoped_lock lock(mutex_);
+    if (installation && phase_ == RuntimePhase::stopping)
+        ++stopRefusals;
     if (phase_ != RuntimePhase::starting && phase_ != RuntimePhase::active) {
         return {};
     }

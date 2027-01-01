@@ -102,7 +102,8 @@ public:
     [[nodiscard]] HookAttempt BeginAttempt(
         HookCapability capability,
         std::uintptr_t target,
-        bool modulePresent);
+        bool modulePresent,
+        bool installation = false);
     bool CompleteAttempt(
         const HookAttempt& attempt,
         bool succeeded,

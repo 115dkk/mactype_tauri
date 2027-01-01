@@ -134,6 +134,7 @@ add_renderer_test(pe-export-view-tests
 add_renderer_test(unload-lifecycle-tests
   tests/unload_lifecycle_tests.cpp
   ../../renderer/hookCounter.cpp
+  ../../renderer/hook_lifecycle.cpp
   ../../renderer/unload_lifecycle.cpp
 )
 

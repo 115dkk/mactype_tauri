@@ -76,7 +76,7 @@ LONG InstallDemandHook(
 {
 	renderer::HookCoordinator& coordinator = renderer::ProcessHookCoordinator();
 	renderer::HookAttempt const attempt = coordinator.BeginAttempt(
-		capability, reinterpret_cast<std::uintptr_t>(target), target != nullptr);
+		capability, reinterpret_cast<std::uintptr_t>(target), target != nullptr, true);
 	if (!attempt.valid())
 		return ERROR_BUSY;
 
@@ -2325,22 +2325,11 @@ bool hookDirectWrite(IUnknown** factory)
 // 			CreateGlyphRunAnalysis<N>
 // 				IDWriteGlyphRunAnalysis
 // 					GetAlphaBlendParams
-enum class DirectWriteLifecyclePhase
-{
-	dormant,
-	starting,
-	active,
-	failed,
-	stopping,
-	stopped,
-};
-
-struct DirectWriteLifecycleState
+struct DirectWriteLifecycleState : renderer::ProviderStopPhase
 {
 	renderer_raii::UniqueModuleReference d2d1;
 	renderer_raii::UniqueModuleReference dwrite;
 	renderer_raii::UniqueModuleReference dwriteCore;
-	renderer_raii::UniqueHandle startupWorker;
 	renderer_raii::UniqueHandle existingFactoryWorker;
 	renderer_raii::UniqueHandle dwriteCoreWorker;
 	renderer_raii::UniqueHandle cancelEvent;
@@ -2352,11 +2341,6 @@ struct DirectWriteLifecycleState
 	// Set once the pre-existing-factory worker has hooked the known
 	// factories; the worker itself stays alive for the DWriteCore watch.
 	std::atomic<bool> existingFactoryHooksSettled{false};
-	std::atomic<bool> stopping{false};
-	DirectWriteLifecyclePhase phase = DirectWriteLifecyclePhase::dormant;
-	DirectWriteLifecyclePhase phaseBeforeStop = DirectWriteLifecyclePhase::dormant;
-	bool commitStarted = false;
-	bool startupSucceeded = false;
 };
 
 static DirectWriteLifecycleState& GetDirectWriteLifecycleState()
@@ -2413,7 +2397,7 @@ static bool IsDWriteCoreModule(HMODULE module)
 	return renderer::module_name::BaseNameEquals(module, L"DWriteCore.dll");
 }
 
-static bool HookDWriteFactoryEntry(FARPROC factoryProcedure)
+static bool HookDWriteFactoryEntry(FARPROC factoryProcedure, renderer::ProviderStartup* startup = nullptr)
 {
 	if (factoryProcedure == nullptr)
 	{
@@ -2442,7 +2426,11 @@ static bool HookDWriteFactoryEntry(FARPROC factoryProcedure)
 		if (lifecycle.dwrite && !ORIG_DWriteCreateFactory)
 			SetPointerValue(ORIG_DWriteCreateFactory, factoryProcedure);
 		if (lifecycle.stopping.load(std::memory_order_acquire))
+		{
+			if (startup)
+				startup->cancelled = true;
 			return false;
+		}
 		if (ISHOOKED(DWriteCreateFactory))
 			return true;
 
@@ -2801,7 +2789,7 @@ void WaitForDirectWriteHooksSettled(DWORD timeoutMs)
 			// seconds of DWriteCore watching, so wait on the hook flag, not
 			// on the thread.
 			settled = lifecycle.stopping.load(std::memory_order_acquire) ||
-				(lifecycle.phase != DirectWriteLifecyclePhase::starting &&
+				(!lifecycle.Starting() &&
 				 (!lifecycle.existingFactoryWorker ||
 				  lifecycle.existingFactoryHooksSettled.load(
 					  std::memory_order_acquire)));
@@ -2817,7 +2805,7 @@ void WaitForDirectWriteHooksSettled(DWORD timeoutMs)
 	}
 }
 
-DirectWriteLifecycleStopPreparation PrepareDirectWriteLifecycleStop(
+renderer::UnloadProviderPreparation PrepareDirectWriteLifecycleStop(
 	DWORD timeoutMilliseconds)
 {
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
@@ -2826,17 +2814,11 @@ DirectWriteLifecycleStopPreparation PrepareDirectWriteLifecycleStop(
 	HANDLE coreWorker = nullptr;
 	{
 		std::scoped_lock lock(lifecycle.stateMutex);
-		if (lifecycle.phase == DirectWriteLifecyclePhase::dormant ||
-			lifecycle.phase == DirectWriteLifecyclePhase::stopped)
-			return DirectWriteLifecycleStopPreparation::alreadyStopped;
-		if (lifecycle.phase != DirectWriteLifecyclePhase::stopping)
-		{
-			lifecycle.phaseBeforeStop = lifecycle.phase;
-			lifecycle.phase = DirectWriteLifecyclePhase::stopping;
-			lifecycle.stopping.store(true, std::memory_order_release);
-			if (lifecycle.cancelEvent)
-				SetEvent(lifecycle.cancelEvent.get());
-		}
+		auto const result = lifecycle.PrepareStop();
+		if (result != renderer::UnloadProviderPreparation::prepared)
+			return result;
+		if (lifecycle.cancelEvent)
+			SetEvent(lifecycle.cancelEvent.get());
 		startupWorker = lifecycle.startupWorker.get();
 		existingWorker = lifecycle.existingFactoryWorker.get();
 		coreWorker = lifecycle.dwriteCoreWorker.get();
@@ -2848,9 +2830,9 @@ DirectWriteLifecycleStopPreparation PrepareDirectWriteLifecycleStop(
 		!WaitForLifecycleWorker(coreWorker, deadline))
 	{
 		AbortDirectWriteLifecycleStop();
-		return DirectWriteLifecycleStopPreparation::unsafeToUnload;
+		return renderer::UnloadProviderPreparation::unsafeToUnload;
 	}
-	return DirectWriteLifecycleStopPreparation::prepared;
+	return renderer::UnloadProviderPreparation::prepared;
 }
 
 void AbortDirectWriteLifecycleStop()
@@ -2859,15 +2841,8 @@ void AbortDirectWriteLifecycleStop()
 	bool shouldResumeStartupWatch = false;
 	{
 		std::scoped_lock lock(lifecycle.stateMutex);
-		if (lifecycle.phase != DirectWriteLifecyclePhase::stopping || lifecycle.commitStarted)
+		if (!lifecycle.AbortStop())
 			return;
-		bool startupFinished = false;
-		if (lifecycle.startupWorker &&
-			WaitForSingleObject(lifecycle.startupWorker.get(), 0) == WAIT_OBJECT_0)
-		{
-			startupFinished = true;
-			lifecycle.startupWorker.reset();
-		}
 		if (lifecycle.existingFactoryWorker &&
 			WaitForSingleObject(lifecycle.existingFactoryWorker.get(), 0) == WAIT_OBJECT_0)
 			lifecycle.existingFactoryWorker.reset();
@@ -2876,18 +2851,8 @@ void AbortDirectWriteLifecycleStop()
 			lifecycle.dwriteCoreWorker.reset();
 		if (lifecycle.cancelEvent)
 			ResetEvent(lifecycle.cancelEvent.get());
-		lifecycle.stopping.store(false, std::memory_order_release);
-		if (lifecycle.phaseBeforeStop == DirectWriteLifecyclePhase::starting)
-			lifecycle.phase = !startupFinished
-				? DirectWriteLifecyclePhase::starting
-				: (lifecycle.startupSucceeded
-					? DirectWriteLifecyclePhase::active
-					: DirectWriteLifecyclePhase::failed);
-		else
-			lifecycle.phase = lifecycle.phaseBeforeStop;
-		lifecycle.phaseBeforeStop = DirectWriteLifecyclePhase::dormant;
 		shouldResumeStartupWatch =
-			lifecycle.phase == DirectWriteLifecyclePhase::active &&
+			lifecycle.Active() &&
 			!lifecycle.existingFactoryWorker;
 	}
 	if (shouldResumeStartupWatch && !ISHOOKED(DWriteCoreCreateFactory))
@@ -2907,10 +2872,9 @@ bool CommitDirectWriteLifecycleStop()
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
 	{
 		std::scoped_lock lock(lifecycle.stateMutex);
-		if (lifecycle.phase != DirectWriteLifecyclePhase::stopping)
-			return lifecycle.phase == DirectWriteLifecyclePhase::stopped ||
-				lifecycle.phase == DirectWriteLifecyclePhase::dormant;
-		lifecycle.commitStarted = true;
+		auto const result = lifecycle.BeginCommit();
+		if (result != renderer::UnloadProviderPreparation::prepared)
+			return result == renderer::UnloadProviderPreparation::alreadyStopped;
 	}
 	return DetachDirectWriteVtables();
 }
@@ -2924,7 +2888,7 @@ void FinishDirectWriteLifecycleStop()
 		lifecycle.diagnosticEvents.clear();
 	}
 	std::scoped_lock lock(lifecycle.stateMutex);
-	lifecycle.startupWorker.reset();
+	lifecycle.FinishStop();
 	lifecycle.existingFactoryWorker.reset();
 	lifecycle.dwriteCoreWorker.reset();
 	lifecycle.cancelEvent.reset();
@@ -2932,10 +2896,6 @@ void FinishDirectWriteLifecycleStop()
 	lifecycle.dwrite.reset();
 	lifecycle.d2d1.reset();
 	lifecycle.dwriteCoreWorkerScheduled.store(false, std::memory_order_release);
-	lifecycle.phase = DirectWriteLifecyclePhase::stopped;
-	lifecycle.commitStarted = false;
-	lifecycle.phaseBeforeStop = DirectWriteLifecyclePhase::dormant;
-	lifecycle.startupSucceeded = false;
 }
 
 static renderer_raii::BorrowedModule PinOrLoadRendererModule(
@@ -2992,7 +2952,7 @@ static bool InstallDirectWriteEntryBoundaryHooks()
 	return succeeded;
 }
 
-static bool InitializeDirectWriteLifecycle()
+static bool InitializeDirectWriteLifecycle(renderer::ProviderStartup& startup)
 {
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
 	SignalDirectWriteDiagnostic(L"hook-entered");
@@ -3036,7 +2996,7 @@ static bool InitializeDirectWriteLifecycle()
 	void* D2D1Device = GetProcAddress(d2d1.get(), "D2D1CreateDevice");
 	void* D2D1Context = GetProcAddress(d2d1.get(), "D2D1CreateDeviceContext");
 	FARPROC const DWFactory = GetProcAddress(dw.get(), "DWriteCreateFactory");
-	bool const directWriteHooked = HookDWriteFactoryEntry(DWFactory);
+	bool const directWriteHooked = HookDWriteFactoryEntry(DWFactory, &startup);
 	InstallDemandHook(
 		renderer::HookCapability::direct2D, D2D1Factory,
 		hook_demand_D2D1CreateFactory);
@@ -3064,88 +3024,43 @@ static DWORD WINAPI StartDirectWriteLifecycleWorker(LPVOID moduleReference)
 {
 	renderer_raii::UniqueModuleReference selfReference(
 		static_cast<HMODULE>(moduleReference));
-	bool const succeeded = InitializeDirectWriteLifecycle();
+	renderer::ProviderStartup startup;
+	bool const succeeded = InitializeDirectWriteLifecycle(startup);
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
+	bool interrupted;
 	{
 		std::scoped_lock lock(lifecycle.stateMutex);
-		lifecycle.startupSucceeded = succeeded;
-		if (lifecycle.phase == DirectWriteLifecyclePhase::starting)
-			lifecycle.phase = succeeded
-				? DirectWriteLifecyclePhase::active
-				: DirectWriteLifecyclePhase::failed;
+		interrupted = lifecycle.CompleteStartup(succeeded, startup);
 	}
+	if (interrupted)
+		StartDirectWriteLifecycle(true);
 	HMODULE const rawSelfReference = selfReference.release();
 	FreeLibraryAndExitThread(rawSelfReference, succeeded ? 0 : ERROR_DLL_INIT_FAILED);
 	return 0;
 }
 
-void StartDirectWriteLifecycle()
+void StartDirectWriteLifecycle(bool resumeInterrupted)
 {
 	DirectWriteLifecycleState& lifecycle = GetDirectWriteLifecycleState();
-	SetFallbackDiagnosticSink(&SignalDirectWriteFallbackDiagnostic);
 	std::scoped_lock lock(lifecycle.stateMutex);
-	if (lifecycle.phase == DirectWriteLifecyclePhase::starting ||
-		lifecycle.phase == DirectWriteLifecyclePhase::active ||
-		lifecycle.phase == DirectWriteLifecyclePhase::stopping)
+	if (!lifecycle.BeginStartup(resumeInterrupted))
 		return;
+	SetFallbackDiagnosticSink(&SignalDirectWriteFallbackDiagnostic);
 	InstallDirectWriteEntryBoundaryHooks();
 	if (!lifecycle.cancelEvent)
 		lifecycle.cancelEvent = renderer_raii::AdoptHandle(
 			CreateEventW(nullptr, TRUE, FALSE, nullptr));
 	else
 		ResetEvent(lifecycle.cancelEvent.get());
-	if (!lifecycle.cancelEvent)
+	LONG const status = lifecycle.cancelEvent
+		? lifecycle.LaunchStartup(StartDirectWriteLifecycleWorker)
+		: static_cast<LONG>(GetLastError());
+	if (status != NOERROR)
 	{
-		PublishUnavailableCapability(
-			renderer::HookCapability::directWrite, nullptr, false,
-			renderer::CapabilityReason::initializationFailed,
-			static_cast<LONG>(GetLastError()));
-		lifecycle.phase = DirectWriteLifecyclePhase::failed;
-		return;
-	}
-	lifecycle.startupWorker.reset();
-	lifecycle.startupSucceeded = false;
-	lifecycle.stopping.store(false, std::memory_order_release);
-	lifecycle.phase = DirectWriteLifecyclePhase::starting;
-
-	HMODULE moduleReference = nullptr;
-	if (!GetModuleHandleEx(
-			GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-			reinterpret_cast<LPCTSTR>(&StartDirectWriteLifecycleWorker),
-			&moduleReference))
-	{
-		PublishUnavailableCapability(
-			renderer::HookCapability::directWrite, nullptr, false,
-			renderer::CapabilityReason::initializationFailed,
-			static_cast<LONG>(GetLastError()));
-		lifecycle.phase = DirectWriteLifecyclePhase::failed;
-		return;
-	}
-	renderer_raii::UniqueModuleReference selfReference(moduleReference);
-	auto worker = renderer_raii::AdoptHandle(CreateThread(
-		nullptr, 0, StartDirectWriteLifecycleWorker, selfReference.get(),
-		CREATE_SUSPENDED, nullptr));
-	if (!worker)
-	{
-		PublishUnavailableCapability(
-			renderer::HookCapability::directWrite, nullptr, false,
-			renderer::CapabilityReason::initializationFailed,
-			static_cast<LONG>(GetLastError()));
-		lifecycle.phase = DirectWriteLifecyclePhase::failed;
-		return;
-	}
-	HANDLE const rawWorker = worker.get();
-	HMODULE const rawSelfReference = selfReference.release();
-	lifecycle.startupWorker = std::move(worker);
-	if (ResumeThread(rawWorker) == static_cast<DWORD>(-1))
-	{
-		LONG const status = static_cast<LONG>(GetLastError());
-		lifecycle.startupWorker.reset();
-		FreeLibrary(rawSelfReference);
 		PublishUnavailableCapability(
 			renderer::HookCapability::directWrite, nullptr, false,
 			renderer::CapabilityReason::initializationFailed, status);
-		lifecycle.phase = DirectWriteLifecyclePhase::failed;
+		lifecycle.CompleteStartup(false);
 	}
 }
 

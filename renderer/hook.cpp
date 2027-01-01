@@ -82,6 +82,8 @@ static DWORD WINAPI ActivationRepaintWorker(LPVOID moduleReference)
 	return 0;
 }
 
+static HANDLE activationRepaintWorker = nullptr;
+
 static void ScheduleActivationRepaint()
 {
 	HMODULE moduleReference = nullptr;
@@ -101,9 +103,20 @@ static void ScheduleActivationRepaint()
 	HMODULE const rawSelfReference = selfReference.release();
 	if (ResumeThread(thread.get()) == static_cast<DWORD>(-1))
 		FreeLibrary(rawSelfReference);
+	else
+		activationRepaintWorker = thread.release();
 }
 
 } // namespace
+
+void renderer::WaitForActivationRepaint() noexcept
+{
+	if (activationRepaintWorker == nullptr)
+		return;
+	WaitForSingleObject(activationRepaintWorker, 3000);
+	CloseHandle(activationRepaintWorker);
+	activationRepaintWorker = nullptr;
+}
 
 #include "detours.h"
 #include "detour_transaction.h"

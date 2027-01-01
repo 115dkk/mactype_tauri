@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_NOT_FOUND, ERROR_PIPE_BUSY,
-    ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, HANDLE, STATUS_PENDING, TRUE, WAIT_TIMEOUT,
+    ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED,
+    ERROR_PIPE_LISTENING, HANDLE, STATUS_PENDING, TRUE, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED,
@@ -93,7 +93,7 @@ impl NamedPipeServer {
         let error = io::Error::last_os_error();
         match error.raw_os_error().map(|code| code as u32) {
             Some(ERROR_PIPE_CONNECTED) => Ok(ConnectOutcome::Connected),
-            Some(ERROR_PIPE_LISTENING | ERROR_NO_DATA) => Ok(ConnectOutcome::Listening),
+            Some(ERROR_PIPE_LISTENING) => Ok(ConnectOutcome::Listening),
             _ => Err(error),
         }
     }
@@ -187,11 +187,34 @@ impl NamedPipeClient {
                 FILE_SHARE_READ,
                 null(),
                 OPEN_EXISTING,
-                FILE_ATTRIBUTE_NORMAL,
+                FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
                 null_mut(),
             )
         };
         Ok(Self(OwnedHandle::from_creation(handle)?))
+    }
+
+    /// Opens the first of `names` that `pid` serves. The PID is checked before
+    /// the first read, because a foreign server need not send a message.
+    pub fn open_read_from_process(names: &[&str], pid: u32) -> io::Result<Self> {
+        let open = |name| {
+            let client = Self::open_read(name)?;
+            if client.server_process_id()? != pid {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "pipe server PID does not match the expected process",
+                ));
+            }
+            Ok(client)
+        };
+        let mut opened = Err(io::Error::from(io::ErrorKind::NotFound));
+        for name in names {
+            opened = open(name);
+            if opened.is_ok() {
+                break;
+            }
+        }
+        opened
     }
 
     /// The PID of the process serving the other end.
@@ -217,6 +240,12 @@ impl NamedPipeClient {
             return Err(io::Error::last_os_error());
         }
         Ok((read as usize).min(buffer.len()))
+    }
+}
+
+impl io::Read for NamedPipeClient {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        NamedPipeClient::read(self, buffer)
     }
 }
 

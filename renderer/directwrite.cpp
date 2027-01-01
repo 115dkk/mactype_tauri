@@ -65,53 +65,6 @@ void SetPointerValue(Target& target, Source source) noexcept
 	memcpy(&target, &source, sizeof(target));
 }
 
-namespace {
-
-using DemandHookFunction = LONG (*)(void*);
-
-LONG InstallDemandHook(
-	renderer::HookCapability capability,
-	void* target,
-	DemandHookFunction install)
-{
-	renderer::HookCoordinator& coordinator = renderer::ProcessHookCoordinator();
-	renderer::HookAttempt const attempt = coordinator.BeginAttempt(
-		capability, reinterpret_cast<std::uintptr_t>(target), target != nullptr, true);
-	if (!attempt.valid())
-		return ERROR_BUSY;
-
-	if (target == nullptr)
-	{
-		coordinator.CompleteAttempt(
-			attempt, false, renderer::CapabilityReason::moduleMissing,
-			ERROR_MOD_NOT_FOUND);
-		return ERROR_MOD_NOT_FOUND;
-	}
-
-	LONG const status = install(target);
-	coordinator.CompleteAttempt(
-		attempt, status == NOERROR,
-		status == NOERROR ? renderer::CapabilityReason::none
-		                  : renderer::CapabilityReason::transactionFailed,
-		status);
-	return status;
-}
-
-void PublishUnavailableCapability(
-	renderer::HookCapability capability,
-	void* target,
-	bool modulePresent,
-	renderer::CapabilityReason reason,
-	LONG status)
-{
-	renderer::HookCoordinator& coordinator = renderer::ProcessHookCoordinator();
-	renderer::HookAttempt const attempt = coordinator.BeginAttempt(
-		capability, reinterpret_cast<std::uintptr_t>(target), modulePresent);
-	if (attempt.valid())
-		coordinator.CompleteAttempt(attempt, false, reason, status);
-}
-
-} // namespace
 // To hook a method, add HOOK_MANUALLY() in hooklist.h and use this.
 
 #define ISHOOKED(name) (IsHooked_##name.load())
@@ -2401,10 +2354,8 @@ static bool HookDWriteFactoryEntry(FARPROC factoryProcedure, renderer::ProviderS
 {
 	if (factoryProcedure == nullptr)
 	{
-		PublishUnavailableCapability(
-			renderer::HookCapability::directWrite, nullptr, true,
-			renderer::CapabilityReason::interfaceUnsupported,
-			ERROR_PROC_NOT_FOUND);
+		renderer::ProcessHookCoordinator().InstallDemand(
+			renderer::HookCapability::directWrite, nullptr, hook_demand_DWriteCreateFactory);
 		return false;
 	}
 
@@ -2434,7 +2385,7 @@ static bool HookDWriteFactoryEntry(FARPROC factoryProcedure, renderer::ProviderS
 		if (ISHOOKED(DWriteCreateFactory))
 			return true;
 
-		if (InstallDemandHook(
+		if (renderer::ProcessHookCoordinator().InstallDemand(
 				renderer::HookCapability::directWrite,
 				reinterpret_cast<void*>(factoryProcedure),
 				hook_demand_DWriteCreateFactory) != NOERROR ||
@@ -2449,10 +2400,8 @@ static bool HookDWriteCoreFactoryEntry(FARPROC factoryProcedure)
 {
 	if (factoryProcedure == nullptr)
 	{
-		PublishUnavailableCapability(
-			renderer::HookCapability::directWriteCore, nullptr, true,
-			renderer::CapabilityReason::interfaceUnsupported,
-			ERROR_PROC_NOT_FOUND);
+		renderer::ProcessHookCoordinator().InstallDemand(
+			renderer::HookCapability::directWriteCore, nullptr, hook_demand_DWriteCoreCreateFactory);
 		return false;
 	}
 
@@ -2477,7 +2426,7 @@ static bool HookDWriteCoreFactoryEntry(FARPROC factoryProcedure)
 			return true;
 		}
 
-		if (InstallDemandHook(
+		if (renderer::ProcessHookCoordinator().InstallDemand(
 				renderer::HookCapability::directWriteCore,
 				reinterpret_cast<void*>(factoryProcedure),
 				hook_demand_DWriteCoreCreateFactory) != NOERROR ||
@@ -2596,8 +2545,8 @@ static DWORD WINAPI HookExistingDirectWriteFactory(LPVOID moduleReference)
 	if (!dwriteCoreHooked &&
 		!lifecycle.stopping.load(std::memory_order_acquire))
 	{
-		PublishUnavailableCapability(
-			renderer::HookCapability::directWriteCore, nullptr, false,
+		renderer::ProcessHookCoordinator().Publish(
+			renderer::HookCapability::directWriteCore, 0, false,
 			renderer::CapabilityReason::moduleMissing,
 			ERROR_MOD_NOT_FOUND);
 	}
@@ -2924,21 +2873,21 @@ static bool InstallDirectWriteEntryBoundaryHooks()
 	bool succeeded = true;
 	if (!ISHOOKED(LoadLibraryExW))
 	{
-		succeeded = InstallDemandHook(
+		succeeded = renderer::ProcessHookCoordinator().InstallDemand(
 			renderer::HookCapability::directWriteCore, loadLibraryEx,
-			hook_demand_LoadLibraryExW) == NOERROR && succeeded;
+			hook_demand_LoadLibraryExW, kernelBase != nullptr) == NOERROR && succeeded;
 	}
 	if (!ISHOOKED(GetProcAddress))
 	{
-		succeeded = InstallDemandHook(
+		succeeded = renderer::ProcessHookCoordinator().InstallDemand(
 			renderer::HookCapability::directWriteCore, getProcAddress,
-			hook_demand_GetProcAddress) == NOERROR && succeeded;
+			hook_demand_GetProcAddress, kernel32 != nullptr) == NOERROR && succeeded;
 	}
 	if (!ISHOOKED(LdrLoadDll))
 	{
-		succeeded = InstallDemandHook(
+		succeeded = renderer::ProcessHookCoordinator().InstallDemand(
 			renderer::HookCapability::directWriteCore, ldrLoadDll,
-			hook_demand_LdrLoadDll) == NOERROR && succeeded;
+			hook_demand_LdrLoadDll, ntdll != nullptr) == NOERROR && succeeded;
 	}
 
 	HMODULE const dwrite = GetModuleHandleW(L"dwrite.dll");
@@ -2981,13 +2930,13 @@ static bool InitializeDirectWriteLifecycle(renderer::ProviderStartup& startup)
 		L"dwrite.dll", workerDWrite);
 	if (!d2d1 || !dw) {
 		if (!d2d1)
-			PublishUnavailableCapability(
-				renderer::HookCapability::direct2D, nullptr, false,
+			renderer::ProcessHookCoordinator().Publish(
+				renderer::HookCapability::direct2D, 0, false,
 				renderer::CapabilityReason::moduleMissing,
 				ERROR_MOD_NOT_FOUND);
 		if (!dw)
-			PublishUnavailableCapability(
-				renderer::HookCapability::directWrite, nullptr, false,
+			renderer::ProcessHookCoordinator().Publish(
+				renderer::HookCapability::directWrite, 0, false,
 				renderer::CapabilityReason::moduleMissing,
 				ERROR_MOD_NOT_FOUND);
 		return false;
@@ -2997,13 +2946,13 @@ static bool InitializeDirectWriteLifecycle(renderer::ProviderStartup& startup)
 	void* D2D1Context = GetProcAddress(d2d1.get(), "D2D1CreateDeviceContext");
 	FARPROC const DWFactory = GetProcAddress(dw.get(), "DWriteCreateFactory");
 	bool const directWriteHooked = HookDWriteFactoryEntry(DWFactory, &startup);
-	InstallDemandHook(
+	renderer::ProcessHookCoordinator().InstallDemand(
 		renderer::HookCapability::direct2D, D2D1Factory,
 		hook_demand_D2D1CreateFactory);
-	InstallDemandHook(
+	renderer::ProcessHookCoordinator().InstallDemand(
 		renderer::HookCapability::direct2D, D2D1Device,
 		hook_demand_D2D1CreateDevice);
-	InstallDemandHook(
+	renderer::ProcessHookCoordinator().InstallDemand(
 		renderer::HookCapability::direct2D, D2D1Context,
 		hook_demand_D2D1CreateDeviceContext);
 	// A factory can pre-exist only when DirectWrite was mapped before injection;
@@ -3057,8 +3006,8 @@ void StartDirectWriteLifecycle(bool resumeInterrupted)
 		: static_cast<LONG>(GetLastError());
 	if (status != NOERROR)
 	{
-		PublishUnavailableCapability(
-			renderer::HookCapability::directWrite, nullptr, false,
+		renderer::ProcessHookCoordinator().Publish(
+			renderer::HookCapability::directWrite, 0, false,
 			renderer::CapabilityReason::initializationFailed, status);
 		lifecycle.CompleteStartup(false);
 	}

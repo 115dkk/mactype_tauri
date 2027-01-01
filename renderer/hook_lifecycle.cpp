@@ -1,6 +1,7 @@
 #include "hook_lifecycle.h"
 
 #include <algorithm>
+#include <windows.h>
 
 namespace renderer {
 
@@ -139,6 +140,47 @@ bool HookCoordinator::ClearForQuietUnload() noexcept
 	nextAttemptSequence_ = 1;
 	++revision_;
 	return true;
+}
+
+void HookCoordinator::Publish(HookCapability capability, std::uintptr_t target,
+                              bool modulePresent, CapabilityReason reason, long status)
+{
+    auto const attempt = BeginAttempt(capability, target, modulePresent);
+    if (attempt.valid())
+        CompleteAttempt(attempt, reason == CapabilityReason::none, reason, status);
+}
+
+long HookCoordinator::InstallDemand(HookCapability capability, void* target,
+                                    long (*install)(void*), bool modulePresent,
+                                    std::uintptr_t evidenceTarget)
+{
+    if (!target) {
+        const long status = modulePresent ? ERROR_PROC_NOT_FOUND : ERROR_MOD_NOT_FOUND;
+        Publish(capability, 0, modulePresent, modulePresent ? CapabilityReason::interfaceUnsupported :
+                CapabilityReason::moduleMissing, status);
+        return status;
+    }
+    HookAttemptGuard guard(*this, capability,
+        evidenceTarget ? evidenceTarget : reinterpret_cast<std::uintptr_t>(target), modulePresent);
+    if (!guard.valid())
+        return ERROR_BUSY;
+    const long status = install(target);
+    guard.Complete(status == NOERROR, status);
+    return status;
+}
+
+HookAttemptGuard::~HookAttemptGuard()
+{
+    Complete(false, ERROR_UNHANDLED_EXCEPTION);
+}
+
+void HookAttemptGuard::Complete(bool succeeded, long status) noexcept
+{
+    if (valid()) {
+        owner_.CompleteAttempt(attempt_, succeeded, succeeded ? CapabilityReason::none :
+                               CapabilityReason::transactionFailed, status);
+        attempt_ = {};
+    }
 }
 
 HookAttempt HookCoordinator::BeginAttempt(

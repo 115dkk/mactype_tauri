@@ -161,20 +161,6 @@ void InitializeUnityEvidenceIfRequested(UnityLifecycleState& lifecycle) noexcept
 	lifecycle.evidenceView = std::move(view);
 }
 
-void PublishUnityCapability(
-	bool succeeded,
-	renderer::CapabilityReason reason,
-	LONG status,
-	std::uintptr_t target,
-	bool modulePresent) noexcept
-{
-	renderer::HookCoordinator& coordinator = renderer::ProcessHookCoordinator();
-	renderer::HookAttempt const attempt = coordinator.BeginAttempt(
-		renderer::HookCapability::unityFont, target, modulePresent);
-	if (attempt.valid())
-		coordinator.CompleteAttempt(attempt, succeeded, reason, status);
-}
-
 enum class AntiCheatInspection : unsigned char
 {
 	clear,
@@ -1135,9 +1121,8 @@ bool AttachUnityRenderer(
 			interrupted = true;
 			return false;
 		}
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::transactionFailed, status,
-			reinterpret_cast<std::uintptr_t>(target), true);
+		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
+			reinterpret_cast<std::uintptr_t>(target), true, renderer::CapabilityReason::transactionFailed, status);
 		return false;
 	}
 	lifecycle.renderAttached = true;
@@ -1163,9 +1148,8 @@ bool AttachUnityRenderer(
 	lifecycle.operational.store(
 		!lifecycle.stopping.load(std::memory_order_acquire),
 		std::memory_order_release);
-	PublishUnityCapability(
-		true, renderer::CapabilityReason::none, NOERROR,
-		reinterpret_cast<std::uintptr_t>(target), true);
+	renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
+		reinterpret_cast<std::uintptr_t>(target), true, renderer::CapabilityReason::none);
 	return true;
 }
 
@@ -1175,9 +1159,8 @@ bool InitializeUnityFontHook(bool& interrupted)
 	renderer::RendererPolicyRef const policy = renderer::CurrentRendererPolicy();
 	if (!policy || !policy->hooks().unityFontEnabledForProcess)
 	{
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::explicitlyDisabled,
-			ERROR_SUCCESS, 0, false);
+		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
+			0, false, renderer::CapabilityReason::explicitlyDisabled);
 		return false;
 	}
 	if (policy->hooks().unityFontMode == renderer::UnityFontHookMode::mostGames)
@@ -1185,12 +1168,11 @@ bool InitializeUnityFontHook(bool& interrupted)
 		AntiCheatInspection const inspection = InspectCurrentInstallationForAntiCheat();
 		if (inspection != AntiCheatInspection::clear)
 		{
-			PublishUnityCapability(
-				false,
+			renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont, 0, false,
 				inspection == AntiCheatInspection::detected
 					? renderer::CapabilityReason::antiCheatDetected
 					: renderer::CapabilityReason::safetyEvidenceUnavailable,
-				ERROR_ACCESS_DENIED, 0, false);
+				ERROR_ACCESS_DENIED);
 			return false;
 		}
 	}
@@ -1198,18 +1180,16 @@ bool InitializeUnityFontHook(bool& interrupted)
 	HMODULE rawModule = nullptr;
 	if (!GetModuleHandleExW(0, L"UnityPlayer.dll", &rawModule))
 	{
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::moduleMissing,
-			static_cast<LONG>(GetLastError()), 0, false);
+		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
+			0, false, renderer::CapabilityReason::moduleMissing, ERROR_MOD_NOT_FOUND);
 		return false;
 	}
 	renderer_raii::UniqueModuleReference module(rawModule);
 	std::size_t mappedSize = 0;
 	if (!renderer::QueryMappedModuleSize(module.get(), &mappedSize))
 	{
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::initializationFailed,
-			ERROR_BAD_EXE_FORMAT, 0, true);
+		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
+			0, true, renderer::CapabilityReason::initializationFailed, ERROR_BAD_EXE_FORMAT);
 		return false;
 	}
 	auto const descriptors =
@@ -1220,9 +1200,8 @@ bool InitializeUnityFontHook(bool& interrupted)
 		descriptors);
 	if (!adapter)
 	{
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::interfaceUnsupported,
-			ERROR_NOT_SUPPORTED, 0, true);
+		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
+			0, true, renderer::CapabilityReason::interfaceUnsupported, ERROR_NOT_SUPPORTED);
 		return false;
 	}
 	if (ProcessUnityLifecycle().stopping.load(std::memory_order_acquire))
@@ -1244,9 +1223,8 @@ bool InitializeUnityFontHook(bool& interrupted)
 		renderer::unity::SelectFontSubstitutionBoundary(*adapter) ==
 			renderer::unity::FontSubstitutionBoundary::unavailable)
 	{
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::interfaceUnsupported,
-			ERROR_NOT_SUPPORTED, 0, true);
+		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
+			0, true, renderer::CapabilityReason::interfaceUnsupported, ERROR_NOT_SUPPORTED);
 		return false;
 	}
 	InitializeUnityEvidenceIfRequested(ProcessUnityLifecycle());
@@ -1273,9 +1251,8 @@ DWORD WINAPI StartUnityFontHookWorker(LPVOID moduleReference)
 	}
 	catch (...)
 	{
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::initializationFailed,
-			ERROR_UNHANDLED_EXCEPTION, 0, false);
+		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
+			0, false, renderer::CapabilityReason::initializationFailed, ERROR_UNHANDLED_EXCEPTION);
 	}
 	UnityLifecycleState& lifecycle = ProcessUnityLifecycle();
 	bool interrupted;
@@ -1304,9 +1281,8 @@ void StartUnityFontHookLifecycle(bool resumeInterrupted)
 		return;
 	if (GetModuleHandleW(L"UnityPlayer.dll") == nullptr)
 	{
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::moduleMissing,
-			ERROR_MOD_NOT_FOUND, 0, false);
+		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
+			0, false, renderer::CapabilityReason::moduleMissing, ERROR_MOD_NOT_FOUND);
 		lifecycle.CompleteStartup(false);
 		return;
 	}
@@ -1314,9 +1290,8 @@ void StartUnityFontHookLifecycle(bool resumeInterrupted)
 	LONG const status = lifecycle.LaunchStartup(StartUnityFontHookWorker);
 	if (status != NOERROR)
 	{
-		PublishUnityCapability(
-			false, renderer::CapabilityReason::initializationFailed,
-			status, 0, false);
+		renderer::ProcessHookCoordinator().Publish(renderer::HookCapability::unityFont,
+			0, false, renderer::CapabilityReason::initializationFailed, status);
 		lifecycle.CompleteStartup(false);
 	}
 }

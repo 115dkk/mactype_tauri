@@ -64,45 +64,6 @@ struct TextSpan
 	std::vector<WCHAR> text;
 };
 
-class HookAttemptGuard final
-{
-public:
-	HookAttemptGuard(
-		renderer::HookCoordinator& coordinator,
-		renderer::HookAttempt attempt) noexcept
-		: coordinator_(coordinator), attempt_(attempt)
-	{
-	}
-
-	~HookAttemptGuard() noexcept
-	{
-		if (!completed_ && attempt_.valid())
-			coordinator_.CompleteAttempt(
-				attempt_, false, renderer::CapabilityReason::transactionFailed,
-				ERROR_UNHANDLED_EXCEPTION);
-	}
-
-	bool valid() const noexcept { return attempt_.valid(); }
-
-	void Complete(bool succeeded, LONG status) noexcept
-	{
-		if (!completed_ && attempt_.valid())
-		{
-			coordinator_.CompleteAttempt(
-				attempt_, succeeded,
-				succeeded ? renderer::CapabilityReason::none
-					: renderer::CapabilityReason::transactionFailed,
-				status);
-			completed_ = true;
-		}
-	}
-
-private:
-	renderer::HookCoordinator& coordinator_;
-	renderer::HookAttempt attempt_;
-	bool completed_ = false;
-};
-
 std::mutex& RegistryMutex()
 {
 	static std::mutex* mutex = new std::mutex;
@@ -776,11 +737,8 @@ bool HookDirectWriteSystemFallback(
 			return false;
 
 		renderer::HookCoordinator& coordinator = renderer::ProcessHookCoordinator();
-		HookAttemptGuard admission(
-			coordinator,
-			coordinator.BeginAttempt(
-				renderer::HookCapability::directWrite,
-				reinterpret_cast<std::uintptr_t>(fallbackVtable), true));
+		renderer::HookAttemptGuard admission(coordinator, renderer::HookCapability::directWrite,
+			reinterpret_cast<std::uintptr_t>(fallbackVtable), true);
 		bool patched = false;
 		if (!PublishSource(factory, systemCollection))
 		{

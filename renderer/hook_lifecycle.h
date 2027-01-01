@@ -99,6 +99,10 @@ public:
     bool AbortStop() noexcept;
     bool CompleteStop() noexcept;
 	bool ClearForQuietUnload() noexcept;
+    void Publish(HookCapability capability, std::uintptr_t target, bool modulePresent,
+                 CapabilityReason reason, long status = 0);
+    long InstallDemand(HookCapability capability, void* target, long (*install)(void*),
+                       bool modulePresent = true, std::uintptr_t evidenceTarget = 0);
     [[nodiscard]] HookAttempt BeginAttempt(
         HookCapability capability,
         std::uintptr_t target,
@@ -130,6 +134,23 @@ private:
     std::uint64_t revision_ = 0;
     std::uint64_t nextAttemptSequence_ = 1;
     std::vector<CapabilityEntry> capabilities_;
+};
+
+class HookAttemptGuard final
+{
+public:
+    HookAttemptGuard(HookCoordinator& owner, HookCapability capability,
+                     std::uintptr_t target, bool modulePresent)
+        : owner_(owner), attempt_(owner.BeginAttempt(capability, target, modulePresent, true)) {}
+    HookAttemptGuard(const HookAttemptGuard&) = delete;
+    HookAttemptGuard& operator=(const HookAttemptGuard&) = delete;
+    ~HookAttemptGuard();
+    bool valid() const noexcept { return attempt_.valid(); }
+    void Complete(bool succeeded, long status) noexcept;
+
+private:
+    HookCoordinator& owner_;
+    HookAttempt attempt_;
 };
 
 // Process-owned hook state intentionally outlives DLL static destruction. The

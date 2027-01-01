@@ -69,20 +69,6 @@ private:
 	bool settled_ = false;
 };
 
-void PublishUnavailableCapability(
-	renderer::HookCapability capability,
-	std::uintptr_t target,
-	bool modulePresent,
-	renderer::CapabilityReason reason,
-	LONG status = NOERROR)
-{
-	renderer::HookCoordinator& coordinator = renderer::ProcessHookCoordinator();
-	renderer::HookAttempt const attempt = coordinator.BeginAttempt(
-		capability, target, modulePresent);
-	if (attempt.valid())
-		coordinator.CompleteAttempt(attempt, false, reason, status);
-}
-
 static DWORD WINAPI ActivationRepaintWorker(LPVOID moduleReference)
 {
 	renderer::arrival_evidence::CompleteDeferredSamples();
@@ -115,33 +101,6 @@ static void ScheduleActivationRepaint()
 	HMODULE const rawSelfReference = selfReference.release();
 	if (ResumeThread(thread.get()) == static_cast<DWORD>(-1))
 		FreeLibrary(rawSelfReference);
-}
-
-LONG InstallTrackedDemandHook(
-	renderer::HookCapability capability,
-	void* target,
-	LONG (*install)(void*))
-{
-	if (target == nullptr)
-	{
-		PublishUnavailableCapability(
-			capability, 0, true,
-			renderer::CapabilityReason::interfaceUnsupported,
-			ERROR_PROC_NOT_FOUND);
-		return ERROR_PROC_NOT_FOUND;
-	}
-	renderer::HookCoordinator& coordinator = renderer::ProcessHookCoordinator();
-	renderer::HookAttempt const attempt = coordinator.BeginAttempt(
-		capability, reinterpret_cast<std::uintptr_t>(target), true);
-	if (!attempt.valid())
-		return ERROR_BUSY;
-	LONG const status = install(target);
-	coordinator.CompleteAttempt(
-		attempt, status == NOERROR,
-		status == NOERROR ? renderer::CapabilityReason::none
-		                  : renderer::CapabilityReason::transactionFailed,
-		status);
-	return status;
 }
 
 } // namespace
@@ -358,7 +317,7 @@ void HookFontCreation(bool enabled) {
 		renderer::arrival_evidence::ProcessSamplers());
 	if (!enabled)
 	{
-		PublishUnavailableCapability(
+		renderer::ProcessHookCoordinator().Publish(
 			renderer::HookCapability::fontSubstitution, 0, true,
 			renderer::CapabilityReason::explicitlyDisabled);
 		return;
@@ -373,16 +332,16 @@ void HookFontCreation(bool enabled) {
 		if (!CreateFontIndirectW) {
 			CreateFontIndirectW = GetProcAddress(gdi32, "CreateFontIndirectW");
 		}
-		InstallTrackedDemandHook(
+		renderer::ProcessHookCoordinator().InstallDemand(
 			renderer::HookCapability::fontSubstitution,
 			CreateFontIndirectExW, hook_demand_CreateFontIndirectExW);
-		InstallTrackedDemandHook(
+		renderer::ProcessHookCoordinator().InstallDemand(
 			renderer::HookCapability::fontSubstitution,
 			CreateFontIndirectW, hook_demand_CreateFontIndirectW);
 	}
 	else
 	{
-		PublishUnavailableCapability(
+		renderer::ProcessHookCoordinator().Publish(
 			renderer::HookCapability::fontSubstitution, 0, false,
 			renderer::CapabilityReason::moduleMissing,
 			ERROR_MOD_NOT_FOUND);
@@ -470,29 +429,18 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 					DebugOut(L"Can't do hooking, exiting");
 					return FALSE;
 				}
-				if (bHookChildProcesses && CreateProcessInternalW != nullptr)
+				if (bHookChildProcesses)
 				{
-					renderer::HookCoordinator& coordinator =
-						renderer::ProcessHookCoordinator();
-					renderer::HookAttempt const attempt = coordinator.BeginAttempt(
+					LONG const childHookStatus = renderer::ProcessHookCoordinator().InstallDemand(
 						renderer::HookCapability::childInjection,
-						reinterpret_cast<std::uintptr_t>(&ORIG_CreateProcessInternalW),
-						true);
-					LONG const childHookStatus = hook_demand_CreateProcessInternalW(
-						reinterpret_cast<void*>(CreateProcessInternalW));
-					if (attempt.valid())
-						coordinator.CompleteAttempt(
-							attempt, childHookStatus == NOERROR,
-							childHookStatus == NOERROR
-								? renderer::CapabilityReason::none
-								: renderer::CapabilityReason::transactionFailed,
-							childHookStatus);
+						reinterpret_cast<void*>(CreateProcessInternalW), hook_demand_CreateProcessInternalW,
+						true, reinterpret_cast<std::uintptr_t>(&ORIG_CreateProcessInternalW));
 					if (childHookStatus != NOERROR)
 						DebugOut(L"Child process relay hook is unavailable");
 				}
 				else
 				{
-					PublishUnavailableCapability(
+					renderer::ProcessHookCoordinator().Publish(
 						renderer::HookCapability::childInjection, 0,
 						CreateProcessInternalW != nullptr,
 						renderer::CapabilityReason::explicitlyDisabled);
@@ -504,7 +452,7 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 				}
 				else
 				{
-					PublishUnavailableCapability(
+					renderer::ProcessHookCoordinator().Publish(
 						renderer::HookCapability::directWrite, 0, false,
 						renderer::CapabilityReason::explicitlyDisabled);
 				}
@@ -514,23 +462,23 @@ BOOL WINAPI  DllMain(HINSTANCE instance, DWORD reason, LPVOID lpReserved)
 				}
 				else
 				{
-					PublishUnavailableCapability(
+					renderer::ProcessHookCoordinator().Publish(
 						renderer::HookCapability::unityFont, 0, false,
 						renderer::CapabilityReason::explicitlyDisabled);
 				}
 			}
 			else
 			{
-				PublishUnavailableCapability(
+				renderer::ProcessHookCoordinator().Publish(
 					renderer::HookCapability::gdi, 0, true,
 					renderer::CapabilityReason::explicitlyDisabled);
-				PublishUnavailableCapability(
+				renderer::ProcessHookCoordinator().Publish(
 					renderer::HookCapability::directWrite, 0, false,
 					renderer::CapabilityReason::explicitlyDisabled);
-				PublishUnavailableCapability(
+				renderer::ProcessHookCoordinator().Publish(
 					renderer::HookCapability::fontSubstitution, 0, true,
 					renderer::CapabilityReason::explicitlyDisabled);
-				PublishUnavailableCapability(
+				renderer::ProcessHookCoordinator().Publish(
 					renderer::HookCapability::unityFont, 0, false,
 					renderer::CapabilityReason::explicitlyDisabled);
 			}

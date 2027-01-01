@@ -90,13 +90,12 @@ int main()
 
     unsigned int installed[4]{};
     auto install = [&](unsigned int slot) {
-        auto const attempt = coordinator.BeginAttempt(
+        coordinator.InstallDemand(
             slot ? renderer::HookCapability::direct2D : renderer::HookCapability::directWrite,
-            0x1000 + slot, true, true);
-        if (!attempt.valid())
-            return;
-        ++installed[slot];
-        coordinator.CompleteAttempt(attempt, true, renderer::CapabilityReason::none, 0);
+            &installed[slot], [](void* count) -> long {
+                ++*static_cast<unsigned int*>(count);
+                return NOERROR;
+            });
     };
     Require(phase.BeginStartup(false), "multi-step startup did not begin");
     renderer::ProviderStartup firstStart;
